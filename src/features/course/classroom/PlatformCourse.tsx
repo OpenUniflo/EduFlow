@@ -1,3 +1,4 @@
+import { courseSceneKey } from "../immersive/courseTransition";
 import {pointTimeLabel} from "./courseRelease";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
@@ -144,6 +145,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
   return <main className="cw-page cw-course cw-class-course">
     <ClassCourseCanvas map={map} courseId={courseId} studentView signedIn={!!owner} memory={memory.current}
+      sceneKey={courseSceneKey(owner,courseId,runtime.revision)}
       backLabel={entry.label} backTo={entry.returnTo} close={()=>inspect()} selected={point?.id??""}
       placement={selection.selected} inspect={(id,_task,_layer,place)=>inspect(id,place)} taskStates={taskStates} learned={progress.completedIds}
       learning={new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id))}

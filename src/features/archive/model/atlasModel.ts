@@ -39,6 +39,7 @@ export type ArchiveCourseState = "active" | "draft" | "recommended" | "published
 
 export type ArchiveCourse = {
   id: string;
+  source?: "platform" | "personal";
   title: string;
   subtitle?: string;
   description: string;
@@ -151,6 +152,7 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
     const archiveState: ArchiveCourseState = draft ? "draft" : active ? "active" : recommended ? "recommended" : "published";
     return [{
       id: runtime.course.id,
+      source: runtime.course.courseType==="personal" ? "personal" : lifecycle==="published" && !runtime.course.classScoped ? "platform" : undefined,
       title: runtime.course.title,
       subtitle: runtime.course.subtitle,
       description: runtime.course.description,

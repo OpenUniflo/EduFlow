@@ -28,24 +28,35 @@ const COURSE_STATE_LABEL: Record<ArchiveCourse["state"], string> = {
 export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
   courses: readonly ArchiveCourse[];
   onFocusCourse(courseId: string): void;
-  onOpenCourse(courseId: string): void;
+  onOpenCourse(courseId: string, origin?: DOMRect): void;
 }) {
   return <>
-      {courses.map((course) => (
+      {courses.map((course) => {
+        const issued = course.classroom;
+        const source = issued ? `班级课程 · ${issued.className} · v${issued.revision}`
+          : [course.source==="personal"?"个人课程":course.source==="platform"?"平台课程":undefined,
+            courseEditionLabel(course.revision),COURSE_STATE_LABEL[course.state]].filter(Boolean).join(" · ");
+        const next = issued ? !issued.nextPractice && issued.summary : !course.nextPractice && course.nextLabel;
+        const label = `${course.title} · ${source}`;
+        return (
         <Fragment key={course.id}>
         <div className="ef-archive-course-mini-row">
-          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={course.classroom ? `进入 ${course.title} · ${course.classroom.className}` : `在星图中查看 ${course.title}`}>
+          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)}
+            aria-label={`在地图中定位 ${label}`} title={`在地图中定位 ${label}`}>
             <b>{course.title}</b>
-            <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}${course.classroom.summary && !course.classroom.nextPractice ? " · "+course.classroom.summary:""}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextPractice ? courseEditionLabel(course.revision):course.nextLabel}`}</small>
+            <small>{source}</small>
+            {next && <small title={next}>{next}</small>}
           </button>
           <em>{archiveCourseProgress(course) ?? "暂无进度"}</em>
-          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
+          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter"
+            onClick={event => onOpenCourse(course.id,event.currentTarget.getBoundingClientRect())}
+            aria-label={`进入课程 ${label}`}>进入<ArrowRight size={12} aria-hidden /></button>
         </div>
         {course.nextPractice && <PracticeNextLinks source="archive" next={course.nextPractice} scope={"自主学习 · "+course.title}/>}
         {course.classroom?.nextPractice && <ClassPracticeNextLinks source="archive" next={course.classroom.nextPractice}
           scope={course.classroom.className+" · "+course.title}/>}
         </Fragment>
-      ))}
+      );})}
       {!courses.length ? <p className="ef-archive-muted">还没有可进入的课程。</p> : null}
   </>;
 }

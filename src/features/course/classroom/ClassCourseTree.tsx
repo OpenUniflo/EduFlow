@@ -6,6 +6,7 @@ import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { createPortal } from "react-dom";
 import { BookOpen, Layers } from "lucide-react";
 import { TiltedCourseStage } from "../immersive/TiltedCourseStage";
+import { useCourseTransition } from "../immersive/useCourseTransition";
 import { LAYER_SWAP_MS, REFLECTION_OFFSET } from "../immersive/courseTreeLayout";
 import type {
   CourseImmersiveStageHandle,
@@ -68,6 +69,7 @@ export function ClassCourseTree(props: TreeProps) {
   return <TreeScene {...props} layout={result} />;
 }
 type TreeProps = {
+  sceneKey?:string;
   connections?:readonly OutputConnection[];
   outputCounts?: ReadonlyMap<string, number>;
   practicePlan?: StudentPractice;
@@ -89,6 +91,7 @@ type TreeProps = {
   chapterActions?: ChapterActions;
 };
 function TreeScene({
+  sceneKey,
   connections,
   outputCounts,
   optional,
@@ -170,6 +173,7 @@ function TreeScene({
     flat = useRef<HTMLDivElement>(null);
   const [inset, adjust] = useState(0);
   const host = useRef<HTMLDivElement>(null);
+  const {entering,enterPhase,enterOverlay} = useCourseTransition(host,sceneKey,true,reducedMotion || !hasGraphics());
   useLayoutEffect(() => {
     const panel =
       host.current?.closest(".cw-map")?.querySelector<HTMLElement>(".cw-map-panel");
@@ -375,8 +379,9 @@ function TreeScene({
     choose(kind === "assignment" ? k.slice(prefix.length) : k, kind === "assignment" || practice);
   }
   return (
-    <div ref={host} className="st-tree ef-imm-page" data-view="tree"
+    <div ref={host} className={`st-tree ef-imm-page ${entering?"is-entering":""} ${entering && enterPhase==="run"?"is-enter-run":""}`} data-view="tree"
       data-relations={dual ? outputs ? "output" : "learning" : undefined}>
+      {enterOverlay}
       {hasGraphics() ? (
         <>
           {createPortal(tools, plane)}
@@ -388,7 +393,7 @@ function TreeScene({
             keepTitleOnSelectedCard
             reducedMotion={reducedMotion}
             instantFit
-            className="st-tree-stage"
+            className={entering ? "st-tree-stage ef-imm-stage-wrap" : "st-tree-stage"}
             nodes={nodes}
             chapters={geometry.frames}
             edges={edges}

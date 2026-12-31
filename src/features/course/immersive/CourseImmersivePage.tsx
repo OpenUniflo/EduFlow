@@ -8,7 +8,7 @@ import {
   ArrowRight, BookOpen, Check, ChevronRight, Clock3, Edit3, FileText, Layers3,
   LocateFixed, Lock, LogIn, Network, Sparkles, Target, X
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useReducedMotion } from "motion/react";
 import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
@@ -72,11 +72,8 @@ import {
   type CoursePracticeCard,
   type CourseSelection
 } from "./courseTreeLayout";
-import {
-  clearCourseEnterSnapshot,
-  readCourseEnterSnapshot,
-  type CourseEnterSnapshot
-} from "./courseTransition";
+import { courseSceneKey } from "./courseTransition";
+import { useCourseTransition } from "./useCourseTransition";
 import { withCoursePointProgress, learnerCategory, learnerStageStatus, summarizeLearnerState, summarizeLearnerStatusMap, type LearnerNodeState } from "./learnerStateProjection";
 import { ClassroomTaskHistory } from "../classroom/ClassroomCourseDetail";
 import type { ClassroomCourseSource } from "../classroom/courseCatalog";
@@ -86,7 +83,6 @@ import "./immersive.css";
 // the entry stays hidden until the catalog can offer a 采用-able preview.
 const ROUTE_ADJUSTMENT_ENABLED = false;
 type Pose = "front" | "rotated" | "flat";
-type EnterPhase = "none" | "start" | "run" | "settle" | "done";
 
 function learnerTone(state: LearnerNodeState | undefined) {
   if (state?.category === "acquired") return "acquired";
@@ -260,11 +256,9 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const stageRef = useRef<CourseImmersiveStageHandle>(null);
   const pageRef = useRef<HTMLElement>(null);
   const autoSelectedRef = useRef(false);
-  const enterSnapshot = useRef<CourseEnterSnapshot | null>(classroom ? null : readCourseEnterSnapshot(courseId)).current;
-  const [enterPhase, setEnterPhase] = useState<EnterPhase>(enterSnapshot?.cards.length && !reducedMotion ? "start" : "done");
-  const [enterTargets, setEnterTargets] = useState<Record<string, { left: number; top: number; width: number; height: number }>>({});
-  const [enterFrame, setEnterFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  const [entering, setEntering] = useState(Boolean(enterSnapshot?.cards.length) && !reducedMotion);
+  const {enterSnapshot, enterPhase, entering, enterOverlay} = useCourseTransition(
+    pageRef, classroom ? undefined : courseSceneKey(session?.userId,courseId,runtime?.revision), !!courseLayout, reducedMotion,
+  );
   const perfEnabled = useMemo(() => new URLSearchParams(location.search).get("perf") === "1", [location.search]);
   if (import.meta.env.DEV) (window as unknown as { __efRouteControl?: unknown }).__efRouteControl = routeControl;
 
@@ -436,149 +430,6 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       if (chapter) { setSelection(null); setSelectionPinned(false); return; }
     }
   }, [destination, graphData, location.search]);
-
-  useLayoutEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-    const rect = page.getBoundingClientRect();
-    setEnterFrame({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
-  }, []);
-
-  useEffect(() => {
-    if (!enterSnapshot?.cards.length) return;
-    if (reducedMotion) {
-      setEnterPhase("done");
-      setEntering(false);
-      clearCourseEnterSnapshot(courseId);
-      return;
-    }
-    if (!courseLayout) return;
-    let cancelled = false;
-    let runTimer = 0;
-    let finishTimer = 0;
-    let settleTimer = 0;
-    let retryTimer = 0;
-    let attempts = 0;
-    const finish = () => {
-      if (cancelled) return;
-      setEnterPhase("done");
-      setEntering(false);
-      clearCourseEnterSnapshot(courseId);
-    };
-    let lastSignature = "";
-    let stableSamples = 0;
-    const measure = () => {
-      if (cancelled) return;
-      attempts += 1;
-      const targets: Record<string, { left: number; top: number; width: number; height: number }> = {};
-      enterSnapshot.cards.forEach((card) => {
-        // Exclude the entry overlay, which mirrors the same ids while it is on
-        // screen; the real stage card is the measurement target.
-        const element = document.querySelector<HTMLElement>(`[data-stage-node="true"][data-stage-id="${CSS.escape(card.id)}"]`);
-        if (!element) return;
-        const rect = element.getBoundingClientRect();
-        if (rect.width > 2 && rect.height > 2) targets[card.id] = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-      });
-      // Do not start the hand-off until the real course cards exist. Until then
-      // the Archive snapshot stays fully visible, so the page can never blank
-      // while the graph/ELK layout is still resolving.
-      const ready = Object.keys(targets).length >= Math.min(10, enterSnapshot.cards.length)
-        && document.querySelectorAll(".ef-imm-chapter-label").length > 0;
-      if (!ready && attempts < 30) {
-        retryTimer = window.setTimeout(measure, 90);
-        return;
-      }
-      // The first stage frame can measure before the shell/stage resize has
-      // settled (356px narrower, different fit). Only commit rectangles that
-      // are stable across consecutive frames; otherwise the overlay lands on
-      // stale coordinates and the real cards jump at settle.
-      const signature = enterSnapshot.cards.map((card) => {
-        const rect = targets[card.id];
-        return rect ? `${card.id}:${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.width)}:${Math.round(rect.height)}` : "";
-      }).join("|");
-      if (signature !== lastSignature) {
-        lastSignature = signature;
-        stableSamples = 0;
-        retryTimer = window.setTimeout(measure, 80);
-        return;
-      }
-      stableSamples += 1;
-      if (stableSamples < 2) {
-        retryTimer = window.setTimeout(measure, 80);
-        return;
-      }
-      setEnterTargets(targets);
-      runTimer = window.setTimeout(() => {
-        if (cancelled) return;
-        setEnterPhase("run");
-        // The stage stays fully hidden until the overlay reaches the exact card
-        // rectangles; then both cross-fade for ~160ms. No huge mid-transition
-        // frame can appear over the Archive assistant.
-        finishTimer = window.setTimeout(() => {
-          if (cancelled) return;
-          setEnterPhase("settle");
-          // Reveal the real stage in the same commit that starts fading the
-          // overlay. Keeping `entering` until after the overlay hid made a
-          // fully empty frame for those 220ms.
-          setEntering(false);
-          settleTimer = window.setTimeout(finish, 300);
-        }, 700);
-      }, 50);
-    };
-    const outer = window.setTimeout(measure, 60);
-    const fallback = window.setTimeout(finish, 6000);
-    return () => {
-      cancelled = true;
-      clearTimeout(outer);
-      clearTimeout(retryTimer);
-      clearTimeout(runTimer);
-      clearTimeout(finishTimer);
-      clearTimeout(settleTimer);
-      clearTimeout(fallback);
-    };
-  }, [courseId, courseLayout, enterSnapshot, reducedMotion]);
-
-  if (import.meta.env.DEV) (window as unknown as { __efEnter?: unknown }).__efEnter = {
-    phase: enterPhase,
-    entering,
-    cards: enterSnapshot?.cards.length ?? 0,
-    frame: enterFrame,
-    overlayCards: typeof document === "undefined" ? 0 : document.querySelectorAll(".ef-imm-enter-card").length
-  };
-
-  const enterOverlay = enterSnapshot && enterPhase !== "done" ? (
-    <div
-      className={`ef-imm-enter ${enterPhase === "run" ? "is-run" : ""} ${enterPhase === "settle" ? "is-settle" : ""}`}
-      aria-hidden="true"
-      style={enterFrame ? { left: `${enterFrame.left}px`, top: `${enterFrame.top}px`, width: `${enterFrame.width}px`, height: `${enterFrame.height}px` } : undefined}
-    >
-      {enterSnapshot.cards.map((card) => {
-        const target = enterPhase === "run" || enterPhase === "settle" ? enterTargets[card.id] : undefined;
-        const rect = target ?? card;
-        const left = (enterFrame ? rect.left - enterFrame.left : rect.left);
-        const top = (enterFrame ? rect.top - enterFrame.top : rect.top);
-        const scale = Math.max(0.05, rect.width / 176);
-        // Uniform scale keeps the snapshot text at the same size as the real
-        // course card. Height is compensated on the element so the box still
-        // reaches the target rectangle without squashing the glyphs.
-        return (
-          <div
-            key={card.id}
-            className={`ef-imm-enter-card ${enterPhase === "run" || enterPhase === "settle" ? "is-run" : ""}`}
-            data-status={card.status}
-            style={{
-              transform: `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-              height: `${Math.max(20, rect.height / scale).toFixed(1)}px`
-            }}
-          >
-            <span className="ef-imm-node-dot" aria-hidden="true" />
-            <span className="ef-imm-node-copy"><strong>{card.title}</strong></span>
-            {card.current ? <span className="ef-imm-enter-badge">当前</span> : null}
-          </div>
-        );
-      })}
-    </div>
-  ) : null;
 
   const enterFlatten = useCallback(() => {
     if (!authenticated || !capabilityLayout) return;

@@ -1,3 +1,4 @@
+import { isCourseVisibleToViewer } from "../runtime/courseVisibility";
 import { matchesPublishedEdition } from "../runtime/courseRuntime";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
@@ -10,7 +11,7 @@ import { canDesignCourse } from "@/features/auth/capabilities";
 import type { MockSession } from "@/features/auth/types";
 import type { MicroLearningProvider } from "@/features/learning/micro/microLearning";
 import type { CourseDesignAssistantProvider } from "@/features/course/courseDesignAssistant";
-import { readCourseEnterSnapshot } from "../immersive/courseTransition";
+import { courseSceneKey, readCourseEnterSnapshot } from "../immersive/courseTransition";
 import { CourseLearnerRoutePage } from "./CourseLearnerRoutePage";
 import { CoursePageHeader } from "./CoursePageHeader";
 import { buildCourseHeaderModel } from "./courseHeaderModel";
@@ -31,8 +32,10 @@ const PlatformCourse=lazy(()=>import("../classroom/PlatformCourse"));
 const LearnerCourseImmersivePage = lazy(() => import("../immersive/CourseImmersivePage"));
 const CourseStudioPage = lazy(() => import("./CourseStudioPage").then((module) => ({ default: module.CourseStudioPage })));
 
-function CourseRouteLoading({ courseId }: { courseId: string }) {
-  const snapshot = readCourseEnterSnapshot(courseId);
+function CourseRouteLoading({ sceneKey }: { sceneKey?: string }) {
+  const location = useLocation();
+  const snapshot = sceneKey && location.state?.courseEntry?.source === "archive"
+    ? readCourseEnterSnapshot(sceneKey) : null;
   return <main
     role="status"
     aria-label="正在打开课程"
@@ -93,11 +96,11 @@ export function CourseGraphPage(props:CourseGraphPageProps){
     !matchesPublishedEdition(runtime,props.session?.userId,params.getAll("edition")))
     return <CourseEditionUnavailable courseId={courseId}/>;
   if(coursePreviewEnabled && design && props.session && runtime?.course.courseType!=="personal")
-    return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
+    return <Suspense fallback={<CourseRouteLoading/>}>
       <CourseEditor key={JSON.stringify([courseId,props.session.userId])} owner={props.session.userId}/>
     </Suspense>;
   if(coursePreviewEnabled && !design && runtime?.course.lifecycle==="published" && !runtime.course.classScoped &&
-    runtime.course.courseType!=="personal")return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
+    runtime.course.courseType!=="personal")return <Suspense fallback={<CourseRouteLoading sceneKey={courseSceneKey(props.session?.userId,courseId,runtime.revision)}/>}>
       <PlatformCourse runtime={runtime} session={props.session} key={JSON.stringify([courseId,runtime.revision,props.session?.userId])}/>
     </Suspense>;
   return <LegacyCoursePage {...props}/>;
@@ -151,7 +154,7 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
 
   if (design) {
     return (
-      <Suspense fallback={<CourseRouteLoading courseId={courseId} />}>
+      <Suspense fallback={<CourseRouteLoading />}>
         <CourseStudioPage key={`studio:${courseId}:${props.session?.userId ?? "anonymous"}`} {...props} />
       </Suspense>
     );
@@ -178,7 +181,8 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
       </div>
       <div className={`ef-course-page-body is-${view}`}>
         {view === "tree" ? (
-          <Suspense fallback={<CourseRouteLoading courseId={courseId} />}>
+          <Suspense fallback={<CourseRouteLoading sceneKey={isCourseVisibleToViewer(runtime.course,props.session?.userId)
+            ? courseSceneKey(props.session?.userId,courseId,runtime.revision) : undefined} />}>
             <LearnerCourseImmersivePage
               coursePoints={coursePoints}
               onLocate={locate}

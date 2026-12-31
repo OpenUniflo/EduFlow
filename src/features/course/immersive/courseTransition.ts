@@ -8,6 +8,15 @@ export type CourseOriginRect = { left: number; top: number; width: number; heigh
 const PREFIX = "ef-course-origin:";
 const memory = new Map<string, CourseOriginRect>();
 
+/** A course plane is valid only for the same viewer and exact edition.
+ * A class delivery identifies its own grant, even for the same course. */
+export function courseSceneKey(viewer: string | undefined, courseId: string,
+  revision: string | number | undefined, deliveryId?: string) {
+  if (!courseId || revision === undefined || revision === "" ||
+    (deliveryId !== undefined && (!viewer || !deliveryId))) return undefined;
+  return JSON.stringify([viewer, courseId, revision, deliveryId]);
+}
+
 function storage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.sessionStorage; } catch { return null; }
 }
@@ -70,12 +79,11 @@ export type CourseEnterSnapshot = {
 
 const enterMemory = new Map<string, CourseEnterSnapshot>();
 
-export function rememberCourseEnterSnapshot(courseId: string, snapshot: CourseEnterSnapshot | null | undefined) {
+export function rememberCourseEnterSnapshot(courseId: string | undefined, snapshot: CourseEnterSnapshot | null | undefined) {
+  // A switch of target cancels any unconsumed entry, including a denied one.
+  enterMemory.clear();
   if (!courseId) return;
-  if (!snapshot || !snapshot.cards.length) {
-    enterMemory.delete(courseId);
-    return;
-  }
+  if (!snapshot?.cards.length) return;
   enterMemory.set(courseId, snapshot);
 }
 

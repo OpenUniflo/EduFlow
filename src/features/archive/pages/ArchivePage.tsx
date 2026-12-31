@@ -21,7 +21,7 @@ import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssista
 import { ASSISTANT_ARCHIVE_PANEL_SOURCE } from "@/features/assistant/assistantSessionScope";
 import { authGateState } from "@/features/auth/authRedirect";
 import type { MockSession } from "@/features/auth/types";
-import { buildCourseGraphData, type CourseGraphData } from "@/features/course/runtime/courseRuntime";
+import { buildCourseGraphData, matchesPublishedEdition, type CourseGraphData } from "@/features/course/runtime/courseRuntime";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
@@ -29,7 +29,8 @@ import { filterPointIds } from "../model/pointFilter";
 import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { archivePointContext } from "../model/classroomCourses";
-import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
+import { coursePageHref } from "@/features/home/panelParams";
+import { clearArchiveCourseView, courseSceneKey, rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
@@ -57,13 +58,23 @@ import "./archive3d.css";
 
 const ArchiveAtlasScene = lazy(() => import("../components/ArchiveAtlasScene"));
 
-// The learner course page is route-lazy. Warm the exact same chunk while the
-// course plane is focused, then hold the Archive card snapshot on screen until
-// it has loaded so navigation never shows an empty route fallback.
-let courseImmersiveChunk: Promise<unknown> | null = null;
-function preloadCourseImmersive() {
-  courseImmersiveChunk ??= import("@/features/course/immersive/CourseImmersivePage");
-  return courseImmersiveChunk;
+// Warm the actual route and renderer. Dynamic imports already share modules.
+async function preloadCourse(course: ArchiveCourse) {
+  if (course.classroom) {
+    await Promise.all([import("@/features/course/classroom/StudentCourse"),
+      import("@/features/course/classroom/ClassCourseTree")]);
+    return;
+  }
+  await Promise.all([import("@/features/course/pages/CourseGraphPage"),
+    ...(coursePreviewEnabled && course.source==="platform"
+      ? [import("@/features/course/classroom/PlatformCourse"),import("@/features/course/classroom/ClassCourseTree")]
+      : [import("@/features/course/immersive/CourseImmersivePage")])]);
+}
+
+function archiveSceneKey(viewer:string|undefined,course:ArchiveCourse) {
+  const issued=course.classroom;
+  return issued ? courseSceneKey(viewer,issued.courseId,issued.revision,issued.deliveryId)
+    : courseSceneKey(viewer,course.id,course.revision);
 }
 
 const EMPTY_PRESENTATION: ArchiveAssistantPresentation = {
@@ -222,10 +233,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {...course,coveredKnowledgeIds:Array.from(new Set(projection.runtime.curriculumCoverages.map(c=>c.nodeId)))}:course);
     return {...base,courses:[...classes,...base.courses]};
   },[projection,baseModel,classroomCourses,focusedCourseId]);
-  const classroomCourseById = useMemo(
-    () => new Map(classroomCourses.flatMap((course) => course.classroom ? [[course.id, course] as const] : [])),
-    [classroomCourses]
-  );
+  const courseById = useMemo(() => new Map(model?.courses.map(course=>[course.id,course])), [model]);
   const sceneRef = useRef<ArchiveAtlasSceneHandle>(null);
   const [percent, setPercent] = useState(100);
   const [level, setLevel] = useState(0);
@@ -529,14 +537,18 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     // Returning from the course restores the exact pre-entry course-plane
     // camera; a cold deep link gets a fresh fit instead. Selection later must
     // only pan for the detail panel, never reframe or shrink the plane.
-    const saved = readArchiveCourseView(focusedCourse.id);
+    const key = archiveSceneKey(session?.userId,focusedCourse);
+    const saved = key ? readArchiveCourseView(key) : null;
     const timer = window.setTimeout(() => {
       courseFramedRef.current = true;
-      if (saved) sceneRef.current?.applyCourseView(saved, !reducedMotion);
+      if (key && saved) {
+        clearArchiveCourseView(key);
+        sceneRef.current?.applyCourseView(saved, !reducedMotion);
+      }
       else fitCourseInView();
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [currentChapterId, fitCourseInView, focusedCourse, reducedMotion, scenePlanePositions, sceneReady]);
+  }, [currentChapterId, fitCourseInView, focusedCourse, reducedMotion, scenePlanePositions, sceneReady, session?.userId]);
 
   useEffect(() => {
     if (!sceneReady) return;
@@ -609,38 +621,40 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [setPanelParam]);
 
   const returnTo = location.pathname + location.search + location.hash;
-  const openClassroomCourse = useCallback((course: ArchiveCourse, knowledge?:string) => {
-    if (!course.classroom || leavingForCourse) return;
-    setLeavingForCourse(true);
-    navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`+(knowledge?"?focus="+encodeURIComponent(knowledge):""), {
-      state: courseEntryState("archive", returnTo)
-    });
-  }, [leavingForCourse, navigate, returnTo]);
-
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
-    if (!courseId || leavingForCourse) return;
-    const classroom = classroomCourseById.get(courseId);
-    if (classroom) { openClassroomCourse(classroom,focusKnowledgeId); return; }
-    // Capture the exact course-plane cards and camera before the Archive panels
-    // fade. The entry overlay replays those rectangles, and returning restores
-    // the same camera instead of refitting a clipped plane.
-    rememberCourseOrigin(courseId, origin);
-    const enterSnapshot = sceneRef.current?.captureCoursePlaneSnapshot() ?? null;
-    rememberCourseEnterSnapshot(courseId, enterSnapshot);
-    rememberArchiveCourseView(courseId, sceneRef.current?.getCourseView());
-    const query = focusKnowledgeId ? `?focus=${encodeURIComponent(`knowledge:${focusKnowledgeId}`)}` : "";
+    const course = courseById.get(courseId);
+    if (!course || leavingForCourse) return;
+    const key = archiveSceneKey(session?.userId,course);
+    // A search can open B while A is on the plane. Save A's camera for the
+    // return trip, but only hand off a matching, authorized target plane.
+    const plane = focusedCourse && coursePlane ? focusedCourse : null;
+    const planeKey = plane && archiveSceneKey(session?.userId,plane);
+    if (planeKey) rememberArchiveCourseView(planeKey,sceneRef.current?.getCourseView());
+    if (key && origin) rememberCourseOrigin(key,origin);
+    rememberCourseEnterSnapshot(key, key && key===planeKey && !reducedMotion
+      ? sceneRef.current?.captureCoursePlaneSnapshot() : null);
+    const issued = course.classroom;
+    const runtime = runtimes.find(item=>item.course.id===course.id);
+    const edition = course.revision && matchesPublishedEdition(runtime,session?.userId,[course.revision])
+      ? course.revision : undefined;
+    const path = coursePageHref(issued ?? {courseId,edition});
+    const [pathname,search] = path.split("?");
+    const params = new URLSearchParams(search);
+    if (issued) params.set("edition",String(issued.revision));
+    if (focusKnowledgeId) params.set("focus",issued ? focusKnowledgeId : "knowledge:"+focusKnowledgeId);
     setLeavingForCourse(true);
-    // Keep the Archive cards visible until the course chunk has loaded; only
-    // then navigate. This removes the empty lazy-route fallback frame.
-    void preloadCourseImmersive().catch(() => undefined).then(() => {
-      window.setTimeout(() => navigate(`/courses/${encodeURIComponent(courseId)}${query}`, { state: courseEntryState("archive", returnTo) }), 120);
+    void preloadCourse(course).catch(()=>undefined).then(()=>{
+      window.setTimeout(()=>navigate({pathname,search:params.toString()}, {
+        state:courseEntryState("archive",returnTo)
+      }),reducedMotion ? 0 : 120);
     });
-  }, [classroomCourseById, leavingForCourse, navigate, openClassroomCourse, returnTo]);
+  }, [courseById, coursePlane, focusedCourse, leavingForCourse, navigate, reducedMotion, returnTo, runtimes, session?.userId]);
 
   const focusCourse = useCallback((courseId: string) => {
-    if (!courseId) return;
+    const course = courseById.get(courseId);
+    if (!course) return;
     courseFramedRef.current = false;
-    void preloadCourseImmersive().catch(() => undefined);
+    void preloadCourse(course).catch(() => undefined);
     setSelectedId(null);
     sceneRef.current?.shiftForDetail(false);
 
@@ -652,7 +666,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     next.delete("panel");
     next.delete("search");
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [courseById, searchParams, setSearchParams]);
 
   const clearCourseFocus = useCallback(() => {
     courseFramedRef.current = false;

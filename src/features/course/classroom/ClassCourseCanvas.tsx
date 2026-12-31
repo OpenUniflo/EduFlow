@@ -50,6 +50,7 @@ export type MapEdit = {
   drafts(): void;
 };
 export function ClassCourseCanvas({
+  sceneKey,
   connections,
   outputCounts,
   map,
@@ -81,6 +82,7 @@ export function ClassCourseCanvas({
   optional = emptyIds,
   taskStates,
 }: {
+  sceneKey?:string;
   connections?:readonly import("../learningPoints/outputConnections").OutputConnection[];
   /** Present for authorized dual-layer courses. Missing entries are unknown. */
   outputCounts?: ReadonlyMap<string, number>;
@@ -345,6 +347,7 @@ export function ClassCourseCanvas({
               }
             >
               <ClassCourseTree
+                sceneKey={sceneKey}
                 connections={connections}
                 outputCounts={outputCounts}
                 courseId={courseId}

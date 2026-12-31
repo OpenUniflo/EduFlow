@@ -1,3 +1,4 @@
+import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
@@ -178,10 +179,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
   if (!params.has("receiptId") && receipt && activeId === deliveryId && mine.data && !here) {
     return <ReceiptHistory key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
   }
-  if (!here || !data?.map || !practice || data.revision!==here.revision) {
+  const editionChanged = here && !params.has("nextRound") && params.has("edition") &&
+    (params.getAll("edition").length !== 1 || params.get("edition") !== String(here.revision));
+  if (!here || !data?.map || !practice || data.revision!==here.revision || editionChanged) {
     const error = mapQuery.error || mine.error ||
       (mine.data && !here ? "这门班级课程已不可访问。" :
-        here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
+        editionChanged || here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
     return (
       <main className="cw-page">
         <button onClick={() => navigate(entry.returnTo)}>
@@ -276,6 +279,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
         <main className="cw-page cw-course cw-class-course">
           <ClassCourseCanvas
             courseId={here.courseId}
+            sceneKey={showPoints ? courseSceneKey(owner,here.courseId,data.revision,deliveryId) : undefined}
             key={here.id}
             studentView={showPoints} waits={data.waits??{}}
             receiptCounts={showPoints && practice.total ? {

@@ -1,8 +1,25 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearArchiveCourseView, clearCourseOrigin, courseTransitionCss, readArchiveCourseView, readCourseOrigin, rememberArchiveCourseView, rememberCourseOrigin } from "./courseTransition";
+import { clearArchiveCourseView, clearCourseOrigin, courseSceneKey, courseTransitionCss, readArchiveCourseView,
+  readCourseEnterSnapshot, readCourseOrigin, rememberArchiveCourseView, rememberCourseEnterSnapshot,
+  rememberCourseOrigin } from "./courseTransition";
 
 describe("course scene transition geometry", () => {
   beforeEach(() => { clearCourseOrigin("course-a"); clearArchiveCourseView("course-a"); });
+
+  it("limits a pending plane to the same viewer, edition and delivery, and cancels it on another open", () => {
+    const exact = courseSceneKey("one","course",3,"delivery")!;
+    const snapshot = {width:800,height:600,cards:[{id:"point",title:"Sample",status:"learned",
+      left:80,top:70,width:200,height:90,current:false}]};
+    expect(courseSceneKey(undefined,"course",3,"delivery")).toBeUndefined();
+    expect(courseSceneKey("one","course",undefined)).toBeUndefined();
+    rememberCourseEnterSnapshot(exact,snapshot);
+    expect(readCourseEnterSnapshot(exact)).toEqual(snapshot);
+    for(const key of [courseSceneKey("two","course",3,"delivery"),courseSceneKey("one","other",3,"delivery"),
+      courseSceneKey("one","course",4,"delivery"),courseSceneKey("one","course",3,"other"),
+      courseSceneKey("one","course","3")]) expect(readCourseEnterSnapshot(key!)).toBeNull();
+    rememberCourseEnterSnapshot(courseSceneKey("one","another","1"),null);
+    expect(readCourseEnterSnapshot(exact)).toBeNull();
+  });
 
   it("replays the clicked origin rectangle and never invents one", () => {
     expect(readCourseOrigin("course-a")).toBeNull();
