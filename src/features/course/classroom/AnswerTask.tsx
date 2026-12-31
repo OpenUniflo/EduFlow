@@ -1,4 +1,5 @@
 import {inputOrigin} from "../learningPoints/outputContract";
+import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -121,7 +122,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
       const value=String(body.value);
       edit({link:draft.link,note:draft.note.includes(value) ? draft.note : [draft.note,value].filter(Boolean).join("\n")});
     } : undefined} answer={response?.kind==="answer" ? response.text : undefined}/>
-    {d.blocked && <p role="status">{d.blocked}</p>}
+    <PracticeBlock delivery={d}/>
     {latest?.feedback && <p>教师评语 · {latest.feedback}</p>}
     {editable && (!d.started
       ? <button className="cw-primary" disabled={busy} onClick={()=>void act(async()=>{

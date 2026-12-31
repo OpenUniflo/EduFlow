@@ -2,6 +2,7 @@ import {webcrypto} from "node:crypto";
 // @vitest-environment jsdom
 import {act, type ComponentProps} from "react";
 import {createRoot} from "react-dom/client";
+import {MemoryRouter} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import {PracticeOutputs} from "./PracticeOutputs";
 import type {OutputVersion} from "../learningPoints/outputSnapshot";
@@ -18,6 +19,30 @@ function snapshot(version:number):OutputVersion {
     created_at:time,digest:"hash-"+version,body:{type:"workflow",generatedAt:time,
       value:{pack:{root:{definition:{revision:version,name:"Sample"}}}}}};
 }
+
+it.each([true,false])("offers only authorized source tasks in the original edition or round (platform %s)",async platform=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const sources=[{id:"a",title:"First",deliveryId:"round-A"},{id:"b",title:"Second",deliveryId:"round-B"}];
+  const props={owner:"owner",courseRevision:"v7",sources:platform?sources:undefined,
+    d:{id:"current",started:false,releaseId:"release",platform:platform||undefined,outputSources:platform?undefined:sources.slice(1),
+      task:{id:"t",courseId:"course",outputContract:{outputs:[],references:[
+        {taskId:"a",input:"draft",required:true,outputId:"text",alternatives:[{taskId:"b",outputId:"other"}]},
+        {taskId:"b",input:"other",required:false,outputId:"extra"}]}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
+  list.mockReturnValue({data:{outputs:[]}});
+  request.mockReset();
+  try {
+    await act(async()=>root.render(<MemoryRouter><PracticeOutputs {...props}/></MemoryRouter>));
+    expect([...host.querySelectorAll("a")].map(link=>link.getAttribute("href"))).toEqual(platform?
+      ["/courses/course/assignments/a?edition=v7","/courses/course/assignments/b?edition=v7"]:
+      ["/classwork/round-B/course?task=round-B"]);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each([true,false])("compares, cancels and rechecks a pinned input before switching (platform %s)",async platform=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);

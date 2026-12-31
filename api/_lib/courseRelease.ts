@@ -10,6 +10,8 @@ import {type DB,data,missing} from "./classStudent.js";
 import {ApiError} from "./http.js";
 import {planCPreview} from "./planCPreview.js";
 import {readClassPrerequisites,readPointBatches} from "./classCourseGraph.js";
+import {hasPracticeBasis} from "../../src/features/course/classroom/issuedPractice.js";
+import {allRows} from "./query.js";
 import {releaseIssueMessage} from "../../src/features/course/learningPoints/dependencies.js";
 import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
 import {classPublicationMap,issuedPlatformMicro,platformMicroForRelease,referenceMicroForRelease} from "./issuedPlatformMicro.js";
@@ -314,13 +316,36 @@ export async function prepareCourseRelease(db: DB, actor: string, courseId: stri
     if (withBase.has(point.id)) point.requiredBaseMicro=true;
   }
   const issuedMap=checkSupplements ? await classPublicationMap(db,courseId,row.revision,map) : undefined;
-  const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
+  const activities=new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]);
+  const content = preview ? releaseContent(map,activities)
     : {canPublishReading:false,emptyPoints:[]};
+  // Check only assessment coverage in the proposed edition. A required Learn
+  // path can establish an acquired fact on the platform. Issued classes also
+  // accept their own executable activities and class-authored practice points.
+  const learnable=new Set([...withBase,...courseMicro.filter(path=>path.required).map(path=>path.pointId)]);
+  if(preview){
+    const authored=new Set([...candidates.map(n=>n.id),...nodes.filter(n=>"authored" in n && n.authored===true).map(n=>n.id)]);
+    const assessed=new Set(source.tasks.flatMap(task=>task.knowledge.map(point=>point.id)));
+    if(!platform)for(const id of assessed){
+      if(hasPracticeBasis(authored.has(id),activities.has(id),learnable.has(id)))learnable.add(id);
+    }
+    // A frozen edition may have no path even when the same public point is
+    // independently learnable. Do not import today's path into that edition.
+    const outside=[...assessed].filter(id=>!learnable.has(id) && !authored.has(id));
+    const external=await readPointBatches(outside,batch=>allRows(db.from("micro_learning_paths")
+      .select("id,knowledge_id,micro_units(required,micro_steps(id))").in("knowledge_id",batch)
+      .eq("scope","global").is("course_id",null).eq("class_edition",false).eq("mode","learn")
+      .eq("required",true).eq("status","published").order("id"),"Check public practice prerequisites"));
+    for(const row of external){
+      const units=(row.micro_units as {required:boolean;micro_steps:{id:string}[]}[]).filter(unit=>unit.required);
+      if(units.length && units.every(unit=>unit.micro_steps.length))learnable.add(String(row.knowledge_id));
+    }
+  }
   // Only unplaced draft work can be left out. A broken placed task must not
   // disappear when the projection filters unavailable tasks from the map.
   const blocked=source.excluded.filter(t=>assigned.has(t.id));
   const issues=preview ? [
-    ...blocked.map(t=>"task:"+t.id),...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks),
+    ...blocked.map(t=>"task:"+t.id),...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks,learnable),
   ] : [];
   if(platform && blocked.length)
     throw new ApiError(422,"invalid_course_resources",releaseIssueMessage(issues,blocked)!,{issues,taskId:blocked[0].id,field:blocked[0].field});

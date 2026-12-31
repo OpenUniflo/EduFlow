@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {operationGaps,validateReleasePlan,type Operation,type ReleasePlan} from "./dependencies";
+import {operationGaps,releaseIssueMessage,validateReleasePlan,type Operation,type ReleasePlan} from "./dependencies";
 
 function op(id:string,kind:Operation["kind"],after:string[]=[]):Operation {
   return {id,pointId:id[0],kind,after,required:true};
@@ -67,6 +67,19 @@ it("rejects a required prerequisite with only optional exercises or untracked te
     courseMicro:[{id:"addition",revision:1,pointId:"a",required}]},[]);
   expect(supplement(true)).toEqual([]);
   expect(supplement(false)).toContain("optional:complete:a");
+});
+
+it("checks assessment reachability for new learners and keeps independent practice valid",async()=>{
+  const {releaseIssues}=await import("../classroom/courseRelease");
+  const task={id:"t",title:"Project",prerequisites:[],knowledge:[{id:"shared",title:"Shared point"}]};
+  const point={id:"shared",title:"Shared point",revisionId:"v1",content:"Reading",materials:[]};
+  const course=(practiceOnly:boolean)=>({title:"Course",chapters:["one","two"].map(id=>({id,title:id,
+    nodes:[{...point,tasks:[{id:task.id,title:task.title,practiceOnly,required:true}]}]}))});
+  const issues=releaseIssues(course(false),[task],new Set());
+  expect(issues).toEqual(['learning:["t","shared"]']);
+  expect(releaseIssueMessage(issues,[task])).toMatch(/Project.*Shared point.*必学小练习.*外部.*独立实践/);
+  expect(releaseIssues(course(false),[task],new Set([point.id]))).toEqual([]);
+  expect(releaseIssues(course(true),[task],new Set())).toEqual([]);
 });
 
 it("counts new access per class and rejects bare attachments as standalone learning",async()=>{

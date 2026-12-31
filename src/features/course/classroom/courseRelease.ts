@@ -45,15 +45,21 @@ export function newPointAudience(audience:ClassPointAudience,classId:string,size
 /** Compile factual hard gates only. A point's own work can run before the point
  * is complete. No chapter order or recommended route becomes a prerequisite. */
 type ReleaseTask = Parameters<typeof compileOutputBindings>[0][number] & {prerequisites:readonly string[]};
-export function releaseIssues(map:ClassCourseMap,tasks:readonly ReleaseTask[]) {
+export function releaseIssues(map:ClassCourseMap,tasks:readonly ReleaseTask[],learnable?:ReadonlySet<string>) {
   const structural:string[]=[];
   const chapters=new Set<string>();
   if(!map.chapters.length) structural.push("empty-course");
   for(const chapter of map.chapters){
     if(!chapter.nodes.length || !chapter.id || chapters.has(chapter.id)) structural.push("chapter:"+chapter.id);
     chapters.add(chapter.id);
-    for (const point of chapter.nodes)
+    for (const point of chapter.nodes) {
       if(!point.id || !point.title.trim()) structural.push("point:"+point.id);
+      // A task can itself be a valid activity, but cannot establish the
+      // knowledge facts required to start that same assessment.
+      if(learnable && !learnable.has(point.id))for(const task of point.tasks){
+        if(!task.practiceOnly)structural.push("learning:"+JSON.stringify([task.id,point.id]));
+      }
+    }
   }
   const positions = map.chapters.flatMap(chapter=>chapter.nodes.map(point=>({
     ...point, requiredPath:point.requiredBaseMicro || map.courseMicro?.some(p=>p.pointId===point.id && p.required),

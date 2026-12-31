@@ -1,5 +1,5 @@
 import {teachingGaps} from "../../../shared/learning/teachingPrerequisites.js";
-import {assignmentEligibility} from "../../../shared/learning/assignmentEligibility.js";
+import {assignmentEligibility,practiceGaps,type PracticeGap} from "../../../shared/learning/assignmentEligibility.js";
 import type { KnowledgeGraph } from "../../knowledge/types.js";
 import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess } from "./courseRelease.js";
@@ -24,11 +24,17 @@ export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired
   });
 }
 
+/** Class-authored positions can start with practice unless they require a
+ * Learn path. Shared assessment coverage needs an instructional basis. */
+export function hasPracticeBasis(authored:boolean,hasLearning:boolean,required:boolean) {
+  return hasLearning || authored && !required;
+}
+
 function pointsReady(ids:readonly string[],active:Scope,map:ClassCourseMap,
   acquired:ReadonlySet<string>,required:ReadonlySet<string>,blocked:ReadonlySet<string>) {
   return ids.length>0 && ids.every(id=>{
     const target=active.get(id);
-    if(!target || (!acquired.has(id) && (target.scope!=="user" || required.has(id))))return false;
+    if(!target || !hasPracticeBasis(target.scope==="user",acquired.has(id),required.has(id)))return false;
     return !blocked.has(id) && !(map.relations??[]).some(edge=>
       edge.target===id && edge.strength!=="soft" && !active.has(edge.source));
   });
@@ -46,6 +52,7 @@ export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:
 export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquired:ReadonlySet<string>,scope?:Scope,preview?:TeachingProjection) {
   const nodes=map.chapters.flatMap(ch=>ch.nodes);
   const active=scope??new Map(nodes.map(n=>[n.id,{scope:n.revisionId?"global":"user"}]));
+  const titles=new Map(nodes.filter(n=>active.has(n.id)).map(n=>[n.id,n.title]));
   const required=new Set((grant.micro??[]).filter(p=>p.required).map(p=>p.pointId));
   const baseline=new Set(acquired);
   const pending=new Set<string>(preview?.unknownMicro);
@@ -64,8 +71,9 @@ export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquir
     if(path.available || path.completedAt!==undefined)baseline.add(path.pointId);
   }
   return (ids:readonly string[],blocked:ReadonlySet<string>,practiceTaskId?:string)=>{
+    const prerequisiteAt=(id:string)=>blocked.has(id) || !!grant.externalBlocks?.includes(id);
     const pendingMicro=ids.some(id=>pending.has(id));
-    const prerequisite=ids.some(id=>blocked.has(id) || grant.externalBlocks?.includes(id));
+    const prerequisite=ids.some(prerequisiteAt);
     const placed=practiceTaskId && practiceOnly.get(practiceTaskId);
     const valid=!practiceTaskId || (ids.length===1 && !!placed && placed.has(ids[0]));
     const ready=valid && !prerequisite && !pendingMicro && pointsReady(ids,active,map,
@@ -77,13 +85,19 @@ export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquir
       verifiedPracticePoint:!!placed,
       knowledgeStatuses:practiceTaskId?[]:ids.map(id=>acquired.has(id)?"learned":undefined),
     }:undefined;
-    return {ready,pendingMicro,blocked:prerequisite,position};
+    const missingPoints=valid?practiceGaps(ids,titles,{
+      blocked:prerequisiteAt,pending:id=>pending.has(id),
+      missing:id=>!placed && (preview?.platform ? !acquired.has(id) :
+        !pointsReady([id],active,map,baseline,required,blocked)),
+    }):[];
+    return {ready,pendingMicro,blocked:prerequisite,position,missingPoints};
   };
 }
 
 export function issuedEligibility(gate:{ready:boolean;pendingMicro?:boolean;blocked?:boolean;
+    missingPoints?:PracticeGap[];
     position?:Pick<Parameters<typeof assignmentEligibility>[0],"coverageValid"|"verifiedPracticePoint"|"knowledgeStatuses">},
   input:{published:boolean;status?:string;hardDependencyStatuses:Array<string|undefined>}) {
   return assignmentEligibility({...input,coverageValid:gate.ready,verifiedPracticePoint:gate.ready,
-    blocked:gate.blocked,pendingMicro:gate.pendingMicro,knowledgeStatuses:[],...gate.position});
+    blocked:gate.blocked,pendingMicro:gate.pendingMicro,knowledgeStatuses:[],missingPoints:gate.missingPoints,...gate.position});
 }

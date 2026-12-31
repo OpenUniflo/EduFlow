@@ -230,6 +230,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   return {
     id,issueBasis,
     ...currentRound,
+    ...(gate?.missingPoints?.length && !eligibility.viewOnly ? {missingPoints:gate.missingPoints} : {}),
     ...(outputSources ? {outputSources} : {}),
     releaseId: r.id,
     revision: r.draft_revision,

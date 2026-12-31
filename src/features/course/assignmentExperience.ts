@@ -1,7 +1,8 @@
 import { coursePositions,positionReadings } from "@/features/learning/state/pointProgress";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import {practiceStatus} from "@/shared/learning/assignmentCompletion";
-import { assignmentEligibility } from '@/shared/learning/assignmentEligibility';
+import { assignmentEligibility,practiceGaps } from '@/shared/learning/assignmentEligibility';
+import {satisfiesTeachingPrerequisite} from "@/shared/learning/teachingPrerequisites";
 import { editionGraph, type CourseRuntimeData } from './runtime/courseRuntime';
 import type { UserKnowledgeRecord } from '@/features/profile/types';
 import type { UserCourseState } from './types';
@@ -29,7 +30,14 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   // An unresolved hard source in an incomplete graph cannot authorize a write.
   const unresolved = edges.some(edge=>edge.strength==="hard" && !nodes.has(edge.source) &&
     !graph?.nodes.some(n=>n.id===edge.source) && edge.target===point?.nodeId);
+  const ids=point?[point.nodeId]:coverage.map(row=>row.nodeId);
+  const missingPoints=scope && graph && practiceGaps(ids,new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n.title])),{
+    blocked:id=>unresolved || scope.blocked.has(id),
+    pending:id=>!!scope.positions.get(id)?.microDue,
+    missing:id=>!point && !satisfiesTeachingPrerequisite(statuses.get(id)),
+  });
   return assignmentEligibility({
+    missingPoints,
     positionIssue:!point&&!coverage.length?"missing":(point && (coverage.length||!nodes.has(point.nodeId)) ||
       coverage.some(c=>!nodes.has(c.nodeId)))?"damaged":undefined,
     pendingMicro:pendingMicro || !!scope && (point ? !!scope.positions.get(point.nodeId)?.microDue :

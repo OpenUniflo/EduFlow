@@ -94,7 +94,8 @@ export type PracticeDraft = {
 };
 export type RoundInfo = { roundId?:string; roundNumber?:number; roundOpenedAt?:string };
 export type PracticeDelivery = RoundInfo & {
-  outputSources?: {id:string;title:string}[];
+  missingPoints?:import("../../../shared/learning/assignmentEligibility").PracticeGap[];
+  outputSources?: {id:string;title:string;deliveryId:string}[];
   id: string;
   releaseId: string;
   className: string;

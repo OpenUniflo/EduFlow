@@ -28,6 +28,19 @@ it("requires the actual point, a clear prerequisite path and no conflicting asse
   expect(courseAssignmentEligibility(runtime,task.id,[],undefined,blocked).canStart).toBe(false);
   expect(courseAssignmentEligibility({...runtime,assignmentCoverages:[{id:"a",nodeId,assignmentId:task.id,role:"practice"}]},task.id,[],undefined,graph).canStart).toBe(false);
 });
+it("lists an uncovered point alongside a due Micro without asking for mastered coverage again",()=>{
+  const ids=[nodeId,"pending","missing"];
+  const course={...runtime,assignments:[{...task,pointPlacement:undefined}],
+    curriculumCoverages:ids.map((id,order)=>({...base.curriculumCoverages[0],id,nodeId:id,order})),
+    assignmentCoverages:ids.map(id=>({id,nodeId:id,assignmentId:task.id,role:"practice" as const,required:true}))};
+  const visible={...graph,nodes:ids.map(id=>({...graph.nodes[0],id,title:id}))};
+  const facts=[{nodeId,status:"mastered" as const},{nodeId:"pending",status:"learned" as const}];
+  const gate=courseAssignmentEligibility(course,task.id,facts,undefined,visible,true,
+    new Map([["pending",{required:true,pendingRequired:true}]]));
+  expect(gate.missingPoints?.map(point=>[point.id,point.kind])).toEqual([["pending","micro"],["missing","knowledge"]]);
+  expect(gate.canStart).toBe(false);
+  expect(courseAssignmentEligibility(course,task.id,[...facts,{nodeId:"missing",status:"learned"}],undefined,visible).canStart).toBe(true);
+});
 it("anchors an unassessed route task to its own point and never assumes it is accessible",()=>{
   const data={orderedNodeIds:[nodeId,"other"],assignments:[{assignmentId:task.id,order:0,title:task.title,pointPlacement}],
     coverages:[],dependencies:[],knowledgeStatuses:new Map(),assignmentStatuses:new Map(),published:true};

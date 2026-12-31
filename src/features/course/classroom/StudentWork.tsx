@@ -1,5 +1,6 @@
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
@@ -496,11 +497,7 @@ function TaskWorkspace({
                 }
                 linked.select(input,item,body);
               }}/>
-              {d.blocked && (
-                <p role="status">
-                  {d.blocked}
-                </p>
-              )}
+              <PracticeBlock delivery={d}/>
               {promptId&&<WorkflowDialog title="启动输入" className="wf-run-dialog" onClose={()=>{if(!uploading)ask("")}}>
                 <div className="wf-schema-form">{fileInputs[task.cases.findIndex(c=>c.id===promptId)]}</div>
                 <div className="wf-dialog-actions"><button disabled={uploading} onClick={()=>ask("")}>取消</button>

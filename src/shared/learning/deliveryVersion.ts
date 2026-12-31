@@ -98,7 +98,7 @@ export function issuedOutputSources(
 ) {
   const sources = new Set(references.flatMap(ref => [ref.taskId,...ref.alternatives?.map(a=>a.taskId)??[]]));
   return rows.filter(row => row.revision === revision && row.roundNumber === round && sources.has(row.taskId))
-    .map(row => ({ id: row.taskId, title: row.title }));
+    .map(row => ({ id: row.taskId, title: row.title, deliveryId: row.id }));
 }
 
 type CourseScope = { classId: string; courseId: string };

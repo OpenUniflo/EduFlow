@@ -1,6 +1,22 @@
 import { expect, it } from "vitest";
 import { reviewOnlyTargets } from "./classCourseGraph";
 import type { KnowledgeGraph } from "../../src/features/knowledge/types";
+import {issuedEligibility,issuedPracticeRules} from "../../src/features/course/classroom/issuedPractice";
+
+it("reports only real missing issued points, without requiring completed or class-authored coverage again",()=>{
+  const ids=["known","pending","blocked","external","own","pending"];
+  const grant={id:"d",courseId:"c",className:"A",classId:"room",courseTitle:"C",revision:1,publishedAt:"2026-01-01T00:00:00Z",
+    micro:[{id:"lesson",pointId:"pending",title:"Lesson",available:true,started:false,revision:1,required:true}]};
+  const nodes=ids.map(id=>({id,title:id,revisionId:id==="own"?undefined:"pin",content:"",materials:[],tasks:[]}));
+  const map={title:"Course",chapters:[{id:"section",title:"Chapter",nodes}]};
+  const check=issuedPracticeRules(map,grant,new Set(["known","pending"]));
+  const gate=check(ids,new Set(["blocked"]));
+  expect(gate.missingPoints.map(p=>[p.id,p.kind])).toEqual([["pending","micro"],["blocked","prerequisite"],["external","knowledge"]]);
+  const eligibility=issuedEligibility(gate,{published:true,hardDependencyStatuses:[]});
+  expect(eligibility.reason).toMatch(/3 个学习点.*pending.*必学小练习.*blocked.*前置.*external/);
+  expect(eligibility.canStart).toBe(false);
+  expect(check(["known","own"],new Set()).ready).toBe(true);
+});
 
 it("allows only the class-authored activity without required paths or unmet hard dependencies", () => {
   const graph = { nodes: [{id:"topic",scope:"user",status:"active"},{id:"other",scope:"global",status:"active"}],

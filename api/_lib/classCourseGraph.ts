@@ -232,7 +232,9 @@ export async function legacyRequiredPoints(db:ClassDB,courseId:string,ids:string
 }
 
 export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
-  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; operation?:"reading"|"practice"; practiceTaskId?:string }):Promise<{ready:boolean;pendingMicro?:boolean;blocked?:boolean}> {
+  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; operation?:"reading"|"practice"; practiceTaskId?:string }):Promise<{
+    ready:boolean;pendingMicro?:boolean;blocked?:boolean;missingPoints?:import("../../src/shared/learning/assignmentEligibility").PracticeGap[]
+  }> {
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
@@ -259,9 +261,9 @@ export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: st
     const scope=activePointScope(graph);
     const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired,masteredClassKnowledge(statuses),scope);
     const blocks=new Set(progress.blocked);
-    if(ids.some(id=>blocks.has(id)))return {ready:false,blocked:true};
     const completed = new Set(progress.learned);
     if(context.operation==="reading") {
+      if(ids.some(id=>blocks.has(id)))return {ready:false,blocked:true};
       // Reading the point and completing its Micro are parallel learning steps.
       // Only practice requires completing the point's required Micro first.
       if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return {ready:false};

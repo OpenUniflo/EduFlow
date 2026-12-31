@@ -171,7 +171,7 @@ export function platformTasks(runtime:unknown, scope?:{
     const relations=releaseEdges.map(edge=>({...edge,id:edge.id??""}));
     return positionIssues(positions,relations,tasks);
   }
-  if (issues.length) throw new ApiError(422,"invalid_task_settings",releaseIssueMessage(issues,assignments) ?? invalid().message,{issues});
+  if (issues.length) throw new ApiError(422,"invalid_task_settings",releaseIssueMessage(issues,scope?.tasks??assignments) ?? invalid().message,{issues});
   const rows=assignments.map(({id,completionCriterion,outputContract,pointPlacement,classPractice})=>({
     id,completionCriterion,outputContract,pointPlacement,
     practice:classPractice && publicTask(classPractice),

@@ -27,6 +27,7 @@ import { historicalPendingResult, savedPracticeFeedback } from "@/shared/learnin
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
+import {PracticeGapLinks} from "./PracticeGapLinks";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest, observeClasswork} from "../classroom/client";
 import { courseMicroAsset, pendingLearnPath } from "../requiredMicro";
@@ -762,18 +763,19 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       if(path)pendingPaths.set(id,path.id);
     }
   }
-  const eligibility = actionRunId ? actionExecution?.eligibility : runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph,pendingPaths.size>0,
+  const courseEligibility = !actionRunId && runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph,pendingPaths.size>0,
     new Map(runtime.curriculumCoverages.flatMap(({nodeId})=>{
       const asset=courseMicroAsset(applicationServices.microLearningRepository,courseId,nodeId);
       return asset ? [[nodeId,asset] as const] : [];
     }))) : null;
+  const eligibility=actionRunId?actionExecution?.eligibility:courseEligibility;
   const nodeTitle = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.title])), [visibleGraph]);
   const nodeMastery = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.masteryCriteria])), [visibleGraph]);
   const uncoveredKnowledgeIds = useMemo(() => {
     const statusByNode = new Map(knowledge.map((record) => [record.nodeId, record.status]));
     return [...new Set(coverages.map((coverage) => coverage.nodeId))].filter((nodeId) => !satisfiesTeachingPrerequisite(statusByNode.get(nodeId)));
   }, [coverages, knowledge]);
-  const missingKnowledgeIds = pendingPaths.size ? [...pendingPaths.keys()] : uncoveredKnowledgeIds;
+  const missingKnowledgeIds = [...new Set([...pendingPaths.keys(),...uncoveredKnowledgeIds])];
   const missingAssignments = runtime?.assignmentDependencies
     .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && practiceStatus(courseState.assignmentStates[edge.sourceAssignmentId],runtime.revision,
       runtime.assignments.find(task=>task.id===edge.sourceAssignmentId)?.completionCriterion) !== "accepted")
@@ -1300,9 +1302,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       <strong>还不能开始这次实践任务</strong>
       <p>{eligibilityReason}</p>
       {missingAssignments.length > 0 && <div className="ef-practice-eligibility-actions">{missingAssignments.map(item =>
-        <button key={item.id} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(item.id)}`)}>查看前置任务「{item.title}」<ArrowRight size={14} aria-hidden="true" /></button>
+        <button key={item.id} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(practiceDestination({kind:"platform",courseId,assignmentId:item.id,revision:coursePreviewEnabled?runtime.revision:undefined}))}>查看前置任务「{item.title}」<ArrowRight size={14} aria-hidden="true" /></button>
       )}</div>}
-      {missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>{applicationServices.microLearningRepository.getPath(nodeId, {courseId, mode:"learn"}) ? "去学习" : "查看课程学习点"}「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
+      {coursePreviewEnabled && courseEligibility?.missingPoints?.length ?
+        <PracticeGapLinks points={courseEligibility.missingPoints} scope={{courseId,edition:runtime.revision}}/> :
+        missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>{applicationServices.microLearningRepository.getPath(nodeId, {courseId, mode:"learn"}) ? "去学习" : "查看课程学习点"}「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
     </div>
   </section> : null;
 
@@ -1327,7 +1331,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     finally {setOpening(false);}
   }
   const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
-    {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} linked={linked}
+    {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} courseRevision={runtime.revision} linked={linked}
       answer={practiceOutputText(assignment,response)} workflowId={activeWork} runs={outputRuns}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && (scopedCases || definitionOnly)){

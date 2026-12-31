@@ -163,12 +163,21 @@ export function operationGaps(plan:Pick<ReleasePlan,"operations"|"bindings"|"pre
 /** Both publishing endpoints use the same advice. Only name tasks in the author's draft. */
 export function releaseIssueMessage(issues: readonly string[], tasks: readonly {
   id: string; title?: string; reason?:string; outputContract?: {outputs: readonly {id: string}[]};
+  knowledge?:readonly {id:string;title:string}[];
 }[]) {
   const blocked=issues.find(issue=>issue.startsWith("task:"));
   if(blocked){
     const id=blocked.slice(5);
     const task=tasks.find(t=>t.id===id);
     return "请修正已安排的任务“"+(task?.title?.trim()||id)+"”。"+(task?.reason??"请检查任务设置。");
+  }
+  if(issues.some(issue=>issue.startsWith("learning:"))){
+    const gaps=new Set(issues);
+    const missing=tasks.flatMap(task=>{
+      const points=task.knowledge?.filter(point=>gaps.has("learning:"+JSON.stringify([task.id,point.id])));
+      return points?.length?["任务「"+task.title+"」关联的"+points.map(p=>"「"+p.title+"」").join("、")]:[];
+    });
+    return (missing.join("，")||"关联学习点")+"缺少新学员可完成的学习入口。请补充必学小练习、核对可用的外部学习入口，或在任务设置中明确改为独立实践。";
   }
   const optional = issues.find(issue => issue.startsWith("optional:["));
   if (optional) {

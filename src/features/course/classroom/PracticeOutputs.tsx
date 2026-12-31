@@ -1,11 +1,13 @@
 import {ApiRequestError} from "@/shared/api/apiClient";
+import {practiceDestination} from "@/shared/learning/practiceLink";
+import {Link,useLocation} from "react-router-dom";
 import {bindRun,type RunBinding} from "../learningPoints/runBinding";
 import {startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useRef,useState} from "react";
 import {resolveRunSources} from "../learningPoints/runSources";
-import {fieldSchema,inputOrigin,inputOperation,matchesSource,selfPort,submissionReferences,type OutputDeclaration} from "../learningPoints/outputContract";
+import {candidates,fieldSchema,inputOrigin,inputOperation,matchesSource,selfPort,submissionReferences,type OutputDeclaration,type OutputReference} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,selfInputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import {sameInput,type PracticeRun,type PracticeTask} from "./model";
 import {classRequest,useClassData} from "./client";
@@ -14,7 +16,8 @@ import {freezeWork} from "./WorkPreview";
 
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
 type Props = {
-  sources?:readonly {id:string;title:string}[];
+  sources?:readonly {id:string;title:string;deliveryId?:string}[];
+  courseRevision?:string;
   owner:string;d:OutputContext;answer?:string;workflowId?:string;runs?:PracticeRun[];
   linked?:ReturnType<typeof usePracticeInputs>;
   onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|Promise<void>;
@@ -26,7 +29,28 @@ export function PracticeOutputs(props:Props) {
   return <OutputPanel key={JSON.stringify([owner,d.id,d.releaseId])} {...props}/>;
 }
 
-function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],onSelect,linked}:Props) {
+function SourceLink({to,title,outputId}:{to:string;title:string;outputId:string}) {
+  const location=useLocation();
+  return <Link to={to} state={{returnTo:location.pathname+location.search+location.hash,returnState:location.state}}>
+    前往「{title}」保存成果 · {outputId}
+  </Link>;
+}
+
+function SourceLinks({d,sources,courseRevision,link}:Pick<Props,"d"|"sources"|"courseRevision"> & {link:OutputReference}) {
+  const targets=candidates(link).flatMap(({taskId,outputId})=>{
+    const source=sources?.find(item=>item.id===taskId);
+    if(!source || taskId===d.task.id)return [];
+    const to=d.platform
+      ? courseRevision && practiceDestination({kind:"platform",courseId:d.task.courseId,assignmentId:taskId,revision:courseRevision})
+      : source.deliveryId && practiceDestination({kind:"class",deliveryId:source.deliveryId});
+    return to?[{to,title:source.title,outputId}]:[];
+  });
+  if(!targets.length)return <p>当前版本没有可打开的来源实践，请联系教师核对。</p>;
+  return <ul>{targets.map(target=>
+    <li key={JSON.stringify([target.to,target.outputId])}><SourceLink {...target}/></li>)}</ul>;
+}
+
+function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,workflowId,runs=[],onSelect,linked}:Props) {
   const {task,releaseId}=d;
   const contract=task.outputContract!;
   const retry=usePendingOutputs(owner,d.id,releaseId);
@@ -228,6 +252,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
           {row(o,link.input)}
         </div>)}
         {versions.data && !selected && !items.length && <p>{link.allowSelf?"可自行提供，也可以从来源实践保存成果。":link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
+        {versions.data && !versions.checking && link.required && !items.length && (!selected || unavailable) &&
+          <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
       </div>;
     })}
     {!!contract.outputs.length && <h3>保留输出</h3>}

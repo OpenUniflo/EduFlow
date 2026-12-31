@@ -58,7 +58,7 @@ export async function checkReferenceUpgrade(call, query, base) {
   const first = await edition(0);
   assert.equal(first.point.content,"First\n\nExtra");
   assert.equal(first.point.materials.length,1);
-  assert.deepEqual(first.to.outputSources,[{id:"produce",title:"produce"}]);
+  assert.deepEqual(first.to.outputSources,[{id:"produce",title:"produce",deliveryId:first.from.id}]);
   assert.equal(first.from.task.outputContract.outputs[0].id,"note");
   assert.equal(first.to.task.outputContract.references[0].input,"answer");
   for(const item of [first.from,first.to]) await call(student,"start",item.id,{releaseId:item.releaseId});
@@ -171,7 +171,8 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal(copied.point.content,"Edited\n\nExtra");
   for (const {point,from,to} of [upgraded,copied]) {
     assertSameMaterials(first.point,point);
-    assert.deepEqual(to.outputSources,first.to.outputSources);
+    assert.deepEqual(to.outputSources,[{...first.to.outputSources[0],deliveryId:from.id}]);
+    assert.notEqual(from.id,first.from.id);
     assert.deepEqual(to.task.outputContract,first.to.task.outputContract);
     assert.deepEqual(from.task.outputContract,first.from.task.outputContract);
     assert.ok(!to.latest);

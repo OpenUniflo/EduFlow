@@ -23,6 +23,7 @@ import { browserWorkflow } from "@/shared/browser/release";
 import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { receiptUrl } from "./receiptLinks";
+import {PracticeBlock} from "../practice/PracticeGapLinks";
 import { studentWorkMeta } from "./studentWorks";
 import { WorkChoices } from "../practice/WorkChoices";
 import { Modal } from "./RatingStudio";
@@ -488,7 +489,7 @@ export function AssessedTask({
       <div className="rf-scroll">
         <div className="rf-content">
           {message}
-          {d.blocked && <p className="rf-warn">{d.blocked}</p>}
+          <PracticeBlock className="rf-warn" delivery={d}/>
           <PracticeOutputs owner={owner} d={d} runs={recent} workflowId={wid} linked={linked} onSelect={async(input,item,body)=>{
             if(body.type==="workflow"){
               const opened=await openOutputWorkflow(d,item.id,body);

@@ -7,6 +7,7 @@ import {completionCriterion} from "../../src/shared/learning/assignmentCompletio
 import {fetchAllNavigationRows as allRows} from "./rowChunks.js";
 import {readSegmentMicro} from "./segmentMicro.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import {practiceGaps} from "../../src/shared/learning/assignmentEligibility.js";
 import type {SelectedRoute} from "../../src/shared/learning/routePlanning.js";
 import {planCPreview} from "./planCPreview.js";
 import {dataOrThrow} from "./query.js";
@@ -67,14 +68,14 @@ export async function allowedPracticePoints(client:SupabaseClient,userId:string,
 /** A single snapshot for all positions of the requested task. A malformed
  * placement or a conflicting assessment mapping never makes a task eligible. */
 export async function assignmentPointGate(client:SupabaseClient,userId:string,courseId:string,
-  assignmentId:string, covered:readonly string[],read?:PracticeRead) {
+  assignmentId:string, covered:readonly string[],read?:PracticeRead & {acquired?:ReadonlySet<string>}) {
   if (!planCPreview()) return;
   const edition=read ? read.edition : await learnerEdition(client,userId,courseId);
   const result=edition ? {data:edition.content.course_assignments.find(row=>row.id===assignmentId)??null,error:null} : await client.from("course_assignments").select("point_placement")
     .eq("course_id",courseId).eq("id",assignmentId).maybeSingle();
   const row=dataOrThrow(result.data,result.error,"Practice placement");
   const point=practicePlacement(row?.point_placement);
-  const denied = {placed:false, blocked:true, pendingMicro:false,positionIssue:"damaged" as const};
+  const denied = {placed:false, blocked:true, pendingMicro:false,positionIssue:"damaged" as const,missingPoints:undefined};
   if (row?.point_placement != null && (!point || covered.length)) return denied;
   if (point) {
     const coverage=edition ? {data:edition.content.curriculum_coverages.find(c=>c.node_id===point.nodeId)??null,error:null} : await client.from("curriculum_coverages").select("node_id")
@@ -85,6 +86,12 @@ export async function assignmentPointGate(client:SupabaseClient,userId:string,co
   if (!ids.length) return {...denied,positionIssue:"missing" as const};
   const scope = await selectedCoursePoints(client,userId,courseId,read);
   if (!scope) return denied;
-  return {placed:!!point, positionIssue:undefined, blocked:ids.some(id=>!scope.accessible.has(id)),
-    pendingMicro:ids.some(id=>scope.positions.get(id)?.microDue)};
+  const blocked=(id:string)=>!scope.accessible.has(id);
+  const pending=(id:string)=>!!scope.positions.get(id)?.microDue;
+  const titles=edition?.course_map && new Map(edition.course_map.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n.title] as const)));
+  const missingPoints=titles && practiceGaps(ids,titles,{
+    blocked,pending,missing:id=>!point && read?.acquired?.has(id)===false,
+  });
+  return {placed:!!point, positionIssue:undefined, blocked:ids.some(blocked),
+    pendingMicro:ids.some(pending),missingPoints:missingPoints??undefined};
 }

@@ -6,6 +6,7 @@ import {learnerEdition} from "./platformEdition.js";
 import { assignmentPointGate } from "./practicePlacement.js";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { assignmentEligibility } from '../../src/shared/learning/assignmentEligibility.js';
+import {satisfiesTeachingPrerequisite} from "../../src/shared/learning/teachingPrerequisites.js";
 import { dataOrThrow } from './query.js';
 
 type Row = Record<string, unknown>;
@@ -45,13 +46,15 @@ export async function readAssignmentEligibility(client: SupabaseClient, userId: 
   ]);
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, 'Assignment Course Knowledge lookup');
   const knowledge = dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, 'Assignment readiness lookup');
-  const gate=actionContext ? undefined : await assignmentPointGate(client,userId,courseId,assignmentId,ids,{edition,states:stateResult});
+  const acquired=new Set(knowledge.filter(row=>satisfiesTeachingPrerequisite(row.status as string)).map(row=>String(row.node_id)));
+  const gate=actionContext ? undefined : await assignmentPointGate(client,userId,courseId,assignmentId,ids,{edition,states:stateResult,acquired});
   const actionSupported = !actionContext || !edition || (ids.includes(actionContext.targetId) &&
     supportsActionPractice(edition.content.course_assignments.find(task => task.id === assignmentId)));
   return { previous, coverage, actionSupported, eligibility: assignmentEligibility({
     // Caller has already revalidated published Course and owned Assignment.
     positionIssue:gate?.positionIssue??(!actionSupported || nodes.length<ids.length?"damaged":undefined),
     verifiedPracticePoint: gate?.placed,
+    missingPoints:gate?.missingPoints,
     blocked: gate?.blocked,
     pendingMicro: !browserReview && gate?.pendingMicro,
     published: true, coverageValid: ids.every(id => nodes.some(row => (actionContext ? row.id : row.node_id) === id)),

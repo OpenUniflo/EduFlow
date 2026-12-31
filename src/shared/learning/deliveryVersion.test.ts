@@ -9,8 +9,8 @@ describe("class prerequisite identity", () => {
   it("names only referenced outputs within the exact revision and round", () => {
     const rows = [old,redo,next].map(d=>({...d,title:d.id}));
     const references = [{taskId:"a"},{taskId:"a"}];
-    expect(issuedOutputSources(rows,2,1,references)).toEqual([{id:"a",title:"old"}]);
-    expect(issuedOutputSources(rows,2,2,references)).toEqual([{id:"a",title:"redo"}]);
+    expect(issuedOutputSources(rows,2,1,references)).toEqual([{id:"a",title:"old",deliveryId:"old"}]);
+    expect(issuedOutputSources(rows,2,2,references)).toEqual([{id:"a",title:"redo",deliveryId:"redo"}]);
     expect(issuedOutputSources(rows,3,1,references)).toEqual([]);
     expect(issuedOutputSources(rows,2,1,[])).toEqual([]);
     expect(deliveriesForEdition(rows, 3).get("a")?.id).toBe("redo");
