@@ -28,7 +28,10 @@ fingerprint(){
   sql <<'SQL' | sha256sum
 select to_jsonb(r) from public.class_course_editions r order by course_id,revision;
 select to_jsonb(r) from public.class_task_releases r order by id;
-select to_jsonb(d) from public.class_task_deliveries d order by id;
+-- All four legacy fixture deliveries are visible at cutover. Supply their
+-- expected activity only on the old schema. The real column on the right
+-- takes precedence after migration, so a lost grant changes the fingerprint.
+select jsonb_build_object('active',true) || to_jsonb(d) from public.class_task_deliveries d order by id;
 select to_jsonb(s)-'reviewed_at' from public.class_task_submissions s order by id;
 select to_jsonb(s) from public.user_knowledge_states s order by user_id,node_id;
 SQL
