@@ -1,4 +1,6 @@
-import {useLocation,useSearchParams} from "react-router-dom";
+import {startTransition,useOptimistic} from "react";
+import {flushSync} from "react-dom";
+import {useLocation,useNavigate,useSearchParams} from "react-router-dom";
 import {SegmentedControl} from "@/shared/ui/SegmentedControl";
 import {outputProjection,type OutputSummary,type OutputVersion} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
@@ -73,13 +75,33 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary){
   return {...projection,counts};
 }
 
-export function RelationSwitch({relations,issue,retry,simulation}:{
+/** Share the pending layer with cards, edges, details and the switch. Once
+ * navigation commits, the URL owns it again (including Back and reload). */
+export function useRelationLayer(params:URLSearchParams) {
+  const location=useLocation();
+  const navigate=useNavigate();
+  const [output,show]=useOptimistic(params.get("connections")==="output");
+  function change(value:boolean) {
+    if(value===output)return;
+    const next=new URLSearchParams(params);
+    if(value)next.set("connections","output");else next.delete("connections");
+    // App's nested <Routes> can defer the router update even with flushSync
+    // on navigation. Commit the visual intent before another animation frame.
+    flushSync(()=>startTransition(()=>{
+      show(value);
+      void navigate({search:next.toString(),hash:location.hash},{state:location.state,preventScrollReset:true});
+    }));
+  }
+  return {output,change};
+}
+
+export function RelationSwitch({layer,relations,issue,retry,simulation}:{
+  layer:ReturnType<typeof useRelationLayer>;
   relations:Relations;issue?:string;retry?:()=>void;simulation?:boolean;
 }){
-  const [params,set]=useSearchParams();
-  const location=useLocation();
+  const [params]=useSearchParams();
   if(courseViewState(params,"tree")!=="tree")return null;
-  const open=params.get("connections")==="output";
+  const open=layer.output;
   const count=relations.details.length;
   const ambiguous=relations.unresolved.length;
   const status=simulation?"只读模拟 · 不读取学生成果":issue ||
@@ -87,15 +109,7 @@ export function RelationSwitch({relations,issue,retry,simulation}:{
   return <div className="cw-relation-switch">
     <SegmentedControl label="课程关系" value={open?"output":"learning"}
       options={[{value:"learning",label:"学习关系"},{value:"output",label:"成果关系"}]}
-      onChange={value=>{
-        if(open===(value==="output"))return;
-        const next=new URLSearchParams(params);
-        if(open)next.delete("connections");else next.set("connections","output");
-        // Commit the URL and the visible layer together. A deferred router
-        // transition can otherwise let the old animation finish before a
-        // quick reversal gets its starting frame.
-        set(next,{state:location.state,preventScrollReset:true,flushSync:true});
-      }}/>
+      onChange={value=>layer.change(value==="output")}/>
     {open && <small role="status">{status}{retry && <button type="button" onClick={retry}>重试</button>}</small>}
   </div>;
 }

@@ -2,7 +2,7 @@ import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
@@ -100,6 +100,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
+  const relationLayer=useRelationLayer(params);
   const memory = useMemo<EditorView>(() => ({}), [deliveryId]);
   const activeId = params.get("task");
   const view = courseViewState(params, "tree");
@@ -204,7 +205,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const summary=mapQuery.checking?undefined:data.outputs;
   const relations=relationView(data.map,summary);
   const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
-  const outputView=showPoints && params.get("connections")==="output" && view==="tree";
+  const outputView=showPoints && relationLayer.output && view==="tree";
   const selection=courseLocation(data.map,params);
   const point=showPoints?selection.point:undefined;
   const originalReceipt=params.get("receiptId");
@@ -327,7 +328,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             tools={
               <div className="cw-header-actions cw-class-actions">
-                {showPoints && <RelationSwitch relations={relations} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
+                {showPoints && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
                 <label className="cw-class-version">
                   课程版本{" "}
                   <select

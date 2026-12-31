@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, Route, RouterProvider, Routes, useSearchParams } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import type { CompletionRule } from "@/shared/learning/assignmentCompletion";
 import type { MockSession } from "@/features/auth/types";
 import { StudentCourse } from "./StudentCourse";
+import { RelationSwitch, relationView, useRelationLayer } from "./courseSurface";
 
 const { reload, mine } = vi.hoisted(() => ({
   reload: vi.fn(),
@@ -29,6 +30,42 @@ vi.mock("./StudentWork", () => ({
   StudentTask: ({ deliveryId, close }: { deliveryId: string; close(): void }) =>
     <button onClick={close}>返回任务列表 {deliveryId}</button>,
 }));
+
+it("reverses the course layer in the input frame inside the app's nested routes",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const pathname="/classwork/issued/course", search="?view=course&point=b&chapter=ch&lesson=l&position=p";
+  const state={returnTo:"/archive"};
+  function Control(){
+    const [params]=useSearchParams();
+    const layer=useRelationLayer(params);
+    return <RelationSwitch layer={layer} relations={relationView({title:"Course",chapters:[]})}/>;
+  }
+  const router=createMemoryRouter([{path:"*",element:<Routes>
+    <Route path="/classwork/:deliveryId/course" element={<Control/>}/>
+  </Routes>}],{initialEntries:[{pathname,search,state,hash:"#intro"}]});
+  const host=document.createElement("div"),root=createRoot(host);
+  try{
+    await act(async()=>root.render(<RouterProvider router={router}/>));
+    const buttons=host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    const outputs=search+"&connections=output";
+    await act(async()=>{
+      // Sample before React can flush a deferred navigation at the end of act.
+      buttons[0].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+      expect(router.state.location).toMatchObject({pathname,search:outputs,state,hash:"#intro"});
+      expect(buttons[1].ariaChecked).toBe("true");
+      buttons[1].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
+      expect(router.state.location).toMatchObject({pathname,search,state,hash:"#intro"});
+      expect(buttons[0].ariaChecked).toBe("true");
+    });
+    await act(async()=>{await router.navigate(-1);});
+    expect(router.state.location).toMatchObject({pathname,search:outputs,state,hash:"#intro"});
+    expect(buttons[1].ariaChecked).toBe("true");
+  }finally{
+    await act(async()=>root.unmount());
+    router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("keeps old knowledge links closed, refreshes reviews and only opens assigned tasks", async () => {
   vi.useFakeTimers();

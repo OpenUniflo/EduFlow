@@ -27,7 +27,7 @@ import {useClassData} from "./client";
 import {courseMap,teachingOrder} from "./courseMap";
 import {locationParams,type ChapterLocation} from "@/shared/learning/courseLocations";
 import {practiceDestination} from "@/shared/learning/practiceLink";
-import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
 import "./classCourseExperience.css";
@@ -43,6 +43,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const owner=session?.userId;
   const launch = useLearningLaunch(owner);
   const [params,setParams]=useSearchParams();
+  const relationLayer=useRelationLayer(params);
   const location=useLocation();
   const {chapterId}=useParams();
   const navigate=useNavigate();
@@ -68,7 +69,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     return {progress,map};
   },[owner,runtime,courseState,micro,knowledge,generation,courseId]);
   const tree=courseViewState(params,"tree")==="tree";
-  const showOutputs=tree && !!owner && params.get("connections")==="output";
+  const showOutputs=tree && !!owner && relationLayer.output;
   const output=useClassData<{outputs?:OutputSummary}>("platform-connections",{course:courseId,
     revision:runtime.revision??""},0,showOutputs,owner);
   const summary=output.checking?undefined:output.data?.outputs;
@@ -158,7 +159,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
-      tools={owner && <RelationSwitch relations={relations} issue={issue} retry={output.error?output.reload:undefined}/>}
+      tools={owner && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={output.error?output.reload:undefined}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
         outputs={showOutputs?{relations,issue,inspect}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
