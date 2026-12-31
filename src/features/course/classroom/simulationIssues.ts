@@ -3,6 +3,7 @@ import type {PointDelivery} from "./classPointProgress.js";
 import type {PracticeTask} from "./model.js";
 import {previewSources} from "./simulationInputs.js";
 import {simulationDate} from "./simulationTimeline.js";
+import {namesakeLabels,taskChoiceLabel} from "./labels.js";
 
 export type PreviewTask=PracticeTask & {releaseId?:string;roundNumber?:number};
 type Issue={
@@ -26,8 +27,12 @@ export function teachingIssues(releases:readonly (Issue & {task?:PracticeTask})[
     tasks.push({...task,releaseId,roundNumber});
     sameRound.set(roundNumber,tasks);
   }
-  const prerequisites=releases.flatMap(({task,...row})=>
-    required.has(row.taskId) && (!task || (counts.get(row.taskId)??0)>1)?[row]:[]);
+  const names=namesakeLabels(releases,row=>row.taskId,row=>row.title);
+  const prerequisites=releases.flatMap(issue=>{
+    const {task,...row}=issue;
+    return required.has(row.taskId) && (!task || (counts.get(row.taskId)??0)>1)
+      ? [{...row,title:taskChoiceLabel(row.title,names.get(issue),task??{})}] : [];
+  });
   const inputs=Object.fromEntries(selected.map(task=>{
     const ordinal=byId.get(task.releaseId)?.roundNumber;
     const candidates=ordinal?sameRound.get(ordinal)??[]:[];

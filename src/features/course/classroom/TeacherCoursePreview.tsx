@@ -80,7 +80,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   if(task)return <TeacherTaskPreview key={JSON.stringify([task.id,frozen && facts.originals?.[frozen.releaseId]])} draft={task} initialRelease={issued?version:undefined}
     frozen={frozen?{id:frozen.releaseId,className:className??"班级",roundNumber:frozen.roundNumber}:undefined}
     catalogVersion={plan?.source==="catalog"?String(plan.revision):undefined}
-    picker={frozen && <SimulationOriginals task={frozen} issues={issued?.issues} facts={facts} change={set}/>}
+    picker={frozen && <SimulationOriginals task={frozen} targetTitle={taskTitles.get(frozen.id)} issues={issued?.issues} facts={facts} change={set}/>}
     simulation={eligibility(task)} change={status=>setPractice(task.id,status)} close={()=>inspect(key)}/>;
   return <main className="cw-page cw-course cw-class-course">
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
@@ -148,7 +148,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
                       reviewed:{...facts.timeline?.reviewed,[t.id]:e.target.checked?step:undefined}}});
                   }}/>有评价时间记录</label>}
               {!canReview(t) && <small>无法确认本版评阅权限或验收标准，暂不能模拟评价。</small>}
-              <SimulationOriginals task={t} issues={issued?.issues} facts={facts} change={set}/>
+              <SimulationOriginals task={t} targetTitle={taskTitles.get(t.id)} issues={issued?.issues} facts={facts} change={set}/>
               <SimulationInputFields task={t} checks={eligibility(t).inputChecks} inputs={facts.inputs} change={inputs=>set({...facts,inputs})}/>
             </div>)}
           </details>
