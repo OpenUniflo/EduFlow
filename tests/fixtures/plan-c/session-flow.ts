@@ -2108,12 +2108,12 @@ async function run() {
     const selection={answer:originalVersion.id};
     const revision=query(`select revision from public.courses where id='${platform}'`).trim();
     const connections=(account,version=revision)=>call(account,"platform-connections",{revision:version},undefined,200,platform);
-    const standalone=await connections(student);
-    assert.deepEqual(standalone.uses,[]);
-    assert.deepEqual(standalone.outputs.uses,[]);
-    assert.deepEqual(standalone.outputs.versions,[{id:originalVersion.id,taskId:sourceTask,
-      outputId:output.id,version:1,createdAt:standalone.outputs.versions[0].createdAt}]);
-    assert.ok(Number.isFinite(Date.parse(standalone.outputs.versions[0].createdAt)));
+    const unreferenced=await connections(student);
+    assert.deepEqual(unreferenced.uses,[]);
+    assert.deepEqual(unreferenced.outputs.uses,[]);
+    assert.deepEqual(unreferenced.outputs.versions,[{id:originalVersion.id,taskId:sourceTask,
+      outputId:output.id,version:1,createdAt:unreferenced.outputs.versions[0].createdAt}]);
+    assert.ok(Number.isFinite(Date.parse(unreferenced.outputs.versions[0].createdAt)));
     const combined=await call(student,"save-output",toQuery,{...keep,releaseId:to.releaseId,requestId:crypto.randomUUID(),
       body:{...keep.body,value:"Combined Sample output"},sources:selection});
     const connected=await connections(student);
