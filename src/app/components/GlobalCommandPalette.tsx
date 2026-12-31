@@ -165,7 +165,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     const courses=new Map(data.courses.map(course=>[course.id,course]));
     const replaced=new Set(rows.filter(r=>!r.classEntryId).map(r=>r.courseId));
     const extra:CourseSearchItem[]=rows.filter(item=>query.trim()?matchesDirectory(item,query):item.kind==="course")
-      .map(item=>({id:item.id,path:item.path,title:item.title,meta:item.meta,updatedAt:item.updatedAt,
+      .map(item=>({id:item.id,kind:item.kind,path:item.path,title:item.title,meta:item.meta,updatedAt:item.updatedAt,
         state:"active",progress:item.classEntryId?0:courses.get(item.courseId)?.progress??0,keywords:[item.meta,query]}));
     return filterGlobalSearch({...data,courses:[...data.courses.filter(c=>!replaced.has(c.id)),...extra]},query,{courses:query.trim()?20:5});
   }, [data, query, enabled, directory]);
@@ -248,11 +248,14 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     return results.groupOrder.flatMap((group) => byGroup[group]);
   }, [location.pathname, navigate, openCourse, results, runAction]);
 
+  const courseRows = results?.courses.items;
+  const courseGroup = courseRows?.length && courseRows.every(row => row.kind === "task")
+    ? "实践任务" : courseRows?.some(row => row.kind && row.kind !== "course") ? "课程内容" : GROUP_LABELS.courses;
   const groups = useMemo(() => (results?.groupOrder ?? []).map((key) => ({
     key,
-    label: GROUP_LABELS[key],
+    label: key === "courses" ? courseGroup : GROUP_LABELS[key],
     entries: entries.filter((entry) => entry.group === key)
-  })).filter((group) => group.entries.length > 0), [entries, results]);
+  })).filter((group) => group.entries.length > 0), [entries, results, courseGroup]);
 
   useEffect(() => {
     if (!open || !entries.length) return;
@@ -395,7 +398,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
           <span className="ef-cmdk-key"><kbd><CornerDownLeft size={12} aria-hidden="true" /></kbd>打开</span>
           <span className="ef-cmdk-key"><kbd>esc</kbd>关闭</span>
           <span className="ef-cmdk-stats" aria-live="polite">
-            {results.pages.items.length} 个页面 · {results.courses.items.length} 门课程 · {results.knowledge.items.length} 个学习点 · {results.actions.items.length} 个操作
+            {results.pages.items.length} 个页面 · {results.courses.items.length} {courseGroup === GROUP_LABELS.courses ? "门" : "项"}{courseGroup} · {results.knowledge.items.length} 个学习点 · {results.actions.items.length} 个操作
           </span>
         </footer>
       </section>

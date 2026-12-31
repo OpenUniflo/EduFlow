@@ -5,6 +5,7 @@ import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learnin
 import type { DomainGovernanceState } from "@/features/knowledge/domain/DomainGovernanceRepository";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
+import type { DirectoryItem } from "@/features/course/classroom/courseDirectory";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord, UserKnowledgeStatus } from "@/features/profile/types";
 import { archiveCourseProgress, buildArchiveModel, type ArchiveCourse, type ArchiveNode } from "@/features/archive/model/atlasModel";
@@ -22,6 +23,7 @@ export type PageSearchItem = {
 };
 
 export type CourseSearchItem = {
+  kind?: DirectoryItem["kind"];
   path?: string;
   id: string;
   title: string;
