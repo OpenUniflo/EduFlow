@@ -7,7 +7,7 @@ import { snapshotAssistantContext, type AssistantContext } from "../assistantCon
 import type { AssistantSurfaceCapability } from "../assistantContract";
 import type { AssistantCardActions } from "../cards/AssistantCardView";
 import type { AssistantObjectTarget } from "../objectTarget";
-import { AssistantTimelineMessage, replyNotice } from "./AssistantTimeline";
+import { AssistantTimelineMessage, replyNotice, unansweredUserMessages } from "./AssistantTimeline";
 import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
 
 /**
@@ -21,6 +21,7 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   const [suggestionInsertion, setSuggestionInsertion] = useState<{ id: string; text: string } | null>(null);
   const ownsGoalPlanning = ownedCapabilities.includes("goal-planning");
   const visible = runtime.chatMessages.slice(-8);
+  const unanswered = unansweredUserMessages(visible);
   const contextSnapshot = snapshotAssistantContext(context);
   const last = visible[visible.length - 1];
   const issue = replyNotice(visible, runtime.sending || runtime.loading, runtime.error);
@@ -58,6 +59,7 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
         id: message.id,
         role: message.role === "user" ? "user" : "assistant",
         content: <AssistantTimelineMessage message={message} session={runtime.session} actions={actions} streaming={runtime.sending && message === last}
+          unanswered={unanswered.has(message.id)}
           isLast={message === last} onRetry={retry} onSuggestion={(text) => setSuggestionInsertion({ id: crypto.randomUUID(), text })} />
       }))}
       placeholder={goalMode ? "用自己的话描述你想做到什么…" : "询问 EduFlow…"}

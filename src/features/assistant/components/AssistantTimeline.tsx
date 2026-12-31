@@ -70,12 +70,19 @@ function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boole
   </div>;
 }
 
+function inlineFailure(message: AssistantUIMessage) {
+  const parts = message.parts ?? [];
+  return parts.some(part => part.type === "data-failed") ||
+    (!message.metadata?.invalidReason && message.metadata?.messageKind !== "action" &&
+      !message.metadata?.structuredContent && parts.every(part => isTextPart(part) && !part.text.trim()));
+}
+
 /** A failed assistant row already shows an inline alert. Only missing replies need a banner. */
 export function lastReplyIssue(last: AssistantUIMessage | undefined, sending: boolean) {
   if (sending || !last || last.metadata?.stopped) return null;
   if (last.role === "user") return { inline: false, banner: ASSISTANT_NO_REPLY };
   if (last.role !== "assistant") return null;
-  if (last.parts?.some((part) => part.type === "data-failed")) return { inline: true, banner: "" };
+  if (inlineFailure(last)) return { inline: true, banner: "" };
   return last.parts?.some(hasReplyContent) ? null : { inline: false, banner: ASSISTANT_REPLY_FAILURE };
 }
 
@@ -156,8 +163,6 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
   const textBlocks = parts.filter(isTextPart);
   const nonEmptyText = textBlocks.filter((part) => part.text.trim().length > 0);
   const totalText = nonEmptyText.reduce((sum, part) => sum + part.text.length, 0);
-  const failed = parts.some((part) => part.type === "data-failed");
-
   if (message.role === "user") {
     const text = textBlocks.map((part) => part.text).join("\n");
     const files = parts.flatMap((part) => part.type === "data-attachment" && part.data && typeof part.data === "object"
@@ -173,6 +178,7 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
     </div>{unanswered ? <p className="ef-assistant-no-reply">没有回复</p> : null}{marker}</>;
   }
 
+  const failed = !streaming && !metadata?.stopped && inlineFailure(message);
   let textIndex = 0;
   const ordered: Array<{ kind: "text" | "card" | "meta"; node: ReactNode }> = [];
   const followUps = parts.flatMap((part) => part.type === "data-follow-ups" && part.data && typeof part.data === "object" && Array.isArray((part.data as { items?: unknown }).items)
@@ -252,24 +258,18 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
   </>;
 }
 
-function hasAssistantPayload(message: AssistantUIMessage) {
-  return (message.parts ?? []).some((part) => (
-    hasReplyContent(part) || part.type === "data-follow-ups"
-  ));
-}
-
-/** A failed turn followed by another question gets one grey line, not a new reply. */
-function unansweredUserMessages(messages: AssistantUIMessage[]) {
+/** Only mark a missing reply when its turn has no visible outcome. */
+export function unansweredUserMessages(messages: AssistantUIMessage[]) {
   const unanswered = new Set<string>();
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index];
-    if (message.role !== "user") continue;
+    if (message.role !== "user" || message.metadata?.stopped) continue;
     let answered = false;
     let laterUser = false;
     for (let next = index + 1; next < messages.length; next += 1) {
       const candidate = messages[next];
       if (candidate.role === "user") { laterUser = true; break; }
-      if (hasAssistantPayload(candidate)) { answered = true; break; }
+      if (candidate.role === "assistant") { answered = true; break; }
     }
     if (laterUser && !answered) unanswered.add(message.id);
   }

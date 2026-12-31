@@ -70,7 +70,12 @@ describe('Home conversation column anchor', () => {
     const html = conversation([message([])], '回复没有完成，请重试。');
     expect(html).not.toContain('正在回复…');
     expect(html).toContain('回复没有完成，请重试。');
+    expect(html.match(/回复没有完成，请重试。/g)).toHaveLength(1);
     expect(html).toContain('重试');
+    const retryable = conversation([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '继续' }] }, message([])
+    ], '回复没有完成，请重试。');
+    expect(retryable.match(/重试<\/button>/g)).toHaveLength(1);
   });
 
   it('shows the stopped marker without a retry error', () => {
@@ -80,6 +85,12 @@ describe('Home conversation column anchor', () => {
     expect(html).toContain('已停止回复');
     expect(html).not.toContain('回复没有完成，请重试。');
     expect(html).not.toContain('>重试<');
+    const history = conversation([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '分六点说明' }], metadata: { stopped: true } },
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: '继续' }] }
+    ]);
+    expect(history).toContain('已停止回复');
+    expect(history).not.toContain('没有回复');
   });
 
   it('shows the fixed hidden hint and never the original protocol text', () => {
