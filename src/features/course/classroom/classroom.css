@@ -552,6 +552,13 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-submit-foot > :is(strong,div) { flex:1 1 14rem; min-width:0; overflow-wrap:anywhere; max-height:20dvh; overflow:auto; }
 .cw-submit-foot > button { flex:none; white-space:nowrap; }
 .cw-submit-foot small { display:block; color:var(--muted); }
+@media (max-width: 900px) {
+  /* Keep keyboard focus clear of the bottom rail and the floating Assistant. */
+  .cw-task-page .cw-submit-foot > button,
+  .cw-answer > form > .cw-primary {
+    scroll-margin-block-end: calc(var(--ef-mobile-nav-clearance) + var(--ef-assistant-safe-bottom));
+  }
+}
 .cw-frozen-work,.cw-task-page .cw-snapshot { min-width:0; }
 .cw-snapshot .cw-inspection { display:block; position:relative; }
 .cw-snapshot .cw-canvas { height:clamp(360px,54vh,680px); }
