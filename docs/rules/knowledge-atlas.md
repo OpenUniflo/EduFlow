@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+地图与课程视图复用可见图投影、坐标和已有场景切换机制。切换图层时核对相机、选择、焦点和真实关系，缺少依据时不猜测节点或连线。只在结构或明确允许的布局模式变化时验证重新排布。
+
 ## Knowledge and Curriculum Boundaries
 
 - EduFlow MUST maintain one shared Knowledge Graph composed of `KnowledgeNode`, `KnowledgeEdge`, and user-owned `UserKnowledgeState`.

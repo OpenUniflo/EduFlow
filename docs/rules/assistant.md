@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+首页与浮窗、浏览器直连与服务端调用优先复用授权上下文、工具契约、站内目标和失败重试规则。传输适配器不另算学习进度或权限。改动某条调用路径时核实该路径的真实请求、响应及适用的工具结果，另一条路径的成功不能替代。
+
 ## Global EduFlow Assistant
 
 - The browser-first release runs the personal Assistant in the browser, with account-scoped conversations and an explicitly user-configured model endpoint. Published content may supply read-only context. Private data reads and authoritative tool actions use authenticated server boundaries; personal prompts, output and model credentials stay outside EduFlow's business API.

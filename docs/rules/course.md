@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+建课、预览、发布、学习和批阅复用课程版本、位置、前置与可执行操作的判定。按来源注入授权和固定版本，保留教师与学员的操作边界。改动发布条件时，用同一发放版本核对教师看到的可达路径和学员实际能执行的下一步。
+
 ## Goal-driven Course Selection
 
 - Product/domain state MUST NOT be encoded by concatenating user-facing prose. Goal, preference, constraint, scope adjustment, outcome change, and UI action MUST remain structurally distinct when they affect product behavior.

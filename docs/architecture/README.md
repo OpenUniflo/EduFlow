@@ -2,6 +2,10 @@
 
 This directory keeps current contracts, durable design decisions, deployment operations and revisit conditions. Completed implementation plans and round-by-round acceptance records live in optional local archives, not in the current architecture index.
 
+## Implementation plans
+
+- [方案 C v2.5 前端体验归一化与业务闭环完善](PLAN_C_V25.md) · [v2.4 预览签收基线](PLAN_C_V24_RC.md)
+
 ## Current contracts and operations
 
 - [Workflow runtime contract](WORKFLOW_STATEGRAPH_RUNTIME_CONTRACT.md): execution identity, parallel/subgraph/interrupt semantics, policies, State and history boundaries.

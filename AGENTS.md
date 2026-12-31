@@ -7,6 +7,13 @@ This file holds only cross-cutting rules. Domain rules live in `docs/rules/`. **
 - pnpm is the only supported package manager. Dependency changes MUST update `pnpm-lock.yaml` with pnpm; competing lockfiles MUST NOT be committed.
 - Before pushing dependency changes, `pnpm install --frozen-lockfile` MUST succeed.
 
+## Reuse and Design
+
+- Before implementing, trace the affected operation to its existing callers, domain owner, data source and tests. Search the relevant code first. This applies to UI, interactions and motion, backend classes, modules, functions, APIs, repositories, database objects, Assistant tools, workflows, infrastructure and validation.
+- Reuse directly first. Then try configuration, composition or a narrow extension of the existing contract. Use inheritance only for a genuine subtype that preserves the parent's behavior. Extract a shared responsibility when actual callers need it. Create a separate implementation only when these options cannot reasonably meet the requirement.
+- Make the smallest coherent change. Avoid copied implementations, speculative extension points, parallel write paths, permanent compatibility branches and abstractions with unrelated responsibilities. Preserve domain boundaries, permissions, independent integrity checks, existing behavior and historical references. Retire superseded paths once their consumers and data are accounted for.
+- In the existing change summary, identify what was reused and briefly justify new standalone implementations or data structures. Reviewers check this against real callers and the replaced path. Do not require a separate report per symbol or optimize for code, component or test counts.
+
 ## Infrastructure Reuse
 
 - Prefer mature, maintained, technology-compatible open-source components or official SDKs when they materially reduce protocol and maintenance code. EduFlow keeps ownership of product context, permissions, tools, policy and learning-domain semantics behind thin adapters.
@@ -38,7 +45,10 @@ This file holds only cross-cutting rules. Domain rules live in `docs/rules/`. **
 
 ## Validation
 
-- Changes MUST pass `pnpm typecheck`, `pnpm lint`, relevant tests and the production build; touched pages MUST be checked for runtime errors.
+- Product changes MUST pass `pnpm typecheck`, `pnpm lint`, relevant tests and the production build. Check touched pages for runtime errors. Keep required CI and release checks. For documentation-only changes, verify content, links and consistency. Review changes to acceptance criteria separately.
+- Define expected behavior, affected dependencies, risk and exit conditions before testing. Reuse relevant tests, fixtures, tools and evidence when inputs, behavior and dependencies remain valid. Run shared checks once per applicable candidate and configuration. After a fix, repeat failed and affected checks. Consolidate full runs at required integration and release milestones.
+- Prefer representative browser checks for presentation changes. Add permanent regression coverage for durable risks or mandatory cases, extending existing suites first. Avoid duplicate assertions across layers when they protect the same contract. Independently verify changes to authorization, privacy, grades, evidence, progress, critical writes, migrations and recovery against actual outcomes, including denial and failure cases.
+- If validation grows disproportionate to the change, reassess scope and dependencies. After two unsuccessful fix rounds for the same defect, diagnose the cause before retrying. Stop when the agreed criteria are met. Preserve failures and never weaken expectations, remove required coverage or mark unverified work as passed.
 - New UI follows `docs/design/new-ui/system/tokens.css`, the latest design artifact linked in `docs/design/new-ui/DESKTOP_MIGRATION_PLAN.md` and `docs/rules/frontend-ui.md`. `docs/design/new-ui/DESIGN_SPEC.md` is a historical record and yields to these.
 
 ## Domain Rule Index

@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+新增类、模块、函数、接口或数据库对象前，从现有调用者追到领域服务、Repository、查询、RPC、约束和授权边界。优先扩展同一操作契约，保持身份、事务、重试标识和读写范围一致。不得因复用省掉服务端授权或数据库约束。改变权限或持久化时，独立核对允许与拒绝、写入后回读、历史关联及适用的迁移回退。
+
 ## Backend and Data Runtime
 
 - Committed files under `supabase/migrations` are the authoritative business-schema history. Hosted schema changes MUST use those same locally verified migrations and MUST NOT be recreated manually in Dashboard.

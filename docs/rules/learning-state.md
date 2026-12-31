@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+入口复用既有学习状态投影、导航和写入契约。保存中、已确认、失败重试与复习必须有可区分的依据。改动状态转换时核对真实回执、重载结果及适用的同号重试，单纯展示变化只核对受影响的状态和入口。
+
 ## Micro Learning Runtime
 
 - Micro authors and AI authoring MUST follow `docs/TEACHING_PATTERN_LIBRARY.md` for Knowledge-to-Pattern selection, cognitive strategies, existing-runtime recommendations, feedback, and independent review. Teaching Patterns are instructional semantics, never new runtime enum values or Course-specific branches.

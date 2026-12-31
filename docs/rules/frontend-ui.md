@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+优先复用设计令牌、共享控件、ObjectShell、导航目标与已有动效。扩展前对照同场景的卡片、侧栏和完整页，保留链接语义、焦点、返回位置、动效反向和减少动态效果。改变交互时实走代表性路径，静态截图不能证明切换或返回正确。
+
 ## Product Chrome
 
 - The primary chrome is a left vertical navigation rail with the account avatar at the bottom. It is the single primary chrome. A page title, contextual control, or workspace tool MUST NOT introduce a second full-width fixed header.

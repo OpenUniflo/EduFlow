@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+复用既有能力投影、路线规划和行动执行契约，显式传入可见范围和版本。调整展示时不重建路线或写入行动事实，调整决策时对照受影响的候选、选定路线和真实行动结果。
+
 ## Project Capability and Personal Route V3
 
 - Candidate capability space and selected personal route MUST be separate pure computations over explicit visible graph, Course coverage and user-state inputs. Project targets remain all active CurriculumCoverage Knowledge IDs.

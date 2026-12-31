@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+编辑器、实践、作品和批阅复用已有定义、校验、运行器、资源绑定及只读展示。仅在适配层处理运行环境差异。改动展示不触发真实执行，改动执行或提交需核对受影响的版本、输出、重试及历史快照，保持只读回放与可写运行隔离。
+
 ## Workflow Module Boundaries
 
 - Workflow uses one V2 Definition and React Flow editor. The browser-first release uses account-scoped browser repositories and a LangGraph.js Worker. It exposes cloud persistence only for explicitly selected definitions and layouts, while hosted execution and queue consumption are disabled. Legacy editor/simulation/persistence/migration paths MUST NOT be reintroduced.

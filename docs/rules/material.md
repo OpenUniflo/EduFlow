@@ -2,6 +2,10 @@
 
 > 由 AGENTS.md 拆出。修改本领域代码前必须阅读本文件；与 AGENTS.md 冲突时以 AGENTS.md 为准。
 
+## 复用与定向验证
+
+预览、侧栏和完整阅读器复用同一授权版本、分段定位及页面渲染。请求失败、无权访问和内容为空分别处理。调整入口时按一次真实阅读往返核对定位、返回和阅读记录，保留原文件访问边界。
+
 ## Material Invariants
 
 - `Material` belongs to a Course, not a Lesson, and is composed of addressable `MaterialSegment` records. Lesson context derives only through CurriculumCoverage, Knowledge, and MaterialKnowledgeCoverage.
