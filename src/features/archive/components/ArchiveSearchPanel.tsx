@@ -120,7 +120,6 @@ export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, cata
           ) : null}
           <footer className="ef-archive-search-foot">
             <span>{searching ? "正在搜索…" : `${results.knowledge.total + results.courses.total + results.people.total} 个结果 · 坐标未改变`}</span>
-            {!catalog && <button type="button" className="ef-archive-text-btn" onClick={() => onOpenCourse(results.courses.items[0]?.course.id ?? "")} disabled={!results.courses.items.length}>打开第一个课程</button>}
           </footer>
         </div>
       ) : null}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SegmentedControl } from "./SegmentedControl";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, type ReactNode, type RefObject } from "react";
@@ -62,6 +63,21 @@ afterEach(() => {
 });
 
 describe("new-UI primitives", () => {
+  it("keeps one keyboard stop and reverses directional selection at the edges", () => {
+    const change = vi.fn();
+    const group = mount(<SegmentedControl sliding label="关系" value="learn" onChange={change}
+      options={[{ value: "learn", label: "学习" }, { value: "output", label: "成果" }]} />);
+    const [first, second] = group.querySelectorAll("button");
+    expect(first.tabIndex).toBe(0);
+    expect(second.tabIndex).toBe(-1);
+    first.focus();
+    key(first, "ArrowLeft");
+    expect(document.activeElement).toBe(second);
+    expect(change).toHaveBeenCalledWith("output");
+    act(() => first.click());
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
   it("renders button variants, sizes, loading and disabled semantics", () => {
     const primary = renderToStaticMarkup(<Button variant="primary" size="32">保存</Button>);
     expect(primary).toContain("ef-ui-btn--primary");
@@ -156,6 +172,26 @@ describe("glass", () => {
 });
 
 describe("keyboard and focus", () => {
+  it("closes the attachment menu independently of draft focus and keeps the composer text", () => {
+    const container = mount(<HomeComposer defaultValue="未发送" />);
+    const toggle = container.querySelector<HTMLButtonElement>(".ef-ui-composer-add")!;
+    const menu = () => container.querySelector('[role="menu"]');
+    act(() => toggle.click());
+    expect(menu()).not.toBeNull();
+    key(toggle, "Escape");
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    act(() => toggle.click());
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles:true })); });
+    expect(menu()).toBeNull();
+    act(() => toggle.click());
+    const search = document.createElement("input");
+    document.body.append(search);
+    act(() => search.focus());
+    expect(menu()).toBeNull();
+    expect(container.querySelector("textarea")?.value).toBe("未发送");
+  });
+
   it("submits the composer on Enter, supports context removal and exposes the send action", () => {
     const submitted = vi.fn();
     const removed = vi.fn();

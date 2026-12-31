@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Button } from "@/shared/ui/Button";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, Plus, Users, X } from "lucide-react";
 import { readFailureMessage } from "@/shared/api/apiClient";
@@ -73,12 +74,12 @@ function ClassForm({ initial, close, saved }: {
   }
 
   return (
-    <section className="cw-card cw-form">
+    <section className="cw-card cw-form" onKeyDown={event => { if (event.key === "Escape" && !busy && !event.defaultPrevented && !event.nativeEvent.isComposing) close(); }}>
       <header>
         <h2>{initial.id ? "编辑班级" : "新建班级"}</h2>
-        <button className="cw-icon" disabled={busy} aria-label="关闭班级编辑" onClick={close}>
+        <Button className="ef-create-close" variant="ghost" size="32" disabled={busy} aria-label="关闭班级编辑" onClick={close}>
           <X size={18} />
-        </button>
+        </Button>
       </header>
       <label>
         班级名称
@@ -126,16 +127,17 @@ function ClassForm({ initial, close, saved }: {
       {selected.length > 1000 && <p role="alert">每班最多 1000 人，请移出多余学员后再保存。</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button disabled={busy} onClick={close}>取消</button>
-        <button className="cw-primary" disabled={!name.trim() || busy || selected.length > 1000} onClick={save}>
+        <Button disabled={busy} onClick={close}>取消</Button>
+        <Button variant="primary" disabled={!name.trim() || busy || selected.length > 1000} onClick={save}>
           {busy ? "正在处理…" : "保存班级"}
-        </button>
+        </Button>
       </footer>
     </section>
   );
 }
 
 export default function ClassesPage() {
+  const origin = useRef<{id:string; top:number} | undefined>(undefined);
   const [result,setResult] = useState<SavedClass>();
   const [reissue,showReissue] = useState(false);
   const [editing, edit] = useState<PracticeClass | null>(null),
@@ -146,6 +148,16 @@ export default function ClassesPage() {
     generation,
   );
   const work=useClassData<{groups:PracticeGroup[]}>("groups",{});
+  useLayoutEffect(() => {
+    if (editing || !data || !origin.current) return;
+    const {id, top} = origin.current;
+    origin.current = undefined;
+    const cards = document.querySelectorAll<HTMLButtonElement>(".ct-classes [data-class-id]");
+    const card = Array.from(cards).find(item => item.dataset.classId === id);
+    if (!card) return;
+    window.scrollBy({top: card.getBoundingClientRect().top - top, behavior: "instant"});
+    card.focus({preventScroll:true});
+  }, [data, editing]);
   return (
     <main className="cw-page ct-classes">
       <Link className="cw-back" to="/teaching">
@@ -175,6 +187,7 @@ export default function ClassesPage() {
           initial={editing}
           close={() => edit(null)}
           saved={(saved,open) => {
+            origin.current = undefined;
             setResult(saved);
             showReissue(open && saved.group.students.length>0);
             edit(null);
@@ -191,7 +204,11 @@ export default function ClassesPage() {
             <button
               key={c.id}
               className="cw-card cw-class"
-              onClick={() => edit(c)}
+              data-class-id={c.id}
+              onClick={event => {
+                origin.current = {id:c.id, top:event.currentTarget.getBoundingClientRect().top};
+                edit(c);
+              }}
             >
               <Users size={22} />
               <strong>{c.name}</strong>

@@ -38,7 +38,8 @@ it("reverses the course layer in the input frame inside the app's nested routes"
   function Control(){
     const [params]=useSearchParams();
     const layer=useRelationLayer(params);
-    return <RelationSwitch layer={layer} relations={relationView({title:"Course",chapters:[]})}/>;
+    const map={title:"Course",chapters:[]};
+    return <RelationSwitch layer={layer} map={map} inspect={vi.fn()} relations={relationView(map)}/>;
   }
   const router=createMemoryRouter([{path:"*",element:<Routes>
     <Route path="/classwork/:deliveryId/course" element={<Control/>}/>

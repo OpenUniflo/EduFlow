@@ -308,7 +308,6 @@ export default function ArchiveAtlasScene({
     topicSprites: THREE.Sprite[];
     domainLinks: Array<{ a: number; b: number; line: Line2; material: LineMaterial; count: number }>;
     regionMeshes: THREE.Mesh[];
-    starField: THREE.Points;
     current: Float32Array;
     target: Float32Array;
     alpha: Float32Array;
@@ -963,7 +962,7 @@ export default function ArchiveAtlasScene({
           vec3 color = vColor * (1.08 - 0.18 * distanceFromCenter + rim * 0.34)
             + vColor * highlight * 0.55
             + vec3(0.22) * (1.0 - smoothstep(0.0, 0.55, distanceFromCenter));
-          float alpha = smoothstep(1.0, 0.82, distanceFromCenter) * (0.88 + 0.12 * z);
+          float alpha = (1.0 - smoothstep(0.82, 1.0, distanceFromCenter)) * (0.88 + 0.12 * z);
           gl_FragColor = vec4(color, alpha * vAlpha * uAlpha);
           #include <colorspace_fragment>
         }`
@@ -979,7 +978,7 @@ export default function ArchiveAtlasScene({
       vertexShader: `attribute float alpha; attribute float size; attribute vec3 color; varying vec3 vColor; varying float vAlpha; uniform float uScale; uniform float uSize; uniform float uPixelRatio;
         void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = clamp(size * 3.2 * uSize * uScale / max(1.0, -mv.z), 3.0 * uPixelRatio, 128.0 * uPixelRatio); gl_Position = projectionMatrix * mv; vColor = color; vAlpha = alpha; }`,
       fragmentShader: `varying vec3 vColor; varying float vAlpha; uniform float uAlpha;
-        void main(){ float distanceFromCenter = length(gl_PointCoord - 0.5) * 2.0; if (distanceFromCenter > 1.0) discard; float halo = smoothstep(1.0, 0.15, distanceFromCenter) * 0.18; gl_FragColor = vec4(vColor, halo * vAlpha * uAlpha);
+        void main(){ float distanceFromCenter = length(gl_PointCoord - 0.5) * 2.0; if (distanceFromCenter > 1.0) discard; float halo = (1.0 - smoothstep(0.15, 1.0, distanceFromCenter)) * 0.18; gl_FragColor = vec4(vColor, halo * vAlpha * uAlpha);
           #include <colorspace_fragment>
         }`
     });
@@ -1139,24 +1138,7 @@ export default function ArchiveAtlasScene({
       return mesh;
     });
 
-    const starGeometry = new THREE.BufferGeometry();
-    const starPositions = new Float32Array(420 * 3);
-    let starSeed = 7;
-    const starRandom = () => {
-      starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
-      return starSeed / 4294967296;
-    };
-    for (let index = 0; index < 420; index += 1) {
-      const radius = 2400 + starRandom() * 2600;
-      const theta = starRandom() * Math.PI * 2;
-      const phi = Math.acos(2 * starRandom() - 1);
-      starPositions[index * 3] = Math.sin(phi) * Math.cos(theta) * radius;
-      starPositions[index * 3 + 1] = Math.sin(phi) * Math.sin(theta) * radius;
-      starPositions[index * 3 + 2] = Math.cos(phi) * radius;
-    }
-    starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: new THREE.Color("#9aa6da"), size: 1.6, transparent: true, opacity: 0.34, depthWrite: false, sizeAttenuation: false }));
-    scene.add(starField);
+
 
     const engine = {
       renderer, scene, cssScene, cssRenderer, camera, controls, points, glowPoints, glowMaterial, pointGeometry, pointPosition, pointAlpha, pointSize, pointColor, pointMaterial,
@@ -1164,7 +1146,7 @@ export default function ArchiveAtlasScene({
       edgeLines, edgeGeometry, edgePosition, edgeAlpha: edgeAlphaAttribute, edgeMaterial,
       highlightLines, highlightGeometry, globalLines, globalGeometry,
       personLines, personGeometry, bridgeLines, bridgeGeometry,
-      domainSprites, topicSprites, domainLinks, regionMeshes, starField,
+      domainSprites, topicSprites, domainLinks, regionMeshes,
       current, target,
       alpha: new Float32Array(count).fill(0.92), targetAlpha: new Float32Array(count).fill(0.92),
       size: new Float32Array(count).fill(1), targetSize: new Float32Array(count).fill(1),
@@ -1449,7 +1431,7 @@ export default function ArchiveAtlasScene({
         global: cssVarValue("--p-orange", "#e8a75a")
       };
       edgeMaterial.uniforms.uColor.value.set(paletteRef.current.edge);
-      starField.material.color.set(paletteRef.current.star);
+
       highlightLines.material.color.set(paletteRef.current.bright);
       globalLines.material.color.set(paletteRef.current.global);
       dependencyLines.material.color.set(paletteRef.current.bright);
@@ -2078,7 +2060,7 @@ export default function ArchiveAtlasScene({
         const centroid = communityCentroids[index];
         sprite.position.set(centroid.x, centroid.y, centroid.z);
         sprite.scale.setScalar(Math.min(420, Math.max(70, centroid.spread * 2.8)));
-        const opacity = courseMode ? 0 : 0.62 * mid * topicGlowFade * (currentMode === "person" ? 0.55 : 1) * selectionGlow;
+        const opacity = courseMode ? 0 : 0.22 * mid * topicGlowFade * (currentMode === "person" ? 0.55 : 1) * selectionGlow;
         sprite.material.opacity = opacity;
         sprite.visible = opacity > 0.01;
       });

@@ -1,21 +1,15 @@
 import {useCallback,useLayoutEffect,useId,useRef,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
+import {ModalDialog} from "@/shared/ui/ModalDialog";
 import {Button} from "@/shared/ui/Button";
 import "./practice.css";
 
 export function PracticeDialog({label,close,children,className=""}:{label:string;close():void;children:ReactNode;className?:string}) {
-  const dialog=useRef<HTMLDialogElement>(null);
-  // Close before the portal detaches so the browser restores focus to its opener.
-  useLayoutEffect(()=>{
-    const element=dialog.current!;
-    element.showModal();
-    return ()=>element.close();
-  },[]);
-  return createPortal(<dialog ref={dialog} className={"cw-card cw-example-dialog "+className} aria-label={label}
+  return createPortal(<ModalDialog className={"cw-card cw-example-dialog "+className} aria-label={label}
     onKeyDown={event=>{if(event.key==="Escape")event.stopPropagation();}}
-    onCancel={event=>{event.preventDefault();close();}}>
+    onDismiss={close}>
     {children}
-  </dialog>,document.body);
+  </ModalDialog>,document.body);
 }
 
 // Async verification temporarily disables the submit button, so showModal
@@ -64,7 +58,7 @@ export function PracticeConfirmDialog({ titleId, native, kicker, title, descript
       <Button variant="primary" loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}{confirmIcon}</Button>
     </div>
   </>;
-  if(native)return <PracticeDialog label={title} close={()=>{if(!busy)onCancel();}}>
+  if(native)return <PracticeDialog className="ef-practice-confirm-dialog" label={title} close={()=>{if(!busy)onCancel();}}>
     <div className="ef-practice-confirm">{content}</div>
   </PracticeDialog>;
   return <div className="ef-practice-confirm ef-practice-overlay-card" role="dialog" aria-modal="true" aria-labelledby={titleId??id}>

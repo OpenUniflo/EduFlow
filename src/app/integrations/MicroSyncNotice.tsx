@@ -67,9 +67,9 @@ export function MicroSyncNotice({owner}:{owner:string}) {
   },[owner,tick,refreshFailed]);
   const reasons=new Set(status?.unseen);
   if(!status?.pending && !status?.unverified && !reasons.size && !refreshFailed)return null;
-  return <aside className="ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-16"
-    style={{position:"fixed",right:"var(--sp-16)",bottom:"calc(var(--ef-mobile-nav-clearance) + var(--sp-40))",zIndex:80,
-      display:"flex",flexWrap:"wrap",alignItems:"center",gap:"var(--sp-8)",padding:"var(--sp-12)",maxWidth:"min(28rem, calc(100% - var(--sp-32)))"}}
+  return <aside className="ef-sync-notice ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-16"
+    style={{position:"fixed",zIndex:80,
+      display:"flex",flexWrap:"wrap",alignItems:"center",gap:"var(--sp-8)",padding:"var(--sp-12)"}}
     role="status">
     {status?.pending ? <span>{status.pending} 条小练习记录待同步。确认前不计入进度。</span>:null}
     {status?.unverified && <span>旧学习记录的来源待核对，已留在本机，未自动发送。</span>}
@@ -80,7 +80,11 @@ export function MicroSyncNotice({owner}:{owner:string}) {
       {reasons.has("invalid") && "提交信息无法核验。"}
     </span>}
     {(status?.pending || refreshFailed) ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
-      disabled={busy} onClick={()=>retry(n=>n+1)}>{busy?"正在同步…":"重新同步"}</button>:null}
+      disabled={busy} onClick={()=>{
+        // Refresh the mounted class reads as well. This never replays a submission.
+        window.dispatchEvent(new Event("classwork-change"));
+        retry(n=>n+1);
+      }}>{busy?"正在同步…":"重新同步"}</button>:null}
     {(reasons.size>0 || status?.unverified) && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
       onClick={()=>void acknowledgeMicroHistory(owner).then(()=>retry(n=>n+1)).catch(()=>setRefreshFailed(true))}>知道了</button>}
   </aside>;

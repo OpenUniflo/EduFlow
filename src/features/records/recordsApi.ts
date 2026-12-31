@@ -53,11 +53,15 @@ export async function fetchRecordWindow(input: RecordsRequest, anchor: {id:strin
   const cursors=new Set<string>();
   let cursor:string|undefined;
   while (true) {
-    const limit=Math.min(50,remaining);
+    const missing = anchor.count-events.size;
+    const limit=Math.min(50,remaining,missing>0 ? missing : 10);
     const page=await fetchRecords({...input,cursor,limit});
     remaining-=limit;
     for (const event of page.events) events.set(event.id,event);
-    if (!active() || events.has(anchor.id) || !page.hasMore || !page.nextCursor ||
+    // A learner can scroll back up after loading several pages. Finding
+    // the first visible row alone must not discard the rest of the window.
+    const restored=events.has(anchor.id) && events.size>=Math.min(anchor.count,page.resultTotal);
+    if (!active() || restored || !page.hasMore || !page.nextCursor ||
         cursors.has(page.nextCursor) || !remaining) return {...page,events:[...events.values()]};
     cursor=page.nextCursor;
     cursors.add(cursor);

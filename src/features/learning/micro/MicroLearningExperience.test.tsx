@@ -2,12 +2,20 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { MicroLearningRepository } from './microLearning';
 const host=vi.hoisted(()=>({slots:[] as any[],index:0,effects:[] as (()=>void)[],revision:'',actionRunId:'run'}));
 const api=vi.hoisted(()=>vi.fn());
-vi.mock('react',async()=>({...await vi.importActual<typeof import('react')>('react'),
+vi.mock('react',async()=>{
+ const schedule=(fn:()=>void,deps:unknown[])=>{
+  const i=host.index++,old=host.slots[i];
+  if(!old||deps.some((value,index)=>value!==old.deps[index])){
+   host.effects.push(fn);host.slots[i]={deps};
+  }
+ };
+ return {...await vi.importActual<typeof import('react')>('react'),
  useState(initial:any){const i=host.index++;if(!(i in host.slots))host.slots[i]=typeof initial==='function'?initial():initial;return[host.slots[i],(value:any)=>{host.slots[i]=typeof value==='function'?value(host.slots[i]):value;}];},
  useRef(initial:any){return host.slots[host.index++]??={current:initial};},
  useMemo(fn:()=>unknown){return fn();},useCallback(fn:unknown){return fn;},
- useEffect(fn:()=>void,deps:any[]){const i=host.index++,old=host.slots[i];if(!old||deps.some((value,index)=>value!==old.deps[index])){host.effects.push(fn);host.slots[i]={deps};}},
-}));
+ useEffect:schedule,useLayoutEffect:schedule,
+ };
+});
 vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn(),useLocation:()=>({state:null}),useParams:()=>({knowledgeId:'target'}),useSearchParams:()=>[new URLSearchParams(`courseId=course&pathId=path${host.revision?"&revision="+host.revision:""}${host.actionRunId?'&actionRunId='+host.actionRunId:''}`)]}));
 vi.mock('@/shared/api/apiClient',()=>({apiRequest:api}));
 vi.mock('@/app/services/applicationServices',()=>({applicationServices:{courseRepository:{getCourse:()=>undefined}},refreshLearnerState:vi.fn()}));

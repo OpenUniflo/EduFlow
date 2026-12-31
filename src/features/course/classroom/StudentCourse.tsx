@@ -1,3 +1,5 @@
+import { ClassReadState } from "./ClassReadState";
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
@@ -10,6 +12,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useEffect,
   useRef,
@@ -34,7 +37,7 @@ import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { RoundContext } from "./TaskRound";
+import { RoundContext, TaskAccessCheck } from "./TaskRound";
 import { roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import "../pages/coursePage.css";
 import "./classroom.css";
@@ -84,6 +87,13 @@ function PracticeEntry({advice,same,current,receipt,checking,recorded,reselect,c
   return children;
 }
 
+// Preserve a reader’s focus during a background check, but do not let a
+// pending grant activate a task or post a completion through the course UI.
+function pauseCourseAction(event:React.SyntheticEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function classroomEntry(state: unknown): ClassroomEntry {
   const resolved = resolveCourseEntry(state, "");
   if (!state) return { label: "我的课程", returnTo: "/?panel=1" };
@@ -103,14 +113,17 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const relationLayer=useRelationLayer(params);
   const memory = useMemo<EditorView>(() => ({}), [deliveryId]);
   const activeId = params.get("task");
+  const acceptBack = useActivationGuard(params.get("receipt"));
+  const opening = useRef<string | null>(null);
+  useLayoutEffect(() => { opening.current = null; }, [location.key]);
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<Partial<ClassPointSummary> & {
     outputs?:import("../learningPoints/outputConnections").OutputSummary;
     map: ClassCourseMap;
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
-  // A successful start also announces a roster refresh. Keep only this
-  // exact task mounted, inaccessible until both live checks return.
+  // Only retain the same route and learner while rechecking authorization.
+  // A changed scope or a denied read drops its previous content immediately.
   const taskRoute=activeId || params.get("item");
   const mine = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[] }>(
     "mine",
@@ -118,7 +131,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     0,
     true,
     JSON.stringify([owner,deliveryId,taskRoute]),
-    !!taskRoute,
+    true,
   );
   const rows = mine.data?.deliveries ?? [];
   const grants = mine.data?.access ?? [];
@@ -131,6 +144,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
   const openDelivery = useCallback(
     (id: string) => {
+      if (id === activeId || id === opening.current) return;
+      opening.current = id;
       setParams(
         (previous) => {
           const next = courseParams(previous);
@@ -144,7 +159,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
         { state: location.state },
       );
     },
-    [location.state, setParams],
+    [activeId, location.state, setParams],
   );
   const recorded=useCallback(()=>setParams(previous=>{
     const next=new URLSearchParams(previous);
@@ -183,19 +198,15 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const editionChanged = here && !params.has("nextRound") && params.has("edition") &&
     (params.getAll("edition").length !== 1 || params.get("edition") !== String(here.revision));
   if (!here || !data?.map || !practice || data.revision!==here.revision || editionChanged) {
-    const error = mapQuery.error || mine.error ||
+    const status = mapQuery.status ?? mine.status;
+    const error = status===403 ? "当前没有访问这门班级课程的权限。" :
+      status===409 ? "课程或发放版本已变化，请重试以核对最新版本。" :
+      mapQuery.error || mine.error ||
       (mine.data && !here ? "这门班级课程已不可访问。" :
         editionChanged || here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
-    return (
-      <main className="cw-page">
-        <button onClick={() => navigate(entry.returnTo)}>
-          返回{entry.label}
-        </button>
-        <p role={error ? "alert" : "status"}>{error || "正在读取课程…"}</p>
-        {/* A denied map can coincide with a successful but empty roster. */}
-        {error && !editionChanged && <button onClick={()=>{mine.reload();mapQuery.reload();}}>重试</button>}
-      </main>
-    );
+    return <ClassReadState title={here?.courseTitle} loading="正在读取课程…" error={error}
+      backLabel={"返回"+entry.label} onBack={() => navigate(entry.returnTo)}
+      onRetry={editionChanged ? undefined : ()=>{mine.reload();mapQuery.reload();}}/>;
   }
 
   const { byTask, scoped, onMap, byId } = practice;
@@ -271,14 +282,17 @@ export function StudentCourse({ session }: { session: MockSession }) {
       { state: location.state },
     );
   }
-  function closeTask() {
+  function closeTask(event?: React.MouseEvent) {
+    if (!acceptBack(event)) return;
     setParams(courseParams(params),{replace:true,state:location.state});
   }
 
   return (
     <>
       {!requested && !advice && (
-        <main className="cw-page cw-course cw-class-course">
+        <main className="cw-page cw-course cw-class-course" aria-busy={checking}
+          onClickCapture={checking ? pauseCourseAction : undefined}
+          onSubmitCapture={checking ? pauseCourseAction : undefined}>
           <ClassCourseCanvas
             courseId={here.courseId}
             sceneKey={showPoints ? courseSceneKey(owner,here.courseId,data.revision,deliveryId) : undefined}
@@ -297,7 +311,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
-              outputs={outputView?{relations,issue,inspect:inspectPoint}:undefined}
+              outputs={outputView?{relations,issue,inspect:inspectPoint,focus:relationLayer.focus}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
@@ -328,9 +342,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
             backLabel={entry.label}
             backTo={entry.returnTo}
             back={() => navigate(entry.returnTo)}
+            relationControl={showPoints && <RelationSwitch layer={relationLayer} relations={relations} map={data.map}
+              inspect={inspectPoint} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
             tools={
               <div className="cw-header-actions cw-class-actions">
-                {showPoints && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
                 <label className="cw-class-version">
                   <span>课程版本</span>
                   <select
@@ -376,17 +391,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
         advice={advice} same={same} current={current} receipt={active?.latest?.id} checking={checking}
         recorded={recorded} reselect={reselect}>
         {active ? (
-          <Suspense fallback={<p role="status">正在打开课程任务…</p>}>
-            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery}}>
-            {checking && <p role="status">正在核对班级与课程访问权限…</p>}
-            <div hidden={checking} inert={checking} style={{display:checking?"none":"contents"}}>
+          <Suspense fallback={<ClassReadState loading="正在打开课程任务…" backLabel="返回课程" onBack={closeTask}/>}>
+            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack}}>
+            <TaskAccessCheck checking={checking}>
             <StudentTask
               key={JSON.stringify([owner,deliveryId,active.classId,active.courseId,active.taskId,active.id,active.roundId,active.revision])}
               owner={owner}
               deliveryId={active.id}
               close={closeTask}
             />
-            </div>
+            </TaskAccessCheck>
             </RoundContext.Provider>
           </Suspense>
         ) : (

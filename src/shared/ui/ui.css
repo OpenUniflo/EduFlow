@@ -131,6 +131,19 @@
   line-height: var(--lh-13);
 }
 
+.ef-create-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-12);
+}
+
+.ef-ui-btn.ef-create-close {
+  padding: 0;
+  width: var(--ctl-32);
+  flex: none;
+}
+
 .ef-ui-btn--primary {
   background: var(--brand);
   color: var(--surface);
@@ -1207,6 +1220,50 @@ a.ef-ui-seg-option:hover { color: var(--brand-ink); }
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--sh-1);
+}
+
+.ef-ui-seg--sliding {
+  display: inline-grid;
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+  padding: var(--sp-4);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+}
+
+.ef-ui-seg--sliding::before {
+  content: "";
+  position: absolute;
+  inset: var(--sp-4) auto var(--sp-4) var(--sp-4);
+  width: calc((100% - 2 * var(--sp-4)) / var(--segment-count));
+  z-index: -1;
+  border-radius: var(--r-full);
+  background: var(--brand);
+  transform: translateX(var(--segment-offset));
+  transition: transform var(--dur-base) var(--ease-inout);
+}
+
+.ef-ui-seg--sliding .ef-ui-seg-option {
+  min-height: var(--ctl-40);
+  padding: 0 var(--sp-20);
+  gap: var(--sp-8);
+  border-radius: var(--r-full);
+  font-size: var(--fs-14);
+  color: var(--ink-2);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.ef-ui-seg--sliding .ef-ui-seg-option:hover { color: var(--brand-ink); }
+.ef-ui-seg--sliding .ef-ui-seg-option[aria-checked="true"] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--surface);
+}
+.ef-ui-seg-option:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .ef-ui-seg--sliding::before,
+  .ef-ui-seg--sliding .ef-ui-seg-option { transition: none; }
 }
 
 .ef-ui-seg-label {

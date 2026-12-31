@@ -1,10 +1,12 @@
+import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {matchesOrigin,practiceOrigin} from "@/shared/learning/courseLocations";
 import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
 import {withdrawReceipt} from "./practiceCommands";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { RoundContext } from "./TaskRound";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
@@ -33,6 +35,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const [query] = useSearchParams();
   const [busy,setBusy]=useState(false);
   const [problem,setProblem]=useState("");
+  const [confirming,confirm]=useState(false);
   const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId,...(!teacher && expectedDelivery?{delivery:expectedDelivery}:{})}, 0, true, owner);
   const audit=result.data && "audit" in result.data ? result.data.audit : undefined;
   const entry = result.data && !("audit" in result.data)
@@ -49,7 +52,9 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     query.get("task")===expectedDelivery && query.has("station");
   const backLabel = fromPoint?"返回学习点":teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "works" ? "返回作品" : origin === "records" || entry?.historyOnly ? "返回记录" : "返回任务";
   const delivery = expectedDelivery ?? entry?.submission.delivery_id;
-  function back() {
+  const round = useContext(RoundContext);
+  function back(event?: React.MouseEvent) {
+    if (round?.acceptBack && !round.acceptBack(event)) return;
     if(fromPoint){
       const next=new URLSearchParams(query);
       for(const key of ["task","receipt","run"])next.delete(key);
@@ -99,15 +104,21 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   }
 
   const withdrawal=!teacher && entry && !entry.historyOnly && practiceLifecycle().canWithdraw(entry.submission) ?
-    <div><button type="button" disabled={busy} onClick={async()=>{
-      const message=practiceWithdrawConfirmation();
-      if(busy||!window.confirm(message.title+"\n"+message.description))return;
-      setBusy(true);
-      setProblem("");
-      try { await withdrawReceipt(entry.submission); }
-      catch(e){setProblem(e instanceof Error?e.message:"撤回失败，请刷新核对。");}
-      finally {setBusy(false);}
-    }}>撤回提交</button>{problem&&<p role="alert">{problem}</p>}</div>:null;
+    <div><button type="button" disabled={busy} onClick={()=>{setProblem("");confirm(true);}}>撤回提交</button>
+      {confirming && <PracticeConfirmDialog native {...practiceWithdrawConfirmation()}
+        cancelLabel="保留提交" confirmLabel="确认撤回" busy={busy}
+        onCancel={()=>confirm(false)} onConfirm={async()=>{
+          if(busy)return;
+          setBusy(true);
+          setProblem("");
+          try { await withdrawReceipt(entry.submission); confirm(false); }
+          catch(e){setProblem(e instanceof Error?e.message:"撤回失败，请刷新核对。");}
+          finally {setBusy(false);}
+        }}>
+        <p>{entry.task.title} · 题面 v{entry.revision} · {new Date(entry.submission.created_at).toLocaleString()}</p>
+        {problem && <p role="alert">{problem}</p>}
+      </PracticeConfirmDialog>}
+    </div>:null;
   const submittedRuns = entry?.submission.runs;
   const requestedRun = query.getAll("run").length>1?"":query.get("run");
   const run = submittedRun(submittedRuns,requestedRun);

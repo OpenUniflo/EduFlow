@@ -5,6 +5,7 @@ import {createMemoryRouter,RouterProvider} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import type {MockSession} from "@/features/auth/types";
 import {StudentCourse} from "./StudentCourse";
+import {TaskAccessCheck} from "./TaskRound";
 import {ApiRequestError} from "@/shared/api/apiClient";
 import {classRequest} from "./client";
 
@@ -106,6 +107,41 @@ it("retains only the authorized editor across start, focus and reconnect, then c
   }finally{
     await act(async()=>root.unmount());
     router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the focused local answer writable, but blocks submission until both checks finish",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const post=vi.fn();
+  const render=(course:boolean,task:boolean)=>act(async()=>root.render(
+    <TaskAccessCheck checking={course}><TaskAccessCheck checking={task}>
+      <form onSubmit={event=>{event.preventDefault();post();}}>
+        <textarea data-local-answer defaultValue="Draft"/><button>Submit</button>
+      </form>
+    </TaskAccessCheck></TaskAccessCheck>));
+  try {
+    await render(false,false);
+    const text=host.querySelector("textarea")!;
+    const submit=host.querySelector("button")!;
+    await act(async()=>{text.focus();text.setSelectionRange(3,3);});
+    await render(true,true);
+    expect(text.closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(text);
+    expect(text.selectionStart).toBe(3);
+    await act(async()=>submit.click());
+    await render(false,true);
+    await act(async()=>{submit.form!.dispatchEvent(new Event("submit",{cancelable:true,bubbles:true}));});
+    expect(post).not.toHaveBeenCalled();
+    await render(false,false);
+    await act(async()=>submit.click());
+    expect(post).toHaveBeenCalledOnce();
+  } finally {
+    await act(async()=>root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

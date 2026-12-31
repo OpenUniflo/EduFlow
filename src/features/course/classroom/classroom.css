@@ -58,14 +58,14 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-back,
 .cw-page a:has(svg),
 .cw-primary,
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *)),
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)),
 .cw-dialog button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
 }
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *)),
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)),
 .cw-dialog button {
   min-height: 38px;
   border: 1px solid var(--line-strong);
@@ -76,7 +76,7 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   cursor: pointer;
   font: inherit;
 }
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *)):hover,
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)):hover,
 .cw-dialog button:hover {
   background: var(--brand-soft);
 }

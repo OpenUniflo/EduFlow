@@ -10,6 +10,12 @@ const {send} = vi.hoisted(()=>({send:vi.fn()}));
 vi.mock("./client",()=>({classRequest:send,statusText:()=>"进行中"}));
 vi.mock("./PublishPanel",()=>({TaskBrief:()=>null}));
 beforeEach(() => { send.mockReset(); });
+const confirmation = () => document.querySelector<HTMLDialogElement>("dialog")!;
+function decide(label:string) {
+  const button=Array.from(confirmation().querySelectorAll("button")).find(item=>item.textContent===label);
+  expect(button).toBeDefined();
+  return act(async()=>button!.click());
+}
 
 it("isolates drafts and retries the exact answer with one request ID until the learner edits it",async()=>{
   const delivery:PracticeDelivery={
@@ -19,21 +25,27 @@ it("isolates drafts and retries the exact answer with one request ID until the l
       knowledge:[],materials:[],prerequisites:[],minimumRuns:0,cases:[]},
   };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
-  vi.stubGlobal("confirm",()=>true);
   const host=document.createElement("div");
   const root=createRoot(host);
+  const recheck=vi.fn();
   const render=(owner:string,releaseId="v1")=>act(async()=>root.render(<MemoryRouter>
-    <AnswerTask key={owner+releaseId} owner={owner} d={{...delivery,releaseId}} close={()=>{}}/>
+    <AnswerTask key={owner+releaseId} owner={owner} recheck={recheck} d={{...delivery,releaseId}} close={()=>{}}/>
   </MemoryRouter>));
   const text=()=>host.querySelector("textarea")!;
   const edit=(value:string)=>act(async()=>{
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(text(),value);
     text().dispatchEvent(new Event("input",{bubbles:true}));
   });
-  const submit=(count:number)=>act(async()=>{
+  const preview=()=>act(async()=>{
     host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
-    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(count));
   });
+  const submit=async(count:number)=>{
+    await preview();
+    expect(confirmation().textContent).toContain(text().value);
+    expect(send).toHaveBeenCalledTimes(count-1);
+    await decide("确认提交");
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(count));
+  };
   try {
     await render("one");
     await edit("Draft");
@@ -43,9 +55,16 @@ it("isolates drafts and retries the exact answer with one request ID until the l
     expect(text().value).toBe("");
     await render("one");
     expect(text().value).toBe("Draft");
+    await preview();
+    await decide("返回修改");
+    expect(text().value).toBe("Draft");
     expect(send).not.toHaveBeenCalled();
-    send.mockRejectedValue(new Error("Timeout"));
+    send.mockRejectedValue(new Error("Timeout")).mockRejectedValueOnce(new TypeError("Timeout"));
     await submit(1);
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(text().value).toBe("Draft");
+    expect(confirmation()).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Timeout");
     await render("two");
     await render("one");
@@ -66,7 +85,6 @@ it("isolates drafts and retries the exact answer with one request ID until the l
 
 it("keeps withdrawn receipts readable and withdraws the selected older receipt, not the accepted one",async()=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
-  vi.stubGlobal("confirm",vi.fn(()=>true));
   send.mockResolvedValue({withdrawn:true});
   const host=document.createElement("div");
   const root=createRoot(host);
@@ -83,13 +101,14 @@ it("keeps withdrawn receipts readable and withdraws the selected older receipt, 
     expect(host.querySelectorAll("a")[1].textContent).toContain("第 2 次");
     const actions=Array.from(host.querySelectorAll("button")).filter(b=>b.textContent==="撤回提交");
     expect(actions).toHaveLength(2);
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await act(async()=>actions[1].click());
+    expect(confirmation().textContent).toContain("第 2 次提交");
+    expect(confirmation().textContent).toContain("下游作品");
+    await decide("保留提交");
     expect(send).not.toHaveBeenCalled();
     await act(async()=>actions[1].click());
+    await decide("确认撤回");
     expect(send).toHaveBeenCalledExactlyOnceWith("withdraw",{},{id:"previous",source:"panel"});
-    expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain("第 2 次提交");
-    expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain("下游作品");
   } finally {
     await act(async()=>root.unmount());
     vi.unstubAllGlobals();

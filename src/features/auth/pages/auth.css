@@ -195,6 +195,7 @@
   text-align: center;
 }
 
+.ef-auth-check button,
 .ef-auth-alt button {
   padding: 0 var(--sp-4);
   border: 0;
@@ -291,3 +292,17 @@
     padding: var(--sp-24);
   }
 }
+
+.ef-auth-notice {
+  width: min(440px, calc(100% - var(--sp-32)));
+  max-height: calc(100dvh - var(--sp-32));
+  padding: var(--sp-24);
+  border: 1px solid var(--line);
+  border-radius: var(--r-24);
+  background: var(--surface);
+  color: var(--ink);
+  line-height: 1.6;
+}
+.ef-auth-notice::backdrop { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.ef-auth-notice h2 { margin: 0 0 var(--sp-8); font-size: var(--fs-20); }
+.ef-auth-notice p { margin: var(--sp-16) 0; }

@@ -1,3 +1,4 @@
+import { RequestErrorDetails } from "@/shared/ui/RequestErrorDetails";
 import { atlasEnabled,coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -76,6 +77,7 @@ let lastPosition: TimelinePosition | undefined;
 export function RecordsPage({owner}:{owner?:string}) {
   const restore = useRef<TimelinePosition | undefined>(undefined);
   const location = useLocation();
+  const resume = location.state?.resumeRecords === true;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const recordKey = (location.state as { recordKey?: unknown } | null)?.recordKey;
   const returnTo = typeof requestedReturn === "string" && /^\/(?!\/)/.test(requestedReturn) ? requestedReturn : null;
@@ -111,8 +113,13 @@ export function RecordsPage({owner}:{owner?:string}) {
     setData(null);
     setExpandedId(null);
     setMoreError("");
-    const anchor = lastPosition && lastPosition.owner === owner && lastPosition.search === location.search
-      && (lastPosition.key === location.key || lastPosition.key === recordKey) ? lastPosition : undefined;
+    const anchor = lastPosition && lastPosition.owner === owner &&
+      (resume || (lastPosition.search === location.search && (lastPosition.key === location.key || lastPosition.key === recordKey)))
+      ? lastPosition : undefined;
+    if (resume && anchor && anchor.search !== location.search) {
+      setParams(anchor.search, {replace: true, state: {resumeRecords:true}});
+      return;
+    }
     restore.current = undefined;
     fetchRecordWindow(request, anchor, () => active).then((result) => {
       if (!active) return;
@@ -128,7 +135,7 @@ export function RecordsPage({owner}:{owner?:string}) {
       setLoading(false);
     });
     return () => { generation.current++;active = false; };
-  }, [request, retry, owner, location.key, location.search, recordKey]);
+  }, [request, retry, owner, location.key, location.search, recordKey, resume, setParams]);
 
   useEffect(() => {
     const anchor = restore.current;
@@ -145,6 +152,23 @@ export function RecordsPage({owner}:{owner?:string}) {
     });
     return () => cancelAnimationFrame(frame);
   }, [loading, data]);
+
+  // A sidebar link does not go through the row-click handler. Keep only the
+  // visible position, and re-read the corresponding authorized window on return.
+  useEffect(() => {
+    if (!owner || !data?.events.length || loading) return;
+    function rememberSidebar(event: MouseEvent) {
+      if (!owner || !data || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+        !(event.target instanceof Element) || !event.target.closest("a[data-nav-id]")) return;
+      const rows = Array.from(document.querySelectorAll<HTMLElement>(".ef-rec-event-block"));
+      const row = rows.find(item => item.getBoundingClientRect().bottom > 0) ?? rows[rows.length - 1];
+      const id = row?.dataset.eventId;
+      if (id) lastPosition = {owner, key:location.key, search:location.search, id, count:data.events.length,
+        top:row.getBoundingClientRect().top, expanded:expandedId===id};
+    }
+    document.addEventListener("click", rememberSidebar, true);
+    return () => document.removeEventListener("click", rememberSidebar, true);
+  }, [owner, location.key, location.search, data, loading, expandedId]);
 
   function rememberPosition(event: ReactMouseEvent<HTMLElement>) {
     if (!owner || !data || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -235,7 +259,7 @@ export function RecordsPage({owner}:{owner?:string}) {
         </p>
       </div>
       <div className="ef-rec-actions">
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} loading={exporting} onClick={() => void exportRecords()}>导出记录</Button>
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} loading={exporting} disabled={loading || !data || Boolean(error)} onClick={() => void exportRecords()}>导出记录</Button>
         {exportStatus ? <span className="ef-rec-export-status" role="status">{exportStatus}</span> : null}
       </div>
     </header>
@@ -243,10 +267,10 @@ export function RecordsPage({owner}:{owner?:string}) {
     <div className="ef-rec-layout">
       <section className="ef-rec-main" aria-busy={loading || undefined}>
         {error
-          ? <section className="ef-rec-state ef-rec-state--error" role="alert">
+          ? <section className="ef-rec-state ef-rec-state--error">
               <AlertTriangle size={28} aria-hidden="true" />
               <h2>记录暂时无法加载</h2>
-              <p>{error}</p>
+              <RequestErrorDetails message="暂时无法读取记录和统计，导出已暂停。请检查网络后重试，当前筛选会保留。" detail={error} />
               <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
             </section>
           : loading || !data
@@ -519,12 +543,12 @@ function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range,
       <button type="button" className="ef-rec-frow" aria-pressed={types.length === 0} onClick={onClearTypes}>
         <span className="ef-rec-fcheck">{types.length === 0 ? <Check size={11} aria-hidden="true" /> : null}</span>
         <span>全部</span>
-        <span className="ef-rec-fcount">{counts?.total ?? 0}</span>
+        <span className="ef-rec-fcount">{counts?.total ?? "—"}</span>
       </button>
       {RECORD_EVENT_TYPES.filter(type=>type!=="reading" || coursePreviewEnabled).map((type) => <button key={type} type="button" className="ef-rec-frow" aria-pressed={types.includes(type)} onClick={() => onToggleType(type)}>
         <span className="ef-rec-fcheck">{types.includes(type) ? <Check size={11} aria-hidden="true" /> : null}</span>
         <span>{RECORD_TYPE_LABELS[type]}</span>
-        <span className="ef-rec-fcount">{counts?.byType[type] ?? 0}</span>
+        <span className="ef-rec-fcount">{counts?.byType[type] ?? "—"}</span>
       </button>)}
     </div>
     <div className="ef-rec-fgroup">
@@ -533,6 +557,8 @@ function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range,
         <span className="ef-rec-visually-hidden">课程筛选</span>
         <select value={courseId ?? ""} onChange={(event) => onCourse(event.target.value)}>
           <option value="">全部课程</option>
+          {courseId && !data?.courses.some(course => course.id === courseId) &&
+            <option value={courseId} disabled>{loading ? "正在读取所选课程…" : "所选课程暂不可用"}</option>}
           {(data?.courses ?? []).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
         </select>
         <ChevronDown size={14} aria-hidden="true" />
@@ -545,7 +571,7 @@ function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range,
       </div>
     </div>
     <div className="ef-rec-scope">
-      <span>当前筛选 <b>{data?.resultTotal ?? 0}</b> 条记录</span>
+      <span>当前筛选 <b>{data?.resultTotal ?? "—"}</b> 条记录</span>
       <span title={data?.scope.from && data.scope.to ? `${data.scope.from} – ${data.scope.to}` : undefined}>{formatRecordDateRange(data?.scope.from ?? null, data?.scope.to ?? null)}</span>
     </div>
   </div>;

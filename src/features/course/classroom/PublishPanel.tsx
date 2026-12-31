@@ -237,6 +237,20 @@ export function PublishPanel({
     [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const editScroll = useRef<number | undefined>(undefined);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || editScroll.current === undefined) return;
+    if (review) {
+      dialog.scrollTop = 0;
+      dialog.focus({preventScroll:true});
+    } else {
+      dialog.scrollTop = editScroll.current;
+      editScroll.current = undefined;
+      reviewButton.current?.focus({preventScroll:true});
+    }
+  }, [review]);
   const titles=taskChoiceTitles(preview.data?.tasks??[]);
   const taskName=(t:PracticeTask)=>titles.get(t.id)??t.title;
   const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
@@ -443,7 +457,11 @@ export function PublishPanel({
               <button
                 disabled={(!review && !groups.data) || pendingDraft || !ready || !targets.length || busy}
                 className="cw-primary"
-                onClick={()=>{if(review) void publish(); else {confirm({groups:groups.data?.groups??[],digest:preview.data?.digest}); dialogRef.current?.scrollTo?.({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
+                ref={reviewButton}
+                onClick={()=>{if(review) void publish(); else {
+                  editScroll.current = dialogRef.current?.scrollTop;
+                  confirm({groups:groups.data?.groups??[],digest:preview.data?.digest});
+                }}}
               >
                 {!review?"核对投递信息":busy ? "正在发布…" : completed.length ? "继续发布剩余班级" : taskId ? "确认布置" : "确认发布"}
               </button>

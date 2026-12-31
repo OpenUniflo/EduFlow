@@ -1861,7 +1861,10 @@ export function TiltedCourseStage({
         element.classList.toggle("is-dot", state.dot > 0.6);
         element.classList.toggle("is-ghost", ghost);
         // The rear reflection is decorative. Only the active, visible face can take focus.
-        const inactiveFace = ghost || opacity < 0.05 || screen.z >= 1;
+        const inactiveFace = ghost || !!node.empty || blocked || opacity < 0.05 || screen.z >= 1 ||
+          cardRect.x + cardRect.width <= 0 || cardRect.y + cardRect.height <= 0 ||
+          cardRect.x >= engine.width || cardRect.y >= engine.height;
+        if (element.tabIndex !== (inactiveFace ? -1 : 0)) element.tabIndex = inactiveFace ? -1 : 0;
         if (element.inert !== inactiveFace) element.inert = inactiveFace;
         element.classList.toggle("is-dim", Boolean(node.dim));
         element.classList.toggle("is-sel", node.id === selected);
@@ -2054,7 +2057,8 @@ export function TiltedCourseStage({
           element.dataset.kind = node.kind;
           element.className = cardClass(node);
           element.setAttribute("role", "button");
-          element.tabIndex = 0;
+          element.tabIndex = -1;
+          element.inert = true;
           const object = new CSS3DObject(element);
           object.element.style.pointerEvents = "none";
           cssScene.add(object);

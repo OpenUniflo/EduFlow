@@ -1,4 +1,5 @@
-import {createContext,useContext,useLayoutEffect,useRef,useState,type ReactNode} from "react";
+import {ModalDialog} from "@/shared/ui/ModalDialog";
+import {createContext,useContext,useLayoutEffect,useState,type ReactNode} from "react";
 import {apiRequest,ApiRequestError} from "@/shared/api/apiClient";
 import {observeClasswork} from "../classroom/client";
 import type {CourseAuthoringAccess,CourseAuthoringDraftRead,CourseAuthoringDraftRepository} from "./CourseAuthoringDraftRepository";
@@ -27,7 +28,9 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
       latest?.abort();
       try{localStorage.removeItem("class-editor:"+actor+":"+courseId);}catch{/* Storage may be disabled. */}
     }
-    display(next);
+    // The write gate above changes synchronously. Only a failed check
+    // pauses the visible editor; retrying keeps that pause until verified.
+    if (next !== "checking") display(next);
   }
   function verify(result:Probe,started:number){
     if(result.actor!==actor || result.courseId!==courseId){show("role");return;}
@@ -168,7 +171,7 @@ function ScopedEditor({actor,courseId,children,preview}:{
   const lost=closed(state);
   useLayoutEffect(()=>lost?undefined:scope.watch(),[scope,lost]);
   if(lost)return <AuthoringClosed roleLost={state==="role"}/>;
-  const blocked=state==="checking" || state==="offline" || (state==="archived" && !preview);
+  const blocked=state==="offline" || (state==="archived" && !preview);
   return <context.Provider value={scope}>
     {state==="changed" && <p className="cw-author-warning" role="alert">课程或草稿已在其他窗口更新。本页保留了你的修改，请核对后重新打开。</p>}
     {children}
@@ -186,16 +189,8 @@ export function AuthoringClosed({roleLost}:{roleLost:boolean}){
 // A native modal covers other open dialogs as well as the editor. Keep the
 // React tree and unsaved input intact during transient failures.
 function AccessPause({state,retry}:{state:State;retry:()=>void}){
-  const modal=useRef<HTMLDialogElement>(null);
-  useLayoutEffect(()=>{
-    const dialog=modal.current!;
-    dialog.showModal();
-    return ()=>dialog.close();
-  },[]);
-  return <dialog ref={modal} className="cw-dialog cw-card cw-author-check" onCancel={event=>event.preventDefault()} aria-label="核对课程编辑权限">
-    {state==="checking"?<p role="status">正在核对课程编辑权限…</p>:<>
+  return <ModalDialog className="cw-dialog cw-card cw-author-check" onDismiss={()=>{}} aria-label="核对课程编辑权限">
       <p role="alert">{state==="archived"?"课程已归档，请从教学管理恢复为草稿后再编辑。":"暂时无法核对课程编辑权限。本页保留了你的修改，请恢复连接后重试。"}</p>
       <footer><a href="/teaching">返回教学管理</a><button className="cw-primary" onClick={retry}>重新核对</button></footer>
-    </>}
-  </dialog>;
+  </ModalDialog>;
 }

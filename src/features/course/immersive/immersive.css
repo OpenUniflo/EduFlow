@@ -2669,11 +2669,6 @@
   pointer-events: none;
 }
 
-.ef-imm-enter.is-settle {
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out);
-}
-
 .ef-imm-enter-card {
   position: absolute;
   top: 0;
@@ -2719,7 +2714,9 @@
   animation: ef-imm-stage-enter var(--dur-scene) var(--ease-out) both;
 }
 
-.ef-imm-page.is-entering.is-enter-run .ef-imm-stage-wrap .ef-imm-node {
+/* The renderer can paint its first frame during measurement, before the
+   flight starts. Keep only the preview titles visible until the hand-off. */
+.ef-imm-page.is-entering .ef-imm-stage-wrap .ef-imm-node {
   opacity: 0 !important;
 }
 

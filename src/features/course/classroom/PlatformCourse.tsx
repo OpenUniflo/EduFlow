@@ -42,6 +42,7 @@ import {PracticeRouteNext} from "../PracticeNextLinks";
 export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeData;session:MockSession|null}){
   const courseId=runtime.course.id;
   const owner=session?.userId;
+  const personal=runtime.course.courseType==="personal";
   const launch = useLearningLaunch(owner);
   const [params,setParams]=useSearchParams();
   const relationLayer=useRelationLayer(params);
@@ -72,10 +73,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const tree=courseViewState(params,"tree")==="tree";
   const showOutputs=tree && !!owner && relationLayer.output;
   const output=useClassData<{outputs?:OutputSummary}>("platform-connections",{course:courseId,
-    revision:runtime.revision??""},0,showOutputs,owner);
-  const summary=output.checking?undefined:output.data?.outputs;
-  const relations=useMemo(()=>relationView(map,summary),[map,summary]);
-  const issue=output.status===403 || output.status===404?"无权读取或版本已变更":output.error ||
+    revision:runtime.revision??""},0,showOutputs && !personal,owner);
+  const summary=personal || output.checking?undefined:output.data?.outputs;
+  const relations=useMemo(()=>relationView(map,summary,runtime.assignments),[map,summary,runtime.assignments]);
+  const issue=personal?"个人课程暂不提供已保存的成果版本":output.status===403 || output.status===404?"无权读取或版本已变更":output.error ||
     (!output.data || output.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined);
   const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
   const point=selection.point;
@@ -90,7 +91,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const receiptCount=(criterion:"submitted"|"accepted")=>progress.assignments.filter(a=>
     satisfiesReceipt(a.status,false,criterion)).length;
   const returnTo=location.pathname+location.search+location.hash;
-  const inspectNext=!!owner && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
+  const inspectNext=!!owner && !personal && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
   const suggestions=useCourseInspections(owner,inspectNext?[{id:courseId,revision:runtime.revision}]:[],
     JSON.stringify([generation,courseState?.updatedAt]));
   const current=suggestions?.get(courseId);
@@ -160,9 +161,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
-      tools={owner && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={output.error?output.reload:undefined}/>}
+      relationControl={owner && <RelationSwitch layer={relationLayer} relations={relations} map={map}
+        inspect={inspect} issue={issue} retry={!personal && output.error?output.reload:undefined}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
-        outputs={showOutputs?{relations,issue,inspect}:undefined}
+        outputs={showOutputs?{relations,issue,inspect,focus:relationLayer.focus}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}

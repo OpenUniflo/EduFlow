@@ -218,3 +218,39 @@ it.each([true,false])("refreshes authorized outputs without exposing or uploadin
     vi.unstubAllGlobals();
   }
 });
+
+it("only revokes the reviewed output version after a fresh confirmation",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const reload=vi.fn();
+  list.mockReturnValue({data:{outputs:[snapshot(2),snapshot(3)]},reload});
+  pendingOutputs.mockReturnValue({items:[]});
+  request.mockReset().mockResolvedValue({});
+  const props={owner:"student",d:{id:"origin",releaseId:"edition",started:true,
+    task:{id:"source",title:"Sample",mode:"workflow",cases:[],
+      outputContract:{outputs:[{id:"result",name:"Report",type:"workflow"}],references:[]}}}
+  } as unknown as ComponentProps<typeof PracticeOutputs>;
+  try {
+    await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    const trigger=[...host.querySelectorAll("button")].filter(button=>button.textContent==="撤销版本")[1];
+    trigger.focus();
+    await act(async()=>trigger.click());
+    const dialog=()=>document.querySelector("dialog")!;
+    expect(dialog().textContent).toContain("Report v3");
+    await act(async()=>dialog().querySelector("button")!.click());
+    expect(document.activeElement).toBe(trigger);
+    expect(request).not.toHaveBeenCalled();
+    await act(async()=>trigger.click());
+    const confirm=[...dialog().querySelectorAll("button")].find(button=>button.textContent==="确认撤销")!;
+    await act(async()=>{confirm.click();confirm.click();});
+    expect(request).toHaveBeenCalledExactlyOnceWith("revoke-output",expect.objectContaining({id:"origin"}),
+      {releaseId:"edition",snapshot:"saved-3"});
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    await act(async()=>root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

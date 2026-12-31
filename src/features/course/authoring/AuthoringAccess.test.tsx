@@ -33,6 +33,18 @@ it("preserves local input while checking and discards a late permission result a
     const previous=current;
     const input=host.querySelector("input")!;
     input.value="Work in progress";
+    input.focus();
+    input.setSelectionRange(4,4);
+    let verified!:(value:typeof access)=>void;
+    api.mockImplementationOnce(()=>new Promise(resolve=>{verified=resolve;}));
+    await act(async()=>{window.dispatchEvent(new Event("focus"));});
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(4);
+    const blockedWrite = vi.fn();
+    await expect(current.save(blockedWrite)).rejects.toThrow();
+    expect(blockedWrite).not.toHaveBeenCalled();
+    await act(async()=>verified(access));
     const write=vi.fn();
     api.mockRejectedValueOnce(new TypeError("network"));
     await act(async()=>{window.dispatchEvent(new Event("focus"));});

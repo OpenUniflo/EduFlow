@@ -14,7 +14,7 @@
 .conversation-composer { flex:none; border-top:1px solid #dbe3ee; padding:12px; background:var(--surface-raised,#fff); border-radius:0 0 14px 14px; }
 .conversation-composer textarea { width:100%; box-sizing:border-box; height:68px; min-height:44px; max-height:100px; resize:none; font:inherit; padding:10px; border:1px solid #dbe3ee; border-radius:10px; }
 .conversation-composer-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
-.conversation-composer-actions button { display:flex; align-items:center; gap:6px; min-height:40px; }
+.conversation-composer-actions button:not(.ef-ui-send) { display:flex; align-items:center; gap:6px; min-height:40px; }
 .conversation-error { margin:8px 12px; padding:12px; background:#fff5f3; border-radius:10px; }
 .conversation-error p { margin:0 0 8px; }
 .conversation-workspace :focus-visible { outline:2px solid #3b82f6; outline-offset:3px; }
@@ -46,5 +46,5 @@
  .conversation-workbench .conversation-timeline { padding:12px; gap:12px; }
  .conversation-workbench .conversation-composer textarea { height:52px; }
  .conversation-workbench .conversation-composer-actions { gap:6px; }
- .conversation-workbench .conversation-composer-actions button { font-size:12px; padding:7px 9px; }
+ .conversation-workbench .conversation-composer-actions button:not(.ef-ui-send) { font-size:12px; padding:7px 9px; }
 }

@@ -1367,6 +1367,30 @@
   white-space: nowrap;
 }
 
+/* A short confirmation and a long frozen-work review share the same actions. */
+.cw-example-dialog.ef-practice-confirm-dialog {
+  width: min(34rem, calc(100vw - var(--sp-32)));
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.ef-practice-confirm-dialog .ef-practice-confirm {
+  padding: var(--sp-20) var(--sp-20) 0;
+}
+.ef-practice-confirm-dialog .ef-practice-confirm-head h3 {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-20);
+}
+.ef-practice-confirm-dialog .ef-practice-overlay-actions {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  margin-top: var(--sp-4);
+  padding-block: var(--sp-16);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.ef-practice-confirm-dialog .ef-practice-overlay-actions > button { flex: 0 1 auto; }
+
 .ef-practice-confirm.ef-practice-overlay-card {
   overflow: auto;
 }

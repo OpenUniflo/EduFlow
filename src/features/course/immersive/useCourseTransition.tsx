@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import { clearCourseEnterSnapshot, readCourseEnterSnapshot } from "./courseTransition";
 
-type EnterPhase = "start" | "run" | "settle" | "done";
+type EnterPhase = "start" | "run" | "done";
 
 /** Only an authorized viewer can provide the exact edition key. The map
  * transition carries presentation data and cannot grant access to a course. */
@@ -15,7 +15,7 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
   const [enterPhase, setEnterPhase] = useState<EnterPhase>(enterSnapshot?.cards.length && !reducedMotion ? "start" : "done");
   const [enterTargets, setEnterTargets] = useState<Record<string, { left: number; top: number; width: number; height: number }>>({});
   const [enterFrame, setEnterFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  const [entering, setEntering] = useState(Boolean(enterSnapshot?.cards.length) && !reducedMotion);
+  const entering = enterPhase !== "done";
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -31,20 +31,17 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
     clearCourseEnterSnapshot(sceneKey);
     if (reducedMotion) {
       setEnterPhase("done");
-      setEntering(false);
       return;
     }
-    if (!ready) return;
+    if (!ready || !entering) return;
     let cancelled = false;
     let runTimer = 0;
     let finishTimer = 0;
-    let settleTimer = 0;
     let retryTimer = 0;
     let attempts = 0;
     const finish = () => {
       if (cancelled) return;
       setEnterPhase("done");
-      setEntering(false);
     };
     let lastSignature = "";
     let stableSamples = 0;
@@ -69,6 +66,7 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
         retryTimer = window.setTimeout(measure, 90);
         return;
       }
+      if (!measured) { finish(); return; }
       // The first stage frame can measure before the shell/stage resize has
       // settled (356px narrower, different fit). Only commit rectangles that
       // are stable across consecutive frames; otherwise the overlay lands on
@@ -92,18 +90,9 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
       runTimer = window.setTimeout(() => {
         if (cancelled) return;
         setEnterPhase("run");
-        // The stage stays fully hidden until the overlay reaches the exact card
-        // rectangles; then both cross-fade for ~160ms. No huge mid-transition
-        // frame can appear over the Archive assistant.
-        finishTimer = window.setTimeout(() => {
-          if (cancelled) return;
-          setEnterPhase("settle");
-          // Reveal the real stage in the same commit that starts fading the
-          // overlay. Keeping `entering` until after the overlay hid made a
-          // fully empty frame for those 220ms.
-          setEntering(false);
-          settleTimer = window.setTimeout(finish, 300);
-        }, 700);
+        // Exchange the preview and the real cards in a single commit.
+        // A cross-fade here would render two different titles on each card.
+        finishTimer = window.setTimeout(finish, 700);
       }, 50);
     };
     const outer = window.setTimeout(measure, 60);
@@ -114,10 +103,9 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
       clearTimeout(retryTimer);
       clearTimeout(runTimer);
       clearTimeout(finishTimer);
-      clearTimeout(settleTimer);
       clearTimeout(fallback);
     };
-  }, [sceneKey, ready, enterSnapshot, reducedMotion, pageRef]);
+  }, [sceneKey, ready, enterSnapshot, reducedMotion, pageRef, entering]);
 
   if (import.meta.env.DEV) (window as unknown as { __efEnter?: unknown }).__efEnter = {
     phase: enterPhase,
@@ -129,12 +117,12 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
 
   const enterOverlay = enterSnapshot && enterPhase !== "done" ? (
     <div
-      className={`ef-imm-enter ${enterPhase === "run" ? "is-run" : ""} ${enterPhase === "settle" ? "is-settle" : ""}`}
+      className={`ef-imm-enter ${enterPhase === "run" ? "is-run" : ""}`}
       aria-hidden="true"
       style={enterFrame ? { left: `${enterFrame.left}px`, top: `${enterFrame.top}px`, width: `${enterFrame.width}px`, height: `${enterFrame.height}px` } : undefined}
     >
       {enterSnapshot.cards.map((card) => {
-        const target = enterPhase === "run" || enterPhase === "settle" ? enterTargets[card.id] : undefined;
+        const target = enterPhase === "run" ? enterTargets[card.id] : undefined;
         const rect = target ?? card;
         const left = (enterFrame ? rect.left - enterFrame.left : rect.left);
         const top = (enterFrame ? rect.top - enterFrame.top : rect.top);
@@ -145,7 +133,7 @@ export function useCourseTransition(pageRef: RefObject<HTMLElement | null>, scen
         return (
           <div
             key={card.id}
-            className={`ef-imm-enter-card ${enterPhase === "run" || enterPhase === "settle" ? "is-run" : ""}`}
+            className={`ef-imm-enter-card ${enterPhase === "run" ? "is-run" : ""}`}
             data-status={card.status}
             style={{
               transform: `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${scale.toFixed(3)})`,

@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import type {CourseIssue} from "../runtime/courseAvailability";
 import { pointLabel } from "../classroom/labels";
 import { useEffect,useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -211,7 +212,11 @@ export function TeachingCatalog({
           }}
         >
           <form onSubmit={save}>
-            <h2 id="course-create-title">创建课程</h2>
+            <header className="ef-create-heading">
+              <h2 id="course-create-title">创建课程</h2>
+              <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭创建课程"
+                disabled={busy} onClick={() => dialog.current?.close()}><X size={18} /></Button>
+            </header>
             <label>
               课程名称
               <input name="title" required maxLength={180} autoFocus />

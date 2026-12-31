@@ -81,3 +81,28 @@ describe("generic expired-login feedback", () => {
     expect(markup("register")).not.toContain("登录状态提醒");
   });
 });
+
+it("keeps reading a registration notice separate from explicitly agreeing", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<MemoryRouter><AuthProvider value={auth}><AuthPage mode="register" /></AuthProvider></MemoryRouter>));
+    const checkbox = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(checkbox.checked).toBe(false);
+    expect(submit.disabled).toBe(true);
+    const notices = host.querySelectorAll<HTMLButtonElement>(".ef-auth-check button");
+    expect(notices).toHaveLength(2);
+    for (const button of notices) {
+      await act(async () => button.click());
+      expect(host.querySelector("dialog")?.textContent).toContain("正式");
+      await act(async () => host.querySelector<HTMLButtonElement>("dialog .ef-ui-btn--secondary")!.click());
+      expect(checkbox.checked).toBe(false);
+    }
+    await act(async () => checkbox.click());
+    expect(submit.disabled).toBe(false);
+    expect(auth.signUp).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

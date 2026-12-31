@@ -1,10 +1,9 @@
-import {inputOrigin} from "../learningPoints/outputContract";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { useEffect, useRef, useState } from "react";
-import {PracticeDialog,PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
+import {PracticeDialog,PracticeConfirmDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import { parsePracticeDraft } from "../practice/practiceDraftStorage";
 import { Link } from "react-router-dom";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
@@ -33,7 +32,7 @@ function readDraft(key:string):Draft {
   return {note:"",link:""};
 }
 
-export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;close():void}) {
+export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:string;close():void;recheck?():void}) {
   const key = JSON.stringify(["class-answer",owner,d.id,d.releaseId]);
   const [draft,setDraft] = useState(() => readDraft(key));
   const [error,setError] = useState("");
@@ -42,7 +41,11 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   const live=useRef(false);
   useEffect(()=>{live.current=true;return ()=>{live.current=false;};},[]);
   const [picker,setPicker]=useState<"pick"|"create">();
-  const [preview,setPreview]=useState<Answer>();
+  const submitButton=useRef<HTMLButtonElement>(null);
+  const {setSubmitTrigger,cancelSubmit}=useSubmitConfirmation();
+  const [preview,setPreview]=useState<{answer:Answer;inputs:Record<string,string>}>();
+  const [withdrawId,setWithdrawId]=useState<string>();
+  const withdrawal=d.history.find(item=>item.id===withdrawId && deliveryActions(d).canWithdraw(item));
   const {latest,task} = d;
   const linked=usePracticeInputs(owner,d);
   const editable = linked.actions.canStart;
@@ -68,13 +71,11 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     catch (e) { setError(e instanceof Error ? e.message : "操作失败，请刷新核对。"); }
     finally { pending.current=false; setBusy(false); }
   }
-  async function submit(confirmed?:Answer) {
+  async function submit(confirmed?:typeof preview) {
     if (!linked.actions.canSubmit || response?.kind!=="answer") return;
     assertSubmissionSafe(response);
     await linked.verify();
     if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
-    const references=Object.entries(linked.selected).map(([field,item])=>
-      field+" · "+inputOrigin(item.version)+" · v"+item.version.version);
     if(!live.current)return;
     let answer=response;
     if(draft.linkedWork){
@@ -83,10 +84,25 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
       if(!live.current)return;
       answer={...response,linkedWork};
       assertSubmissionSafe(answer);
-      if(!confirmed){setPreview(answer);return;}
-      assertPreviewUnchanged(confirmed,answer);
-    }else if (!window.confirm(["确认提交这份回答给教师批阅？",response.text,...references].join("\n\n"))) return;
-    await submitDelivery(owner,d,{version:2,response:answer},linked.inputs);
+    }
+    const current={answer,inputs:linked.inputs};
+    if(!confirmed){
+      setSubmitTrigger(submitButton.current);
+      setPreview(current);
+      return;
+    }
+    assertPreviewUnchanged(confirmed,current);
+    try {
+      await submitDelivery(owner,d,{version:2,response:answer},linked.inputs);
+    } catch(error) {
+      // A lost response can mean the server already accepted this answer.
+      // Read the authorized delivery first. Only a new confirmation can send.
+      setPreview(undefined);
+      cancelSubmit();
+      if (error instanceof TypeError) recheck?.();
+      throw error;
+    }
+    setSubmitTrigger(null);
     edit({note:"",link:"",linkedWork:undefined});
   }
   async function restore(id:string) {
@@ -119,9 +135,9 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         })}>开始作答</button>
       : <form className="cw-card" onSubmit={event=>{event.preventDefault();void act(submit);}}>
         <h2>我的回答</h2>
-        <label>文字说明<textarea rows={7} disabled={busy} maxLength={12000} value={draft.note}
+        <label>文字说明<textarea data-local-answer rows={7} disabled={busy} maxLength={12000} value={draft.note}
           onChange={e=>edit({note:e.target.value,link:draft.link})}/></label>
-        <label>作品链接（可选）<input type="url" placeholder="https://" disabled={busy} value={draft.link}
+        <label>作品链接（可选）<input data-local-answer type="url" placeholder="https://" disabled={busy} value={draft.link}
           onChange={e=>edit({note:draft.note,link:e.target.value})}/></label>
         {coursePreviewEnabled && <div className="ef-practice-work">
           <h3>关联作品（可选）</h3>
@@ -137,7 +153,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         <p>至少填写一项，共限 12000 字。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
         <SelectedInputs selected={linked.selected}/>
         {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>link.input).join("、")}</p>}
-        <button className="cw-primary" disabled={busy || !linked.actions.canSubmit || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
+        <button ref={submitButton} className="cw-primary" disabled={busy || !linked.actions.canSubmit || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
       </form>)}
     {editable && picker==="pick" && <PracticeDialog label="从我的作品选择" close={()=>setPicker(undefined)}>
       <AnswerWorkPicker embedded title={task.title} choose={choose} close={()=>setPicker(undefined)}/>
@@ -145,9 +161,9 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     {editable && picker==="create" && <CreateAnswerWork close={()=>setPicker(undefined)} choose={choose} fail={setError}/>}
     {preview && editable && <PracticeConfirmDialog native title="确认提交这份回答给教师批阅？"
       kicker={task.title+" · 题面 v"+d.revision} cancelLabel="返回修改" confirmLabel="确认提交" busy={busy}
-      confirmDisabled={!linked.actions.canSubmit} onCancel={()=>setPreview(undefined)} onConfirm={()=>void act(()=>submit(preview))}>
-      <p className="cw-answer-text">{preview.text}</p>
-      <LinkedWorkDetails work={preview.linkedWork} preview/>
+      confirmDisabled={!linked.actions.canSubmit} onCancel={()=>{setPreview(undefined);cancelSubmit();}} onConfirm={()=>void act(()=>submit(preview))}>
+      <p className="cw-answer-text">{preview.answer.text}</p>
+      <LinkedWorkDetails work={preview.answer.linkedWork} preview/>
       <SelectedInputs selected={linked.selected}/>
       {error && <p role="alert">{error}</p>}
     </PracticeConfirmDialog>}
@@ -158,10 +174,19 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         第 {d.history.length-index} 次 · {new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)} · 查看提交
       </Link>
       {editable && d.started && <button disabled={busy} onClick={()=>void act(()=>restore(item.id))}>载入回答</button>}
-      {deliveryActions(d).canWithdraw(item) && <button disabled={busy} onClick={()=>void act(async()=>{
-        const prompt=practiceWithdrawConfirmation(d.history.length-index);
-        if (window.confirm(prompt.kicker+"\n"+prompt.title+"\n"+prompt.description)) await withdrawDelivery(d,item.id);
-      })}>撤回提交</button>}
+      {deliveryActions(d).canWithdraw(item) && <button disabled={busy}
+        onClick={()=>setWithdrawId(item.id)}>撤回提交</button>}
     </section>)}
+    {withdrawal && <PracticeConfirmDialog native
+      {...practiceWithdrawConfirmation(d.history.length-d.history.indexOf(withdrawal))}
+      busy={busy} cancelLabel="保留提交" confirmLabel="确认撤回"
+      onCancel={()=>setWithdrawId(undefined)}
+      onConfirm={()=>void act(async()=>{
+        await withdrawDelivery(d,withdrawal.id);
+        setWithdrawId(undefined);
+      })}>
+      <p>{task.title} · 题面 v{d.revision} · {new Date(withdrawal.created_at).toLocaleString()}</p>
+      {error && <p role="alert">{error}</p>}
+    </PracticeConfirmDialog>}
   </article></main>;
 }

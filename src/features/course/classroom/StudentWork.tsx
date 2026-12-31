@@ -1,3 +1,4 @@
+import { ClassReadState } from "./ClassReadState";
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
@@ -11,7 +12,7 @@ import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
-import { TaskRound } from "./TaskRound";
+import { TaskRound, TaskAccessCheck } from "./TaskRound";
 import {WorkflowDialog} from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
 import { AnswerTask } from "./AnswerTask";
@@ -60,25 +61,22 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
     { id: deliveryId },
     refresh, true, owner,
   );
-  if (!result.data)
-    return (
-      <main className="cw-page">
-        <button onClick={close}>返回课程</button>
-        <p role={result.error ? "alert" : "status"}>
-          {result.error ?? "正在读取任务…"}
-        </p>
-      </main>
-    );
-  return <>
-    {result.checking && <p role="status">正在核对本轮任务…</p>}
-    <div hidden={result.checking} inert={result.checking} style={{display:result.checking?"none":"contents"}}>
+  if (!result.data) {
+    const denied=result.status===403 || result.status===404;
+    const error=denied ? "当前无法访问这项任务，请返回课程核对发放范围。" :
+      result.status===409 ? "任务版本已变化，请重新核对。" : result.error;
+    return <ClassReadState loading="正在读取任务…" error={error}
+      backLabel="返回课程" onBack={close} retryLabel="重新核对任务" onRetry={result.reload}>
+      {error && !denied && result.status!==409 && <p>若刚刚提交，请先核对结果，避免重复提交。任务仍可作答时，会恢复本标签页中已保存的草稿。</p>}
+    </ClassReadState>;
+  }
+  return <TaskAccessCheck checking={result.checking}>
       <DeliveryTask key={JSON.stringify([owner,deliveryId,result.data.releaseId,!!result.data.blocked])}
-        owner={owner} deliveryId={deliveryId} close={close} delivery={result.data} refresh={()=>reload(n=>n+1)}/>
-    </div>
-  </>;
+        owner={owner} deliveryId={deliveryId} close={close} delivery={result.data} recheck={result.reload} refresh={()=>reload(n=>n+1)}/>
+  </TaskAccessCheck>;
 }
-function DeliveryTask({owner,deliveryId,close,delivery,refresh}:{
-  owner:string;deliveryId:string;close():void;delivery:PracticeDelivery;refresh():void;
+function DeliveryTask({owner,deliveryId,close,delivery,refresh,recheck}:{
+  owner:string;deliveryId:string;close():void;delivery:PracticeDelivery;refresh():void;recheck():void;
 }) {
   const [params]=useSearchParams();
   const receipt = params.get("receipt");
@@ -86,7 +84,7 @@ function DeliveryTask({owner,deliveryId,close,delivery,refresh}:{
     ? <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>
     : <p role="alert">无法找到指定提交。</p>;
   if (delivery.task.mode === "instruction") {
-    return <AnswerTask key={[owner,deliveryId,delivery.releaseId].join(":")} d={delivery} owner={owner} close={close}/>;
+    return <AnswerTask key={[owner,deliveryId,delivery.releaseId].join(":")} d={delivery} owner={owner} close={close} recheck={recheck}/>;
   }
   if(delivery.latest&&deliveryActions(delivery).viewOnly)
     return <ResultTask key={delivery.latest.id} d={delivery} owner={owner} close={close} refresh={refresh}/>;
@@ -195,6 +193,8 @@ function TaskWorkspace({
     history = d.history ?? [];
   const canSubmit = !uploading && !!draft && linked.actions.canPrepareSubmit;
   const mutable = !deliveryActions(d).viewOnly;
+  const [removeId,setRemoveId]=useState<string>();
+  const removing=runs.find(run=>run.runId===removeId);
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
   );
@@ -550,17 +550,7 @@ function TaskWorkspace({
                     {task.cases.find((c) => c.id === r.caseId)?.name} · 运行{" "}
                     {i + 1}
                   </button>
-                  <button
-                    disabled={busy}
-                    onClick={() =>{
-                      if(!window.confirm("确认从本机草稿移除第 "+(i+1)+" 次练习？已保存的云端成果和提交记录将保留。"))return;
-                      void save((current) =>
-                        removePracticeRun(current, r.runId),
-                      ).then(()=>{if(inspect?.runId===r.runId)openRun(undefined);}).catch((e) => setError(e.message));
-                    }}
-                  >
-                    移除
-                  </button>
+                  <button disabled={busy} onClick={()=>setRemoveId(r.runId)}>移除</button>
                 </div>
               ))}
             </>
@@ -570,6 +560,18 @@ function TaskWorkspace({
           <button className="cw-primary" disabled={!canSubmit||busy} onClick={event=>void previewWork(event.currentTarget)}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
+      {removing && mutable && <PracticeConfirmDialog native title="移除练习记录"
+        kicker={task.title+" · "+(task.cases.find(c=>c.id===removing.caseId)?.name??"运行")+" · 第 "+(runs.indexOf(removing)+1)+" 次"}
+        description="移除后无法再从本机查看这次运行。已提交的作品和已保存的成果不受影响。"
+        confirmLabel="确认移除" cancelLabel="取消" busy={busy}
+        onCancel={()=>setRemoveId(undefined)} onConfirm={()=>{
+          setRemoveId(undefined);
+          void save(current=>removePracticeRun(current,removing.runId))
+            .then(()=>{if(inspect?.runId===removing.runId)openRun(undefined);})
+            .catch(e=>setError(e.message));
+        }}>
+        <p>{removing.document.definition.name} v{removing.document.definition.revision}</p>
+      </PracticeConfirmDialog>}
       {inspect && mutable && (
         <article ref={detailRef} className="cw-card">
           <header>

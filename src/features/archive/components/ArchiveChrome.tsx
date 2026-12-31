@@ -126,7 +126,10 @@ export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen,
           <summary>章节</summary>
           <ol>{chapters.map((chapter, index) => <li key={index}>{chapter.title}</li>)}</ol>
         </details>
-        <span><b>{course.title}</b>{!onClose && <small>点空白处返回星图 · 右键平移 · 适配全图看全部</small>}</span>
+        <span><b>{course.title}</b>
+          {course.classroom && <small>{course.classroom.className} · v{course.classroom.revision}</small>}
+          {!onClose && <small>点空白处返回地图 · 右键平移 · 适配全图看全部</small>}
+        </span>
       </div>
       <div className="ef-atlas-coursebar-progress">
         {progress ? <>
@@ -156,7 +159,7 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
         <span>学习点范围 <b>{knowledgeCount}</b></span>
         <span>预计 <b>{weeks}</b> 周</span>
       </div>
-      {hasWebGL2() && <span className="ef-atlas-draft-hint">点空白处返回星图</span>}
+      {hasWebGL2() && <span className="ef-atlas-draft-hint">点空白处返回地图</span>}
     </div>
   );
 }

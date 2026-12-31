@@ -1,3 +1,4 @@
+import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import {ApiRequestError} from "@/shared/api/apiClient";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {Link,useLocation} from "react-router-dom";
@@ -67,10 +68,11 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
   const [error,fail]=useState("");
   const [preview,show]=useState<{run?:RunBinding;body:OutputSnapshot;sources?:Record<string,string>;sourceVersions?:Record<string,number>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
   const [change,compare]=useState<OutputChange>();
+  const [removing,setRemoving]=useState<OutputVersion | PendingOutput>();
   const unavailable=linked?.unavailable;
   useEffect(()=>{
     if(!unavailable)return;
-    show(undefined);compare(undefined);refresh(x=>x+1);
+    setRemoving(undefined);show(undefined);compare(undefined);refresh(x=>x+1);
   },[unavailable]);
   const mounted=useRef(true);
   useEffect(()=>{
@@ -186,11 +188,8 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : "选用此版"}</button>}
       {input && onSelect && reviewing && <OutputComparison change={change} pending={pending}
         cancel={()=>compare(undefined)} confirm={()=>void perform(()=>selectVersion(input,item))}/>}
-      {(!input || item.output_id===selfPort(input)) && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
-        if(!window.confirm("撤销此版本后，后续实践不能再选用。已提交的记录将保留。")) return;
-        await classRequest("revoke-output",scope,{releaseId,snapshot:item.id});
-        versions.reload();show(undefined);
-      })}>撤销版本</button>}
+      {(!input || item.output_id===selfPort(input)) && <button type="button" disabled={pending}
+        onClick={()=>{fail("");setRemoving(item);}}>撤销版本</button>}
     </div>;
   }
   // A queued snapshot can outlive its local practice run. Never label it as the first remaining run.
@@ -210,6 +209,28 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
   const missingSource=contract.references.some(link=>!link.allowSelf && !Object.prototype.hasOwnProperty.call(linked?.selected??{},link.input) && !list.some(item=>
     matchesSource(link,item,d.id)));
   return <section className="cw-card">
+    {removing && <PracticeConfirmDialog native title={"version" in removing ? "撤销成果版本" : "移除本机记录"}
+      kicker={task.title} cancelLabel="取消" confirmLabel={"version" in removing ? "确认撤销" : "确认移除"}
+      busy={pending} onCancel={()=>setRemoving(undefined)}
+      onConfirm={()=>void perform(async()=>{
+        if("version" in removing){
+          await classRequest("revoke-output",scope,{releaseId,snapshot:removing.id});
+          versions.reload();show(undefined);
+        } else {
+          await retry.change(removing.requestId);
+          if(preview?.requestId===removing.requestId)show(undefined);
+        }
+        setRemoving(undefined);
+      })}>
+      {"version" in removing ? <>
+        <p>{contract.outputs.find(o=>o.id===removing.output_id)?.name??"个人输入"} v{removing.version}</p>
+        <p>撤销后，后续实践不能再选用这一版本。已提交的记录会保留。</p>
+      </> : <>
+        <p>{contract.outputs.find(o=>o.id===removing.outputId)?.name} · {new Date(removing.body.generatedAt).toLocaleString()}</p>
+        <p>未同步的内容可能丢失，云端已保存的版本会保留。</p>
+      </>}
+      {error && <p role="alert">{error}</p>}
+    </PracticeConfirmDialog>}
     {!!(contract.references.length || contract.outputs.length) && <button type="button" disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
       compare(undefined);
       if(preview?.version) show(undefined);
@@ -227,11 +248,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       {retry.items.map(item=><div key={item.requestId}>
         <span>{contract.outputs.find(o=>o.id===item.outputId)?.name}{item.body.caseId && <> · {caseName(item.body.caseId)}</>} · {new Date(item.body.generatedAt).toLocaleString()}</span>
         <button type="button" disabled={pending} onClick={()=>void perform(async()=>resume(item))}>核对并重试</button>
-        <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
-          if(!window.confirm("移除此设备上的重试记录？尚未同步的内容可能丢失，云端已保存的版本会保留。"))return;
-          await retry.change(item.requestId);
-          if(preview?.requestId===item.requestId)show(undefined);
-        })}>移除本机记录</button>
+        <button type="button" disabled={pending} onClick={()=>{fail("");setRemoving(item);}}>移除本机记录</button>
       </div>)}
     </section>}
     {contract.references.map(link=>{

@@ -49,7 +49,8 @@ export function getPrimaryNavigationItems(session?: MockSession | null): GlobalN
 function NavItem({ item, pending=0 }: { item: GlobalNavItem;pending?:number }) {
   const Icon = item.icon;
   return (
-    <NavLink className="ef-nav-item" data-nav-id={item.id} end={item.to === "/"} to={item.to} aria-label={item.label}>
+    <NavLink className="ef-nav-item" data-nav-id={item.id} end={item.to === "/"} to={item.to}
+      state={item.id === "records" ? { resumeRecords: true } : undefined} aria-label={item.label}>
       <Icon size={20} aria-hidden />
       <span>{item.label}{pending>0&&<sup title={pending+" 份待评作业"}>{pending}</sup>}</span>
     </NavLink>

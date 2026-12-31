@@ -1,5 +1,4 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
-import { hasWebGL2 } from "@/shared/browser/webgl";
 import { ArrowRight, BookOpen, ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { archiveCourseProgress, type ArchiveCourse, type ArchiveModel, type ArchiveNode } from "../model/atlasModel";
@@ -41,12 +40,19 @@ function personCourses(model: ArchiveModel, people: readonly PanelPerson[]) {
 }
 
 function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: string) => void }) {
+  const issued = course.classroom;
+  const note = issued ? [
+    issued.summary ?? "进度暂不可用",
+    course.assignmentCount ? course.assignmentCount + " 项任务" : ""
+  ] : [course.nextLabel];
+  const summary = [archiveCourseProgress(course), ...note].filter(Boolean).join(" · ");
   return (
     <button type="button" className="ef-atlas-panel-course" onClick={() => onFocus(course.id)}>
       <span className="ef-atlas-panel-course-mark" aria-hidden>{course.title.slice(0, 1)}</span>
       <span className="ef-atlas-panel-course-copy">
         <b>{course.title}</b>
-        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : [archiveCourseProgress(course),course.nextLabel].filter(Boolean).join(" · ")}</small>
+        {issued && <small>班级课程 · {issued.className} · v{issued.revision}</small>}
+        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : summary}</small>
       </span>
       <ChevronRight size={14} aria-hidden />
     </button>
@@ -72,6 +78,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   // "正在学习" list used every related Course while the count used only active
   // ones, so the same panel disagreed with itself.
   const activeCourses = useMemo(() => model.courses.filter((course) => course.state === "active"), [model.courses]);
+  const [expanded, setExpanded] = useState(false);
   const listedCourses = view === "me" ? activeCourses : courses;
   const mine = model.nodes.filter((node) => node.isMine);
   const learning = mine.filter((node) => node.status === "learning" || node.status === "practicing");
@@ -136,9 +143,12 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
 
       <section className="ef-atlas-panel-section">
         <h3>{view === "me" ? "正在学习" : "相关课程"}</h3>
-        {listedCourses.slice(0, 4).map((course) => <CourseRow key={course.id} course={course} onFocus={onFocusCourse} />)}
+        {(expanded ? listedCourses : listedCourses.slice(0, 4)).map((course) => <CourseRow key={course.id} course={course} onFocus={onFocusCourse} />)}
         {!listedCourses.length ? <p className="ef-atlas-panel-empty">{view === "me" ? "还没有在学课程。" : "还没有关联课程。"}</p> : null}
-        {view === "me" && listedCourses.length ? <button type="button" className="ef-atlas-panel-more" onClick={() => onFocusCourse(listedCourses[0].id)}>{hasWebGL2() ? "在星图中查看第一门课" : "查看第一门课摘要"} <ArrowRight size={12} aria-hidden /></button> : null}
+        {listedCourses.length > 4 && <button type="button" className="ef-atlas-panel-more" aria-expanded={expanded}
+          onClick={() => setExpanded(value => !value)}>
+          {expanded ? "收起课程" : "查看全部 " + listedCourses.length + " 门课程"} <ArrowRight size={12} aria-hidden />
+        </button>}
       </section>
 
       <section className="ef-atlas-panel-section">

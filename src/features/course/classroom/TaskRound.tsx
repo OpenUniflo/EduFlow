@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState, type ReactNode, type SyntheticEvent } from "react";
 import type { PracticeDelivery, StudentDelivery } from "./model";
 import { roundOrder, studentTaskStatus } from "./studentCourseTasks";
 import "./taskRound.css";
@@ -6,6 +6,7 @@ import "./taskRound.css";
 export const RoundContext = createContext<{
   items: StudentDelivery[];
   open(id: string): void;
+  acceptBack?(event?: React.MouseEvent):boolean;
 } | null>(null);
 const stamp = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit",
@@ -14,6 +15,25 @@ const stamp = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
   hour12: false,
 });
+
+// While a read refreshes, keep this exact task visible but pause actions,
+// including controls rendered through a portal. Only a focused, local-only
+// draft field may continue receiving input. Denied reads unmount the task.
+export function TaskAccessCheck({checking,children}:{checking?:boolean;children:ReactNode}) {
+  const [writing,setWriting] = useState(false);
+  function pause(event:SyntheticEvent) {
+    if (!checking) return;
+    if (event.type !== "submit" && event.target instanceof HTMLElement && event.target.hasAttribute("data-local-answer")) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  return <div style={{display:"contents"}} aria-busy={checking} inert={checking && !writing}
+    onFocusCapture={event=>setWriting(event.target.hasAttribute("data-local-answer"))}
+    onBlurCapture={()=>setWriting(false)}
+    onClickCapture={pause} onSubmitCapture={pause} onKeyDownCapture={pause}>
+    {children}
+  </div>;
+}
 
 export function TaskRound({ delivery: d }: { delivery: PracticeDelivery }) {
   const ctx = useContext(RoundContext);

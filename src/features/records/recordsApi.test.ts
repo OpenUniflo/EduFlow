@@ -43,3 +43,17 @@ it("bounds missing-anchor reads and stops when leaving the account",async()=>{
   await fetchRecordWindow(filter,undefined,()=>true);
   expect(request.mock.calls[3][0]).toContain("limit=10");
 });
+
+it("restores all 80 loaded rows when the first visible record is already on page one",async()=>{
+  const rows=Array.from({length:120},(_,i)=>({id:"row-"+i}));
+  request.mockImplementation(async url=>{
+    const params=new URL(url,"https://example.test").searchParams;
+    const start=Number(params.get("cursor"));
+    const end=start+Number(params.get("limit"));
+    return {events:rows.slice(start,end),resultTotal:rows.length,hasMore:end<rows.length,nextCursor:String(end)};
+  });
+  const result=await fetchRecordWindow(filter,{id:"row-5",count:80},()=>true);
+  expect(result.events).toEqual(rows.slice(0,80));
+  expect(result.nextCursor).toBe("80");
+  expect(request).toHaveBeenCalledTimes(2);
+});

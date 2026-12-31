@@ -1,3 +1,5 @@
+import { ModalDialog } from "@/shared/ui/ModalDialog";
+import { PreviewBadge } from "@/shared/ui/PreviewBadge";
 import { useEffect, useState, type FormEvent } from "react";
 import { BookOpen, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -37,7 +39,8 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
+  const [reading, setReading] = useState<"用户协议" | "隐私政策">();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [authenticationFailure, setAuthenticationFailure] = useState(getApiAuthenticationFailure);
@@ -46,6 +49,10 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const notice = !isRegister && location.state && typeof location.state === "object" && "notice" in location.state && typeof location.state.notice === "string" ? location.state.notice : "";
   const passwordResetEnabled = isPasswordResetEnabled();
   const score = passwordScore(password);
+  useEffect(() => {
+    setAgreed(false);
+    setReading(undefined);
+  }, [isRegister]);
 
   useEffect(() => {
     const unsubscribe = subscribeApiAuthenticationFailure(setAuthenticationFailure);
@@ -60,6 +67,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting || (isRegister && !agreed)) return;
     setError("");
     setSubmitting(true);
     try {
@@ -155,13 +163,16 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           <div className="ef-auth-forgot"><button type="button" onClick={() => navigate("/forgot-password")}>忘记密码？</button></div>
         ) : null}
         {isRegister ? (
-          <label className="ef-auth-check">
-            <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} required />
-            <span>我已阅读并同意《用户协议》和《隐私政策》</span>
-          </label>
+          <div className="ef-auth-check">
+            <input id="ef-auth-consent" type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} required />
+            <span><label htmlFor="ef-auth-consent">我已阅读并同意</label>
+              <button type="button" onClick={() => setReading("用户协议")}>《用户协议》</button>和
+              <button type="button" onClick={() => setReading("隐私政策")}>《隐私政策》</button>
+            </span>
+          </div>
         ) : null}
         {isRegister && error ? <p className="ef-auth-error" role="alert">{error}</p> : null}
-        <Button className="ef-auth-submit" variant="primary" type="submit" loading={submitting}>
+        <Button className="ef-auth-submit" variant="primary" type="submit" disabled={isRegister && !agreed} loading={submitting}>
           {submitting ? "请稍候…" : isRegister ? "注册并开始" : "登录"}
         </Button>
         {!inviteOnly && <p className="ef-auth-alt">
@@ -171,6 +182,15 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           </button>
         </p>}
       </form>
+      {isRegister && reading && <ModalDialog className="ef-auth-notice" aria-labelledby="ef-notice-title" onDismiss={() => setReading(undefined)}>
+        <h2 id="ef-notice-title">{reading}</h2>
+        <PreviewBadge />
+        <p>正式{reading}尚未提供，以下仅供预览阅读流程。</p>
+        {reading === "用户协议"
+          ? <p>请保管好自己的账号，仅提交有权使用的内容。提交实践任务前，请检查作品是否包含密码、密钥或他人的私人信息。</p>
+          : <p>注册时会使用邮箱和称呼。学习进度和个人草稿与账号关联。提交给教师的回答和作品版本会用于批阅。</p>}
+        <Button variant="secondary" autoFocus onClick={() => setReading(undefined)}>返回注册</Button>
+      </ModalDialog>}
     </main>
   );
 }

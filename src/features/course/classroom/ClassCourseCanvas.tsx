@@ -63,6 +63,7 @@ export function ClassCourseCanvas({
   backLabel,
   edit,
   tools,
+  relationControl,
   inspect,
   close,
   selected,
@@ -95,7 +96,8 @@ export function ClassCourseCanvas({
   backTo: string;
   backLabel: string;
   edit?: MapEdit;
-  tools: ReactNode;
+  tools?: ReactNode;
+  relationControl?: ReactNode;
   placement?:CoursePlacement;
   inspect(id: string, task?: string, taskLayer?: boolean, place?:ChapterLocation): void;
   learning?: ReadonlySet<string>;
@@ -306,7 +308,7 @@ export function ClassCourseCanvas({
                   </details>
                 </div>
               )}
-              <div className="cw-dock-group">{tools}</div>
+              {tools && <div className="cw-dock-group">{tools}</div>}
             </div>
           }
           view={view}
@@ -319,6 +321,7 @@ export function ClassCourseCanvas({
         className="cw-map-stage"
         data-detail={view === "tree" && opened && !collapsed}
       >
+        {view === "tree" && relationControl}
         {pending ||
           (practicePlan && !total ? (
             <p className="cw-course-empty">暂无实践任务</p>

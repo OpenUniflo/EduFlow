@@ -5,6 +5,7 @@ import {platformNextPractice} from "@/features/course/path/platformNextPractice"
 import {useCourseInspections} from "@/features/course/path/useCourseInspections";
 import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { showSocialPreview } from "@/shared/browser/socialPreview";
+import { Button } from "@/shared/ui/Button";
 import { useClassData } from "@/features/course/classroom/client";
 import { classroomCourseRuntime, classroomCourseState } from "@/features/course/classroom/courseCatalog";
 import type { ClassCourseMap } from "@/features/course/classroom/courseMap";
@@ -67,7 +68,7 @@ async function preloadCourse(course: ArchiveCourse) {
     return;
   }
   await Promise.all([import("@/features/course/pages/CourseGraphPage"),
-    ...(coursePreviewEnabled && course.source==="platform"
+    ...(coursePreviewEnabled && (course.source==="platform" || course.source==="personal")
       ? [import("@/features/course/classroom/PlatformCourse"),import("@/features/course/classroom/ClassCourseTree")]
       : [import("@/features/course/immersive/CourseImmersivePage")])]);
 }
@@ -251,11 +252,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [personPanelCollapsed, setPersonPanelCollapsed] = useState(false);
   const [assistant, setAssistant] = useState<ArchiveAssistantPresentation>(EMPTY_PRESENTATION);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [leavingForCourse, setLeavingForCourse] = useState(false);
   const [seedGoal, setSeedGoal] = useState<{ key: string; goal: string } | null>(null);
   const [personLayout, setPersonLayout] = useState<PersonLayout | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const courseFramedRef = useRef(false);
+  const [failedPlane, setFailedPlane] = useState<string | null>(null);
+  const [layoutAttempt, retryLayout] = useState(0);
   const [resolvedPlane, setResolvedPlane] = useState<{ key: string; plane: CoursePlaneLayout } | null>(null);
   const [draftPlane, setDraftPlane] = useState<CoursePlaneLayout | null>(null);
   const [online, setOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
@@ -331,6 +333,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [model, people, selectedPeopleIds]);
   const personMembers = useMemo(() => new Set(selectedPeople.flatMap((person) => Array.from(person.nodeIds))), [selectedPeople]);
   const planeKey = focusedGraphData && JSON.stringify([focusedCourseId, issued?.revision, focusedGraphData.courseId, focusedGraphData.revision]);
+  const planeFailed = !!planeKey && failedPlane === planeKey;
+  const courseFailure = issued && edition.error ? "课程读取失败" :
+    planeFailed || (!focusedGraphData && (!issued || edition.data)) ? "暂时无法显示课程章节" : null;
   const coursePlane = resolvedPlane && resolvedPlane.key === planeKey ? resolvedPlane.plane : null;
   const sceneMode: SceneMode = focusedCourse && coursePlane ? "course" : draftActive && draftPlane ? "draft" : selectedPeopleIds.length ? "person" : "default";
   const scenePositions = sceneMode === "person" ? personLayout?.positions ?? null : null;
@@ -444,14 +449,15 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     courseFramedRef.current = false;
     if (!planeKey || !focusedGraphData) { setResolvedPlane(null); return; }
     let live = true;
+    setFailedPlane(null);
     void buildCoursePlane(focusedGraphData).then((plane) => {
       if (live) setResolvedPlane({ key: planeKey, plane });
-    }).catch((planeError) => {
-      if (live) console.error("Course plane layout failed", planeError);
+    }).catch(() => {
+      if (live) setFailedPlane(planeKey);
     });
     return () => { live = false; };
     // A status-only refresh must not restart ELK or move the camera.
-  }, [planeKey]);
+  }, [planeKey, layoutAttempt]);
 
   // N08 brief: the draft Knowledge set is laid out by the same ELK projection.
   useEffect(() => {
@@ -624,7 +630,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const returnTo = location.pathname + location.search + location.hash;
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
     const course = courseById.get(courseId);
-    if (!course || leavingForCourse) return;
+    // Browser history updates synchronously. Ignore a second activation
+    // from the old scene, but allow a fresh click immediately after Back.
+    if (!course || window.location.pathname !== location.pathname) return;
     const key = archiveSceneKey(session?.userId,course);
     // A search can open B while A is on the plane. Save A's camera for the
     // return trip, but only hand off a matching, authorized target plane.
@@ -643,13 +651,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     const params = new URLSearchParams(search);
     if (issued) params.set("edition",String(issued.revision));
     if (focusKnowledgeId) params.set("focus",issued ? focusKnowledgeId : "knowledge:"+focusKnowledgeId);
-    setLeavingForCourse(true);
-    void preloadCourse(course).catch(()=>undefined).then(()=>{
-      window.setTimeout(()=>navigate({pathname,search:params.toString()}, {
-        state:courseEntryState("archive",returnTo)
-      }),reducedMotion ? 0 : 120);
+    // Commit the history entry with the click. A late preload must never
+    // reopen this course after Back or a different selection.
+    void preloadCourse(course).catch(() => undefined);
+    navigate({pathname, search:params.toString()}, {
+      state:courseEntryState("archive",returnTo), flushSync:true
     });
-  }, [courseById, coursePlane, focusedCourse, leavingForCourse, navigate, reducedMotion, returnTo, runtimes, session?.userId]);
+  }, [courseById, coursePlane, focusedCourse, location.pathname, navigate, reducedMotion, returnTo, runtimes, session?.userId]);
 
   const focusCourse = useCallback((courseId: string) => {
     const course = courseById.get(courseId);
@@ -663,10 +671,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setSocialOpen(false);
     const next = new URLSearchParams(searchParams);
     next.delete("course");
+    if (next.get("focus") === "me" && !next.has("compare")) next.set("compare","me");
     next.set("focus", `course:${courseId}`);
     next.delete("panel");
     next.delete("search");
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   }, [courseById, searchParams, setSearchParams]);
 
   const clearCourseFocus = useCallback(() => {
@@ -810,7 +819,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       await onRetry?.();
       setRefreshToken((value) => value + 1);
       setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
-      setRetryMessage(typeof navigator !== "undefined" && !navigator.onLine ? "仍处于离线状态，请检查网络后重试。" : "已重新加载星图。");
+      setRetryMessage(typeof navigator !== "undefined" && !navigator.onLine ? "仍处于离线状态，请检查网络后重试。" : "已重新加载地图。");
     } catch {
       setRetryMessage("重试失败，请检查网络后再试。");
     } finally {
@@ -831,7 +840,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       <main className="ef-archive" data-boundary="error">
         <section className="ef-archive-error-card">
           <Network size={26} aria-hidden />
-          <h1>星图加载失败</h1>
+          <h1>地图加载失败</h1>
           <p>知识图谱暂时无法读取。请检查网络后重试。</p>
           <button type="button" className="ef-ui-btn ef-ui-btn--primary" onClick={() => void retry()} disabled={retrying}>{retrying ? "重试中…" : "重试"}</button>
           {retryMessage ? <small role="status">{retryMessage}</small> : null}
@@ -845,7 +854,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       <main className="ef-archive" data-boundary="loading" data-layout-ms="pending">
         <section className="ef-archive-loading-card" role="status" aria-live="polite">
           <span className="ef-archive-loading-spinner" aria-hidden />
-          <h1>正在生成星图</h1>
+          <h1>正在生成地图</h1>
           <p>正在按知识关系计算三维布局，完成后会自动进入我的地图。</p>
           <small>{layoutCached ? "已读取缓存，正在准备画面…" : "首次进入需要计算一次，之后会直接命中缓存。"}</small>
         </section>
@@ -858,8 +867,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const canRenderMap = hasWebGL2();
 
   return (
-    <main ref={mapRoot} className={`ef-archive ${leavingForCourse ? "is-leaving-course" : ""}`} data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
-      {canRenderMap ? <Suspense fallback={<div className="ef-atlas-loading">正在生成星图…</div>}>
+    <main ref={mapRoot} className="ef-archive" data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
+      {canRenderMap ? <Suspense fallback={<div className="ef-atlas-loading">正在生成地图…</div>}>
         <ArchiveAtlasScene
           ref={sceneRef}
           nodes={model.nodes}
@@ -973,11 +982,24 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         班级学习点未完整载入，暂时只显示其他可见内容。
         <button type="button" onClick={reloadMap}>重新加载班级学习点</button>
       </div>}
-      {issued && !coursePlane && <div className="ef-archive-error-card" role="status">
-        {edition.error || (edition.data && !focusedGraphData ? "当前班级版本无法生成课程图" : "正在载入班级课程…")}
-        <button type="button" onClick={clearCourseFocus}>{canRenderMap ? "返回星图" : "关闭课程摘要"}</button>
-        {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
-      </div>}
+      {focusedCourse && !coursePlane && (
+        <div className="ef-atlas-coursebar ef-atlas-pending ef-ui-glass ef-ui-glass--regular"
+          style={{ left: "calc(50% + " + Math.round(leftInset / 2) + "px)", maxWidth: "calc(100% - " + (leftInset + 32) + "px)" }}>
+          <div className="ef-atlas-coursebar-title">
+            <span><b>{focusedCourse.title}</b>
+              <small role={courseFailure ? "alert" : "status"}>
+                {issued && issued.className + " · v" + issued.revision + " · "}
+                {courseFailure || (focusedGraphData ? "正在排列章节…" : "正在读取课程…")}
+              </small>
+            </span>
+          </div>
+          {courseFailure && <button type="button" className="ef-atlas-primary"
+            onClick={() => planeFailed ? retryLayout(n => n + 1) : issued ? edition.reload() : setRefreshToken(n => n + 1)}>
+            重试
+          </button>}
+          <Button size="32" onClick={clearCourseFocus}>{canRenderMap ? "返回地图" : "关闭课程摘要"}</Button>
+        </div>
+      )}
       {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} leftInset={leftInset}
         onOpen={(origin) => openCourse(focusedCourse.id, origin)} onClose={canRenderMap ? undefined : clearCourseFocus} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
@@ -1065,7 +1087,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {error ? (
         <div className="ef-atlas-error-banner" role="alert">
           <RefreshCcw size={15} aria-hidden />
-          <span><b>星图加载失败 · 请检查网络</b><small>{lastGoodAt ? `上次缓存 ${new Date(lastGoodAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}` : "当前没有可用缓存"}</small></span>
+          <span><b>地图加载失败 · 请检查网络</b><small>{lastGoodAt ? `上次缓存 ${new Date(lastGoodAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}` : "当前没有可用缓存"}</small></span>
           <button type="button" onClick={() => void retry()} disabled={retrying}>{retrying ? "重试中…" : "重试"}</button>
           {retryMessage ? <em>{retryMessage}</em> : null}
         </div>

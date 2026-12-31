@@ -99,15 +99,16 @@ export function CourseGraphPage(props:CourseGraphPageProps){
     return <Suspense fallback={<CourseRouteLoading/>}>
       <CourseEditor key={JSON.stringify([courseId,props.session.userId])} owner={props.session.userId}/>
     </Suspense>;
-  if(coursePreviewEnabled && !design && runtime?.course.lifecycle==="published" && !runtime.course.classScoped &&
-    runtime.course.courseType!=="personal")return <Suspense fallback={<CourseRouteLoading sceneKey={courseSceneKey(props.session?.userId,courseId,runtime.revision)}/>}>
+  const learnerView = runtime?.course.courseType === "personal"
+    ? !!props.session && runtime.course.ownerUserId === props.session.userId && runtime.course.lifecycle !== "archived"
+    : runtime?.course.lifecycle === "published";
+  if(coursePreviewEnabled && !design && runtime && !runtime.course.classScoped && learnerView)return <Suspense fallback={<CourseRouteLoading sceneKey={courseSceneKey(props.session?.userId,courseId,runtime.revision)}/>}>
       <PlatformCourse runtime={runtime} session={props.session} key={JSON.stringify([courseId,runtime.revision,props.session?.userId])}/>
     </Suspense>;
   return <LegacyCoursePage {...props}/>;
 }
 
-// Personal project routes, authoring and the flag-off renderer retain their
-// own presentation controls. They do not select a second platform viewer.
+// Authoring and the flag-off renderer retain their own presentation controls.
 function LegacyCoursePage(props: CourseGraphPageProps) {
   const { courseId = "", chapterId } = useParams();
   const navigate = useNavigate();

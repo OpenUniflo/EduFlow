@@ -2,6 +2,7 @@ import { FileText, Link2, Paperclip, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
+import { shouldHandleShellEscape } from "./escapeLayer";
 import { GlassSurface } from "./GlassSurface";
 import { ContextPill } from "./Pill";
 import { ComposerActionButton, composerHint, onComposerKeyDown } from "./ComposerAction";
@@ -110,6 +111,30 @@ export function HomeComposer({
   const inputId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const addMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!addOpen) return;
+    function dismissOutside(event: Event) {
+      const target = event.target;
+      if (target instanceof Node && !addButton.current?.contains(target) && !addMenu.current?.contains(target)) setAddOpen(false);
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (!shouldHandleShellEscape(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setAddOpen(false);
+      addButton.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape, true);
+    };
+  }, [addOpen]);
   const current = value ?? draft;
   const readyAttachments = attachments.filter((attachment) => !attachment.uploading);
   const [directoryRevision, refreshDirectory] = useState(0);
@@ -364,7 +389,7 @@ export function HomeComposer({
               <span><strong>{command.label}</strong><small>{command.detail}</small></span>
             </button>)}
         </div> : null}
-        {addOpen ? <div className="ef-ui-composer-menu ef-ui-composer-add-menu" role="menu" aria-label="添加内容">
+        {addOpen ? <div ref={addMenu} className="ef-ui-composer-menu ef-ui-composer-add-menu" role="menu" aria-label="添加内容">
           <button type="button" role="menuitem" onClick={() => { setAddOpen(false); fileRef.current?.click(); }}><Paperclip size={13} aria-hidden="true" /><span><strong>上传文件</strong><small>支持 .txt、.md、.csv，最多 {ATTACHMENT_LIMIT} 份</small></span></button>
           <button type="button" role="menuitem" onClick={() => { setLinkDraft(""); setAddOpen(false); }}><Link2 size={13} aria-hidden="true" /><span><strong>添加链接</strong><small>仓库、演示或运行记录</small></span></button>
         </div> : null}
@@ -374,7 +399,7 @@ export function HomeComposer({
           <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={() => setLinkDraft(null)}>取消</button>
         </div> : null}
         <div className="ef-ui-composer-bar">
-          <button type="button" className={`ef-ui-composer-add${addOpen ? " is-open" : ""}`} aria-label="添加文件或链接" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}><Plus size={16} /></button>
+          <button type="button" ref={addButton} aria-haspopup="menu" className={`ef-ui-composer-add${addOpen ? " is-open" : ""}`} aria-label="添加文件或链接" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}><Plus size={16} /></button>
           <div className="ef-ui-field-wrap">
             <div className="ef-ui-field">
               <textarea

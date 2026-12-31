@@ -87,7 +87,7 @@ export function routeClassEdges({points,frames}:{
     edges,
   }).map((edge) => ({
     ...edge,
-    kind: edge.relation==="output" ? "practice" as const : "knowledge" as const,
+    kind: edge.relation==="output" ? "plain" as const : "knowledge" as const,
     points: edge.points.map((p) => ({ ...p, y: -p.y })),
   }));
 }

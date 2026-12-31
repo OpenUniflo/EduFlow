@@ -11,7 +11,7 @@ export type CourseEntrySource = "home" | "my" | "archive" | "works" | "records" 
 export const COURSE_ENTRY_LABELS: Record<CourseEntrySource, string> = {
   home: "首页",
   my: "我的",
-  archive: "档案",
+  archive: "地图",
   works: "作品",
   records: "记录",
   course: "原课程",
