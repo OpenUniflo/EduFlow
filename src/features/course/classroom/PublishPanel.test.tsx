@@ -114,7 +114,8 @@ it("deduplicates exact matches, preserves existing members and reissues only the
       recipients:["added"],students:["s","added"],taskIds:["first"],
       expectedRounds:{first:"old"},requestId:expect.any(String),
     });
-    expect(send.mock.calls.at(-1)).toEqual(send.mock.calls.at(-2));
+    const requests = send.mock.calls;
+    expect(requests[requests.length - 1]).toEqual(requests[requests.length - 2]);
   }finally{await act(async()=>root.unmount());host.remove();send.mockClear();vi.unstubAllGlobals();}
 });
 
