@@ -462,6 +462,11 @@ button.ef-works-thumb {
   text-overflow: ellipsis;
 }
 
+.ef-works-title[data-qualified] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .ef-works-meta {
   display: flex;
   min-width: 0;

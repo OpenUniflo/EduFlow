@@ -91,7 +91,7 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
     const receiptId = d.latest?.id ?? (withdrawnAt ? prior?.classTask?.receiptId : undefined);
     return {
       classTask: {key,classId:d.classId, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt, receiptId, due:due.get(key)},
-      courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
+      courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.choiceLabel ?? d.title,
       positions:receiptId && receiptId===prior?.classTask?.receiptId && prior.classTask.revision===d.revision?
         prior.positions:undefined,
       status:d.latest?.status??"draft", attemptNumber:d.latest && d.latest.id===prior?.classTask?.receiptId ? prior.attemptNumber:null,
@@ -171,7 +171,7 @@ export function withTaskSources(items: WorkflowSummaryV2[], deliveries: StudentD
   const sources = new Map<string, string[]>();
   for (const [id, link] of Object.entries(links)) {
     const delivery = courses.get(id);
-    const source = [link.preset ? "教师预设任务副本" : "关联任务", delivery?.courseTitle, delivery?.title ?? link.title];
+    const source = [link.preset ? "教师预设任务副本" : "关联任务", delivery?.courseTitle, delivery?.choiceLabel ?? delivery?.title ?? link.title];
     sources.set(link.id, [...(sources.get(link.id) ?? []), source.filter(Boolean).join(" · ")]);
   }
   return items.map(item => sources.has(item.workflowId)
@@ -618,7 +618,7 @@ function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;it
       </span>
     </button>
     <button type="button" className="ef-works-card-main" data-works-focus={`task-title:${target}`} onClick={onOpen}>
-      <span className="ef-works-title" role="heading" aria-level={2} title={item.assignmentTitle}>{item.assignmentTitle}</span>
+      <span className="ef-works-title" role="heading" aria-level={2} data-qualified={task?.delivery?.choiceLabel ? true : undefined} title={item.assignmentTitle}>{item.assignmentTitle}</span>
       <span className="ef-works-meta" title={`${meta.copy} · ${meta.tail}`}><span className="ef-works-meta-copy">{meta.copy} · </span><span className="ef-works-meta-tail">{meta.tail}</span></span>
       <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
