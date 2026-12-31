@@ -45,17 +45,17 @@ export function MaterialOutline({ material, activeSegmentId, collapsed, onToggle
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => observer.disconnect();
-  }, []);
+  }, [collapsed]);
 
   useEffect(() => {
     const list = listRef.current;
-    if (!list || activeRow < 0) return;
+    if (!list?.clientHeight || activeRow < 0) return;
     const offset = rows.slice(0, activeRow).reduce((sum, row) => sum + row.height, 0);
     const rowHeight = rows[activeRow].height;
     if (offset < list.scrollTop || offset + rowHeight > list.scrollTop + list.clientHeight) {
       list.scrollTo({ top: Math.max(0, offset - list.clientHeight / 2 + rowHeight / 2), behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
-  }, [activeRow, rows]);
+  }, [activeRow, rows, collapsed, viewportHeight]);
 
   let rowTop = visible.top;
 

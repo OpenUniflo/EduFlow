@@ -5,6 +5,8 @@
 
 .atlas-outline-virtual {
   position: relative;
+  /* The scroll range includes rows outside the mounted window. */
+  flex: none;
   width: 100%;
 }
 
