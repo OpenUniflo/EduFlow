@@ -1017,7 +1017,12 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       // `responseMessage` still contains the text and completed cards that
       // reached the client before a stop. Keep it for persistence.
       outcome.message = responseMessage;
-      outcome.aborted = isAborted || Boolean(isCancelled) || streamOutcome.status === "aborted" || clientDisconnected;
+      // The SDK also aborts a step on its own deadline. Only a client
+      // disconnect is a stop from the learner's side of this request.
+      outcome.aborted = clientDisconnected;
+      if (!clientDisconnected && (isAborted || isCancelled || streamOutcome.status === "aborted")) {
+        outcome.failure ??= "provider";
+      }
       console.info(`assistant_stream_${outcome.aborted ? "stopped" : "finished"} session=${sessionId} is_aborted=${isAborted} is_cancelled=${Boolean(isCancelled)} outcome=${streamOutcome.status}`);
     }
   });
@@ -1030,6 +1035,11 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   let failureSent = false;
   const qualityStream = uiStream.pipeThrough(timeline.transform).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
     transform(chunk, controller) {
+      if (chunk.type === "abort" && !clientDisconnected) {
+        // A provider deadline must be retryable both live and after reload.
+        // Don't forward an SDK abort (or its raw reason) as a learner stop.
+        chunk = { type: "finish", finishReason: "error" };
+      }
       if (chunk.type === "text-delta") seenText += chunk.delta;
       if (chunk.type === "error" && !quality.failureReason) {
         quality.failureReason = "provider";

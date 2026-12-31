@@ -393,6 +393,24 @@ it('forbids tools on the final step of the bounded loop', async () => {
   expect(last.toolChoice).toEqual({ type: 'none' });
 });
 
+it('keeps an upstream timeout retryable instead of persisting a learner stop', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { records, model } = harness('hang-empty');
+    const recorder = responseRecorder();
+    const request = call(recorder);
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(25_001);
+    await request;
+    expect(recorder.output().match(/data-failed/g)).toHaveLength(1);
+    expect(recorder.output()).not.toContain('"type":"abort"');
+    expect(records.find(row => row.role === 'assistant')?.parts).toEqual([{ type: 'data-failed', data: { reason: 'provider' } }]);
+    expect(JSON.stringify(records)).not.toContain('data-stopped');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('marks the user turn as stopped when the client disconnects before any text', async () => {
   const { records, model } = harness('hang-empty');
   const recorder = responseRecorder();
