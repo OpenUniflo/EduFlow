@@ -1,4 +1,5 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import { hasWebGL2 } from "@/shared/browser/webgl";
 import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import {platformNextPractice} from "@/features/course/path/platformNextPractice";
 import {useCourseInspections} from "@/features/course/path/useCourseInspections";
@@ -854,10 +855,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const personView: "me" | "person" | "compare" = selectedPeople.length > 1 ? "compare" : selectedPeople[0]?.id === "me" ? "me" : "person";
   const assistantDraft = draftActive && draftPlane;
+  const canRenderMap = hasWebGL2();
 
   return (
     <main ref={mapRoot} className={`ef-archive ${leavingForCourse ? "is-leaving-course" : ""}`} data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
-      <Suspense fallback={<div className="ef-atlas-loading">正在生成星图…</div>}>
+      {canRenderMap ? <Suspense fallback={<div className="ef-atlas-loading">正在生成星图…</div>}>
         <ArchiveAtlasScene
           ref={sceneRef}
           nodes={model.nodes}
@@ -886,7 +888,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           onReady={() => setSceneReady(true)}
           onResize={refitCurrentView}
         />
-      </Suspense>
+      </Suspense> : <div className="ef-atlas-loading" role="status">
+        当前浏览器无法显示三维地图，仍可搜索学习点或从列表进入课程。
+      </div>}
 
       {!session ? (
         <div className="ef-atlas-guest">
@@ -1010,8 +1014,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         />
       ) : null}
 
-      {focusedCourse ? null : <ArchiveLevelChip level={level} onSelect={(next) => sceneRef.current?.zoomToLevel(next)} />}
-      <SceneZoomToolbar
+      {canRenderMap && !focusedCourse && <ArchiveLevelChip level={level} onSelect={(next) => sceneRef.current?.zoomToLevel(next)} />}
+      {canRenderMap && <SceneZoomToolbar
         className="ef-atlas-zoom ef-ui-glass ef-ui-glass--regular"
         percent={percent}
         disabled={error}
@@ -1022,7 +1026,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           else sceneRef.current?.resetView();
         }}
         onFront={() => sceneRef.current?.frontView()}
-      />
+      />}
 
       <div className="ef-atlas-legend ef-bottom-legend" aria-live="polite">
         {!session ? <span><i className="is-public" aria-hidden />公开可见学习点 {model.stats.totalNodes}</span> : null}

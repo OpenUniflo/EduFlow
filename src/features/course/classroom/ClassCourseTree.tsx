@@ -1,3 +1,4 @@
+import { hasWebGL2 } from "@/shared/browser/webgl";
 import { pointLabel, practiceLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
@@ -19,19 +20,6 @@ import { classPlane, classStructure, routeClassEdges } from "./classPlane";
 import { ChapterCanvasTools, type ChapterActions } from "./ClassChapterTools";
 import type { ClassCourseMap } from "./courseMap";
 import "../immersive/immersive.css";
-let graphics: boolean | undefined;
-function hasGraphics() {
-  if (graphics === undefined) {
-    try {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      graphics = !!gl;
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    } catch {
-      graphics = false;
-    }
-  }
-  return graphics;
-}
 export function ClassCourseTree(props: TreeProps) {
   const structure = props.practicePlan
     ? JSON.stringify({
@@ -173,7 +161,7 @@ function TreeScene({
     flat = useRef<HTMLDivElement>(null);
   const [inset, adjust] = useState(0);
   const host = useRef<HTMLDivElement>(null);
-  const {entering,enterPhase,enterOverlay} = useCourseTransition(host,sceneKey,true,reducedMotion || !hasGraphics());
+  const {entering,enterPhase,enterOverlay} = useCourseTransition(host,sceneKey,true,reducedMotion || !hasWebGL2());
   useLayoutEffect(() => {
     const panel =
       host.current?.closest(".cw-map")?.querySelector<HTMLElement>(".cw-map-panel");
@@ -382,7 +370,7 @@ function TreeScene({
     <div ref={host} className={`st-tree ef-imm-page ${entering?"is-entering":""} ${entering && enterPhase==="run"?"is-enter-run":""}`} data-view="tree"
       data-relations={dual ? outputs ? "output" : "learning" : undefined}>
       {enterOverlay}
-      {hasGraphics() ? (
+      {hasWebGL2() ? (
         <>
           {createPortal(tools, plane)}
           <TiltedCourseStage
