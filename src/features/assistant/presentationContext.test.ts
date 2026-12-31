@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { coursePresentationContext, fallbackAssistantContext, learningPresentationContext } from './presentationContext';
+import { coursePresentationContext, fallbackAssistantContext, learningPresentationContext, studyDestination } from './presentationContext';
 import { parseAssistantContext } from './assistantContract';
 
 const course = { courseId:'course', design:true, routeVersionId:'version-2', graph:{knowledgeId:'old-node',chapterId:'chapter',assignmentId:'task'}, path:{knowledgeId:'bridge',edgeId:'route-edge'}, capability:{edgeId:'project-edge',actionId:'action'} };
 describe('foreground Assistant presentation identity',()=>{
+ it('links only a single authorized next step in the correct edition and scope',()=>{
+  const path='/courses/course/assignments/task?edition=published-123';
+  expect(studyDestination({nextStudy:{path}})).toBe(path);
+  expect(studyDestination({nextStudy:{path,chooseChapter:[{},{}]}})).toBeUndefined();
+  expect(studyDestination({unavailable:true,nextStudy:{path}})).toBeUndefined();
+  expect(studyDestination({nextTask:{path}})).toBeUndefined();
+  expect(studyDestination({nextStudy:{path:path+'&edition=older'}})).toBeUndefined();
+ });
  it('drops Today knowledge and course on Evidence and History',()=>{
   const today={courseId:'old-course',knowledgeId:'old-node'};
   expect(learningPresentationContext('today',today)).toMatchObject(today);

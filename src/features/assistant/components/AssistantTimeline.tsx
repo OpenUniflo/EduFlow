@@ -1,6 +1,6 @@
 import { selectableGoalMatches } from "@/features/course/goal/goalPlanning";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { classNextAddress } from "../presentationContext";
+import { classNextAddress, studyAddress } from "../presentationContext";
 import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
@@ -35,7 +35,8 @@ function isTextPart(part: unknown): part is TimelineTextPart {
   return Boolean(part) && typeof part === "object" && (part as { type?: string }).type === "text" && typeof (part as { text?: unknown }).text === "string";
 }
 
-function ClassNextLink({ path }: { path:string }) {
+function CourseNextLink({ path }: { path:string }) {
+  const location = useLocation();
   const container = useRef<HTMLDivElement>(null);
   const [duplicate, setDuplicate] = useState(false);
   useLayoutEffect(() => {
@@ -56,7 +57,9 @@ function ClassNextLink({ path }: { path:string }) {
       });
     if (linked !== duplicate) setDuplicate(linked);
   });
-  return <div ref={container}>{!duplicate && <div className="ef-assistant-md"><Link to={path}>进入下一项实践任务</Link></div>}</div>;
+  return <div ref={container}>{!duplicate && <div className="ef-assistant-md"><Link to={path} state={{returnTo:location.pathname+location.search+location.hash}}>
+    {classNextAddress(path) || path.includes("/assignments/") ? "进入下一项实践任务" : "进入下一学习点"}
+  </Link></div>}</div>;
 }
 
 function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boolean; title: string; detail?: string; card?: { courseId: string; assignmentId: string; revision?:string } }; actions: AssistantCardActions }) {
@@ -192,9 +195,9 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
       </AssistantText> });
       continue;
     }
-    if (part.type === "data-class-next" && coursePreviewEnabled && !hidden && !failed && !metadata?.stopped) {
-      const path = classNextAddress((part.data as { path?:unknown } | undefined)?.path);
-      if (path) ordered.push({ kind: "meta", node: <ClassNextLink key={`class-next-${partIndex}`} path={path} /> });
+    if ((part.type === "data-class-next" || part.type === "data-course-next") && coursePreviewEnabled && !hidden && !failed && !metadata?.stopped) {
+      const path = (part.type==="data-class-next" ? classNextAddress : studyAddress)((part.data as { path?:unknown } | undefined)?.path);
+      if (path) ordered.push({ kind: "meta", node: <CourseNextLink key={`class-next-${partIndex}`} path={path} /> });
       continue;
     }
     if (part.type === "data-tool-progress" && part.data && typeof part.data === "object") {

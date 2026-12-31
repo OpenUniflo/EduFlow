@@ -141,6 +141,8 @@ export class ReplaySources {
   facts(result:unknown){
     const data=row(result);
     if(data.unavailable===true || data.error){this.invalid=true;return;}
+    const study=row(data.nextStudy);
+    if(study.path)this.add({path:text(study.path)});
     const next=row(data.nextTask);
     if(data.nextTask){
       const links=Array.isArray(next.chooseChapter)?next.chooseChapter:[next];

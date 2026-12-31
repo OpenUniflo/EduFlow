@@ -1,4 +1,4 @@
-import { classNextAddress } from "../../src/features/assistant/presentationContext.js";
+import { classNextAddress, studyAddress } from "../../src/features/assistant/presentationContext.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModelMessage, ToolCallPart, ToolResultPart } from "ai";
 import { cardHistoryLabel, completedCardRef, parseAssistantCardRef, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
@@ -88,9 +88,9 @@ export function persistedParts(parts: readonly unknown[]): TimelinePart[] {
       output.push({ type: "text", text: value });
       continue;
     }
-    if (source.type === "data-class-next") {
-      const path = classNextAddress((source.data as Row | undefined)?.path);
-      if (path) output.push({ type: "data-class-next", data: { path } });
+    if (source.type === "data-class-next" || source.type === "data-course-next") {
+      const path = (source.type === "data-class-next" ? classNextAddress : studyAddress)((source.data as Row | undefined)?.path);
+      if (path) output.push({ type: source.type, data: { path } });
       continue;
     }
     if (source.type === "data-tool-progress" && source.data && typeof source.data === "object") {
@@ -182,9 +182,9 @@ export function timelineParts(row: Row): TimelinePart[] {
         parts.push({ type: "text", text: row.role === "assistant" ? visibleAssistantContent({ role: "assistant", content: value, invalid_reason: row.invalid_reason }) : value });
         continue;
       }
-      if (source.type === "data-class-next") {
-        const path = classNextAddress((source.data as Row | undefined)?.path);
-        if (path && row.role === "assistant") parts.push({ type: "data-class-next", data: { path } });
+      if (source.type === "data-class-next" || source.type === "data-course-next") {
+        const path = (source.type === "data-class-next" ? classNextAddress : studyAddress)((source.data as Row | undefined)?.path);
+        if (path && row.role === "assistant") parts.push({ type: source.type, data: { path } });
         continue;
       }
       if (source.type === "data-tool-progress" && source.data && typeof source.data === "object") {

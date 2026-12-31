@@ -1,3 +1,5 @@
+import { inspectNavigation } from "./navigationDecision.js";
+import { courseStatusLabel } from "../../src/shared/learning/courseFrontier.js";
 import type { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {selectedDirectoryItem,type DirectoryItem} from "../../src/features/course/classroom/courseDirectory.js";
@@ -26,7 +28,7 @@ export async function directoryContext(client:SupabaseClient,db:SupabaseClient,a
     const item=selectedDirectoryItem(directory,id);
     if(!item)return {unavailable:true};
     try{
-      const selected=await selectedContext(client,db,actor,item);
+      const selected=await selectedContext(client,db,actor,item,directory);
       if(item.assignmentId && !item.classEntryId && !item.attemptId)practice?.observe(item.courseId,item.revision);
       return selected;
     }
@@ -34,12 +36,32 @@ export async function directoryContext(client:SupabaseClient,db:SupabaseClient,a
   }));
 }
 
-async function selectedContext(client:SupabaseClient,db:SupabaseClient,actor:string,item:DirectoryItem) {
+async function selectedContext(client:SupabaseClient,db:SupabaseClient,actor:string,item:DirectoryItem,directory:readonly DirectoryItem[]) {
   const {classEntryId,courseId,assignmentId,attemptId,course,revision,path,title,chapter,chapterId,lesson,lessonId,positionId,pointId}=item;
   const source={course,revision,path,title,chapter,chapterId,lesson,lessonId,positionId,pointId};
   if(classEntryId)return {...source,...await readAssistantClasswork(db,actor,{classEntryId,
     classDeliveryId:item.classDeliveryId,classChapterId:chapterId,classLessonId:lessonId,classPositionId:positionId,
     classPointId:item.classPointId,classReceiptId:item.classReceiptId})};
+  if(item.kind==="course"){
+    // Inspect the learner's own edition. Never create a navigation decision
+    // or pick a point based on a matching label or a truncated search page.
+    const plan=await inspectNavigation(client,actor,courseId);
+    if(!("courseRevision" in plan) || plan.courseRevision!==revision)throw missing();
+    const status=plan.courseStatus;
+    if(!status)return {...source,courseId};
+    const action=plan.nextAction;
+    const rows=directory.filter(row=>!row.classEntryId && !row.attemptId && row.courseId===courseId && row.revision===revision);
+    const candidates=action.resourceKind==="assignment" && action.resourceId ?
+      rows.filter(row=>row.assignmentId===action.resourceId) :
+      action.nodeId ? rows.filter(row=>row.pointId===action.nodeId) : [];
+    const nextStudy=status.state==="open" && candidates.length ? {
+      title:candidates[0].title, reason:action.reason,
+      ...(candidates.length===1 ? {path:candidates[0].path} :
+        {chooseChapter:candidates.map(({chapter,lesson})=>({chapter,lesson}))}),
+    }:undefined;
+    return {...source,courseId,courseStatus:courseStatusLabel(status),
+      requiredPoints:status.requiredCount,learned:status.completedCount,nextStudy};
+  }
   if(item.materialId || item.personal){
     return {...source,kind:item.kind,courseId,materialId:item.materialId,assignmentId:item.assignmentId};
   }

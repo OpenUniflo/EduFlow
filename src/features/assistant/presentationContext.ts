@@ -38,6 +38,43 @@ export function classNextAddress(path: unknown) {
       /^\d+$/.test(params.get("edition")!) && ["task", "nextRound"].every(key => /^[a-f0-9-]{36}$/i.test(params.get(key)!))) return path;
 }
 
+/** A point or assignment on a pinned edition. Issued practice uses the
+ * stricter classNextAddress (delivery + round) above. */
+export function studyAddress(path: unknown) {
+  if(typeof path !== "string" || /[\\#\s]/.test(path))return;
+  const [route,search,extra]=path.split("?");
+  if(!route || !search || extra!==undefined)return;
+  const platform=/^\/courses\/([^/]+)(?:\/assignments\/([^/]+))?$/.exec(route);
+  if(!platform && !/^\/classwork\/(?:access-)?[a-f0-9-]{36}\/course$/i.test(route))return;
+  if(platform){
+    try{
+      for(const id of platform.slice(1))if(id && !/^[a-z0-9][\w.:-]{0,239}$/i.test(decodeURIComponent(id)))return;
+    }catch{return;}
+  }
+  const query=new URLSearchParams(search);
+  if(!query.get("edition"))return;
+  const allowed=platform?.[2]?["edition"]:["point","chapter","lesson","position","edition"];
+  for(const [key,value] of query)if(!value || !allowed.includes(key) || query.getAll(key).length!==1)return;
+  if(!platform?.[2] && (!query.get("point") || !query.get("chapter")))return;
+  return path;
+}
+
+/** Accept a single fresh answer destination, never a model-generated URL. */
+export function studyDestination(value:unknown) {
+  const facts=value as {unavailable?:boolean;error?:unknown;chooseChapter?:unknown;
+    nextTask?:{path?:unknown;chooseChapter?:unknown};
+    nextPoint?:{path?:unknown;chooseChapter?:unknown};
+    nextStudy?:{path?:unknown;chooseChapter?:unknown}} | null;
+  if(!facts || facts.unavailable || facts.error || facts.chooseChapter)return;
+  if(facts.nextTask)return !facts.nextTask.chooseChapter ? classNextAddress(facts.nextTask.path) : undefined;
+  const next=facts.nextPoint ?? facts.nextStudy;
+  return next && !next.chooseChapter ? studyAddress(next.path) : undefined;
+}
+
+export function studyPart(path:string) {
+  return {type:classNextAddress(path)?"data-class-next" as const:"data-course-next" as const,data:{path}};
+}
+
 export function fallbackAssistantContext(pathname: string, search?:string): AssistantContextSnapshot {
   const entry=/^\/classwork\/((?:access-)?[a-f0-9-]{36})\/course$/i.exec(pathname)?.[1];
   if(entry && search!==undefined){

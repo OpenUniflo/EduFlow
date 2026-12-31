@@ -1,5 +1,5 @@
 import { createUIMessageStream, type UIMessageChunk } from "ai";
-import { classNextAddress } from "../../src/features/assistant/presentationContext.js";
+import { studyDestination, studyPart } from "../../src/features/assistant/presentationContext.js";
 import { completedCardRef } from "../../src/features/assistant/assistantCards.js";
 import type { TimelinePart } from "./assistantTimeline.js";
 import { assistantToolProgressLabel } from "./toolProgress.js";
@@ -44,12 +44,12 @@ export type AssistantUiTimeline = {
  * restored later, so the live stream, the persisted parts and a refreshed
  * conversation are the same sequence.
  */
-export function createAssistantUiTimeline(options: { writeTools?: Record<string, WriteToolDefinition> } = {}): AssistantUiTimeline {
+export function createAssistantUiTimeline(options: { writeTools?: Record<string, WriteToolDefinition>; studyContext?: unknown } = {}): AssistantUiTimeline {
   const recorder: { parts: TimelinePart[] } = { parts: [] };
   const textByPart = new Map<string, number>();
   const toolNameByCall = new Map<string, string>();
   const followUps: FollowUpSuggestion[] = [];
-  let classNext: string | undefined;
+  let classNext = studyDestination(options.studyContext);
   let ambiguous = false;
 
   const transform = new TransformStream<UIMessageChunk, UIMessageChunk>({
@@ -87,8 +87,8 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
           const facts = (toolName === "getClasswork" ? output : output?.classroom) as Row | undefined;
           const next = facts?.nextTask as Row | undefined;
           if (output?.error || output?.unavailable || facts?.chooseChapter || facts?.unavailable || next?.chooseChapter) ambiguous = true;
-          if (next) {
-            const path = classNextAddress(next.path);
+          if (next || facts?.nextPoint) {
+            const path = studyDestination(facts);
             if (!path || classNext && classNext !== path) ambiguous = true;
             else classNext = path;
           }
@@ -126,7 +126,7 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
         // Report this turn's unique issued destination, without copying the tool
         // payload. A later task detail may have no recommendation of its own.
         if (classNext && !ambiguous && (!chunk.finishReason || chunk.finishReason === "stop")) {
-          const part = { type: "data-class-next" as const, data: { path: classNext } };
+          const part = studyPart(classNext);
           recorder.parts.push(part);
           controller.enqueue(part);
         }

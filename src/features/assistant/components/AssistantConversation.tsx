@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Target } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import { Button } from "@/shared/ui/Button";
 import { useAssistantRuntime } from "../AssistantRuntimeContext";
 import { snapshotAssistantContext, type AssistantContext } from "../assistantContext";
 import type { AssistantSurfaceCapability } from "../assistantContract";
@@ -64,7 +65,12 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
         if (goalMode) return (await runtime.planGoal(value, contextSnapshot)).ok;
         return runtime.send(value, contextSnapshot);
       }}
-      composerActions={ownsGoalPlanning ? undefined : <button type="button" className={goalMode ? "active" : undefined} aria-pressed={goalMode} onClick={() => setGoalMode((value) => !value)}><Target size={13} />{goalMode ? "目标规划模式" : "规划学习目标"}</button>}
+      composerActions={ownsGoalPlanning ? undefined : (
+        <Button variant="secondary" size="32" icon={<Target size={13} />} aria-pressed={goalMode}
+          onClick={() => setGoalMode(value => !value)}>
+          {goalMode ? "目标规划模式" : "规划学习目标"}
+        </Button>
+      )}
     />
   </div>;
 }
