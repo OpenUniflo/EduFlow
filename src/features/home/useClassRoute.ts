@@ -76,7 +76,7 @@ export type ClassRoute = NonNullable<ReturnType<typeof issuedRoute>>;
 
 export function useClassRoute(session: MockSession, panel: RightPanel) {
   const target = panel.kind === "class-route" ? panel : undefined;
-  const enabled = !!target && session.role === "student";
+  const enabled = !!target;
   const mine = useClassData<Roster>("mine", {}, 0, enabled, session.userId);
   const map = useClassData<Edition>("course-map", { id: target?.deliveryId ?? "" }, 0, enabled, session.userId);
   const data = useMemo(() => target && mine.data && !mine.checking && map.data && !map.checking

@@ -51,7 +51,7 @@ export async function classRequest<T>(
   // A retained receipt authorizes history only. Recheck any active course,
   // but never make an automatic GET retry itself.
   if (receipt && (result as {historyOnly?:boolean})?.historyOnly) recheck();
-  if (body !== undefined && action!=="pin-workflow" && action!=="reading-tick" && action!=="assistant-references" && typeof window !== "undefined") {
+  if (body !== undefined && action!=="resolve" && action!=="pin-workflow" && action!=="reading-tick" && action!=="assistant-references" && typeof window !== "undefined") {
     window.dispatchEvent(new Event("classwork-change"));
     if (typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel("eduflow-classwork");

@@ -129,16 +129,17 @@ export function PlatformReviews({owner}:{owner:string}) {
   const [loaded,store]=useState<{key:string;items?:AssignmentSubmissionReview[];error?:string}>();
   const course=query.get("course");
   const task=query.get("task");
-  const key=JSON.stringify([owner,generation]);
+  const invited=query.get("source")==="invited";
+  const key=JSON.stringify([owner,generation,invited]);
   const reload=useCallback(async()=>{refresh(n=>n+1);},[]);
   useEffect(()=>observeClasswork(reload),[reload]);
   useEffect(()=>{
     let active=true;
-    void applicationServices.learnerStateService.listAssignmentSubmissions().then(result=>{
+    void applicationServices.learnerStateService.listAssignmentSubmissions(invited?"invited":"platform").then(result=>{
       if(active)store({key,items:result.submissions});
     }).catch(()=>{if(active)store({key,error:"无法读取批阅队列，请重试。"});});
     return ()=>{active=false;};
-  },[key]);
+  },[key,invited]);
   if(loaded?.key===key && loaded.error)return <section role="alert">{loaded.error}<button onClick={()=>void reload()}>重试</button></section>;
   if(loaded?.key!==key || !loaded.items)return <p role="status">正在读取批阅队列…</p>;
   const items=loaded.items;
@@ -165,13 +166,14 @@ export function PlatformReviews({owner}:{owner:string}) {
     }}><option value="">全部</option>{[...choices].map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>;
   }
   return <section className="ef-teach-review ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-24">
-    <header><h1>平台课程与评审邀请</h1><button onClick={()=>void reload()}>刷新</button></header>
+    <header><h1>{invited?"受邀评审":"平台作业"}</h1><button onClick={()=>void reload()}>刷新</button></header>
     <ReviewQueueControls queue={queue}>
       {filter("course","课程",courses,["task","version"])}
       {course&&filter("task","任务",tasks,["version"])}
       {versions.size>0&&filter("version","题面版本",versions,[])}
     </ReviewQueueControls>
     <div className="ef-teach-review-list">
+      {!queue.visible.length && <p role="status">{invited?"当前没有匹配的评审邀请。":"当前没有匹配的作业。"}</p>}
       {queue.visible.map(({row,id,version,status,review})=>{
         const presentation=assignmentStatusPresentation(status);
         const identity=version??row;

@@ -1200,6 +1200,9 @@
   text-align: left;
 }
 
+a.ef-ui-seg-option { text-decoration: none; }
+a.ef-ui-seg-option:hover { color: var(--brand-ink); }
+.ef-ui-seg-option[aria-current="page"],
 .ef-ui-seg-option[aria-checked="true"] {
   background: var(--surface);
   color: var(--ink);

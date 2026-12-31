@@ -9,7 +9,7 @@ import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
 import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { classRequest, useClassData } from "./client";
 import "./taskRound.css";
@@ -72,6 +72,129 @@ export function TaskBrief({
     </>
   );
 }
+function ReleaseDialog({title,dialogRef,busy,close,children}:{
+  title:string; dialogRef:RefObject<HTMLDialogElement|null>; busy:boolean; close():void; children:ReactNode;
+}) {
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll: true});
+    };
+  }, []);
+  return (
+    <dialog ref={dialogRef} className="cw-card cw-dialog cw-publish-dialog" aria-label={title}
+      onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
+          'button:enabled, input:enabled, select:enabled, summary, a[href]'
+        )].filter(control => control.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        const next = event.shiftKey && document.activeElement === first ? last
+          : !event.shiftKey && document.activeElement === last ? first : undefined;
+        if (next) { event.preventDefault(); next.focus(); }
+      }}
+      onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+      {children}
+    </dialog>
+  );
+}
+
+type HistoricalEdition = {
+  courseId: string; title: string; revision: number; fullCourse: boolean;
+  tasks: { id: string; title: string; roundId: string; roundNumber: number }[];
+};
+
+/** An already-issued edition does not use today's mutable draft or start a round. */
+export function ClassReissuePanel({group,added,close}:{
+  group:PracticeClass; added:string[]; close():void;
+}){
+  const options=useClassData<{editions:HistoricalEdition[]}>("reissue-options",{classId:group.id});
+  const [edition,setEdition]=useState<HistoricalEdition>();
+  const [selection,selectTasks]=useState<string[]>([]);
+  const [recipients,selectRecipients]=useState(added);
+  const [request,review]=useState<string>();
+  const [busy,setBusy]=useState(false);
+  const [sent,setSent]=useState(false);
+  const [error,setError]=useState("");
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  const targets=group.students.filter(s=>recipients.includes(s.id));
+  const tasks=edition?.tasks.filter(t=>selection.includes(t.id))??[];
+  const ready=!!edition && (edition.fullCourse || tasks.length>0) && targets.length>0;
+  async function publish(){
+    if(!request || busy || !ready || !edition)return;
+    setBusy(true);
+    setError("");
+    try{
+      await classRequest("reissue",{},{
+        course:edition.courseId,revision:edition.revision,classId:group.id,mode:"reissue",
+        fullCourse:edition.fullCourse,requestId:request,
+        students:group.students.map(s=>s.id),recipients:targets.map(s=>s.id),
+        taskIds:tasks.map(t=>t.id),expectedRounds:Object.fromEntries(tasks.map(t=>[t.id,t.roundId])),
+      });
+      setSent(true);
+    }catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }
+  return <ReleaseDialog title="补发已发布的内容" dialogRef={dialogRef} close={close} busy={busy}>
+    <header>
+      <h2>{sent?"已补发":request?"核对补发信息":"补发已发布的内容"}</h2>
+      <button disabled={busy} onClick={close}>关闭</button>
+    </header>
+    {options.error ? <p role="alert">{options.error} <button onClick={options.reload}>重试</button></p>
+      : !options.data ? <p role="status">正在读取班级发放记录…</p>
+      : !options.data.editions.length ? <p role="status">本班暂无可补发的课程或任务。</p>
+      : <>
+        <section className="ct-confirm cw-release-overview">
+          <strong>{group.name} · {targets.length} 位学员</strong>
+          {edition && <span>{edition.title} · v{edition.revision} · {edition.fullCourse?"整课学习权限":"仅任务"} · {tasks.length} 项任务</span>}
+          <span>沿用原发放和轮次。已收到的内容不重复发放，其他学员和任务保持不变。</span>
+        </section>
+        {!request && <label>课程与版本
+          <select value={edition?options.data.editions.indexOf(edition):""} onChange={e=>{
+            setEdition(e.target.value ? options.data!.editions[Number(e.target.value)] : undefined);
+            selectTasks([]);
+          }}>
+            <option value="">请选择已发版本</option>
+            {options.data.editions.map((e,index)=><option key={index} value={index}>
+              {e.title} · v{e.revision} · {e.fullCourse?"整课":"仅任务"}
+            </option>)}
+          </select>
+        </label>}
+        <fieldset><legend>接收学员</legend>
+          {(request?targets:group.students).map(s=><label key={s.id} className="cw-class-choice">
+            {!request && <input type="checkbox" checked={recipients.includes(s.id)}
+              onChange={e=>selectRecipients(e.target.checked?[...recipients,s.id]:recipients.filter(id=>id!==s.id))}/>}
+            {s.name || "未设置姓名"} · {s.number || s.id}
+          </label>)}
+        </fieldset>
+        {edition && <fieldset><legend>补发任务</legend>
+          {(request?tasks:edition.tasks).map(t=><label className="cw-class-choice" key={t.id}>
+            {!request && <input type="checkbox" checked={selection.includes(t.id)}
+              onChange={e=>selectTasks(e.target.checked?[...selection,t.id]:selection.filter(id=>id!==t.id))}/>}
+            {t.title} · 第 {t.roundNumber} 轮
+          </label>)}
+          {!tasks.length && <p>{edition.fullCourse?"仅授予本版课程学习权限，不补发任务。":"请选择要补发的任务。"}</p>}
+        </fieldset>}
+        {error && <p role="alert">{error}</p>}
+        {!sent && <footer>
+          {request && <button disabled={busy} onClick={()=>{review(undefined);setError("");}}>返回修改</button>}
+          <button className="cw-primary" disabled={!ready || busy} onClick={()=>{
+            if(request)void publish();
+            else {
+              review(crypto.randomUUID());
+              dialogRef.current?.scrollTo?.({top:0});
+              dialogRef.current?.focus({preventScroll:true});
+            }
+          }}>{!request?"核对补发信息":busy?"正在补发…":"确认补发"}</button>
+        </footer>}
+      </>}
+  </ReleaseDialog>;
+}
+
 export function PublishPanel({
   courseId,
   catalog, close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
@@ -114,16 +237,6 @@ export function PublishPanel({
     [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const trigger = document.activeElement;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll: true});
-    };
-  }, []);
   const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
   const tasks = available.filter(t => !selection || selection.includes(t.id));
   const reading = !taskId && !!preview.data?.canPublishReading && mode === "update";
@@ -178,18 +291,7 @@ export function PublishPanel({
     }
   }
   return (
-    <dialog ref={dialogRef} className="cw-card cw-dialog cw-publish-dialog" aria-label={title}
-      onKeyDown={event => {
-        if (event.key !== "Tab") return;
-        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
-          'button:enabled, input:enabled, select:enabled, summary, a[href]'
-        )].filter(control => control.getClientRects().length > 0);
-        const first = controls[0], last = controls[controls.length - 1];
-        const next = event.shiftKey && document.activeElement === first ? last
-          : !event.shiftKey && document.activeElement === last ? first : undefined;
-        if (next) { event.preventDefault(); next.focus(); }
-      }}
-      onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <ReleaseDialog dialogRef={dialogRef} title={title} busy={busy} close={close}>
         <header>
           <h2>{sent ? (taskId ? "任务已布置" : "课程已发布") : title}</h2>
           <button disabled={busy} onClick={close}>
@@ -345,6 +447,6 @@ export function PublishPanel({
             </footer>
           </>
         )}
-    </dialog>
+    </ReleaseDialog>
   );
 }

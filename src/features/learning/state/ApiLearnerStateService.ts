@@ -92,7 +92,11 @@ export class ApiLearnerStateService {
     return response;
   }
   handoffAssignmentEvaluation(courseId: string, assignmentId: string, attemptId: string) { return apiRequest<{ status: string; attemptId: string; evaluationStatus: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "handoff-assignment-evaluation", courseId, assignmentId, attemptId }) }); }
-  listAssignmentSubmissions(courseId?: string, owned = false) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning?includeInvitations=1${owned ? "&scope=owned" : ""}${courseId ? `&courseId=${encodeURIComponent(courseId)}` : ""}`); }
+  listAssignmentSubmissions(scope: "platform" | "invited") {
+    return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(
+      `/api/learning?${scope === "invited" ? "scope=invited" : "includeInvitations=0"}`,
+    );
+  }
   getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: ReviewDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }
   inspectChapter(courseId:string,chapterId:string) {

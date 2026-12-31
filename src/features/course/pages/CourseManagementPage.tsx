@@ -12,6 +12,7 @@ import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import type { CourseLifecycle } from "@/features/course/types";
 import { apiRequest } from "@/shared/api/apiClient";
+import { Button } from "@/shared/ui/Button";
 import { Pill } from "@/shared/ui/Pill";
 import "./courseManagement.css";
 
@@ -99,18 +100,18 @@ function TeachingTools({ session }: { session: MockSession }) {
             <div><dt>学习点</dt><dd>{new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId)).size}</dd></div>
             <div><dt>实践任务</dt><dd>{runtime.assignments.length}</dd></div>
           </dl>
-          <button type="button" onClick={()=>{setReadinessDigest("");setReviewCourse(reviewCourse===runtime.course.id?"":runtime.course.id);}}>核对教学与独立检查</button>
+          <Button variant="ghost" size="32" onClick={()=>{setReadinessDigest("");setReviewCourse(reviewCourse===runtime.course.id?"":runtime.course.id);}}>核对教学与独立检查</Button>
           {reviewCourse===runtime.course.id && <CourseReadinessPanel courseId={runtime.course.id} onReview={setReadinessDigest}/>}
           {lifecycle === "published" && <CourseActivitySuggestions courseId={runtime.course.id} />}
           <CourseStandardBindings courseId={runtime.course.id} assignments={runtime.assignments} />
           <div className="ef-teach-actions">
-            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${runtime.course.id}?experience=design`)}><BookOpen size={15} aria-hidden="true" />设计课程</button>
-            {lifecycle === "draft" ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled={lifecycleBusy === runtime.course.id} onClick={() => {if(reviewCourse===runtime.course.id && readinessDigest)void setLifecycle(runtime.course.id,"published");else {setReadinessDigest("");setReviewCourse(runtime.course.id);}}}><Rocket size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "更新中…" : "发布"}</button>
-              : lifecycle !== "archived" ? <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" disabled={lifecycleBusy === runtime.course.id} onClick={() => void setLifecycle(runtime.course.id, "archived")}><Archive size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "归档中…" : "归档"}</button> : null}
+            <Button size="32" variant="secondary" onClick={() => navigate(`/courses/${runtime.course.id}?experience=design`)}><BookOpen size={15} aria-hidden="true" />设计课程</Button>
+            {lifecycle === "draft" ? <Button size="32" variant="primary" loading={lifecycleBusy === runtime.course.id} disabled={Boolean(lifecycleBusy)} onClick={() => {if(reviewCourse===runtime.course.id && readinessDigest)void setLifecycle(runtime.course.id,"published");else {setReadinessDigest("");setReviewCourse(runtime.course.id);}}}><Rocket size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "更新中…" : "发布"}</Button>
+              : lifecycle !== "archived" ? <Button size="32" variant="ghost" loading={lifecycleBusy === runtime.course.id} disabled={Boolean(lifecycleBusy)} onClick={() => void setLifecycle(runtime.course.id, "archived")}><Archive size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "归档中…" : "归档"}</Button> : null}
           </div>
           {lifecycleError?.courseId === runtime.course.id ? <div className="ef-teach-alert" role="alert">
             状态更新失败：{lifecycleError.message}
-            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" disabled={Boolean(lifecycleBusy)} onClick={() => void setLifecycle(lifecycleError.courseId, lifecycleError.lifecycle)}>重试</button>
+            <Button size="32" variant="secondary" disabled={Boolean(lifecycleBusy)} onClick={() => void setLifecycle(lifecycleError.courseId, lifecycleError.lifecycle)}>重试</Button>
           </div> : null}
         </article>)}
         {!visible.length ? <div className="ef-teach-empty" role="status">
@@ -123,8 +124,10 @@ function TeachingTools({ session }: { session: MockSession }) {
       </>}
     </details>}
     <section className="ef-teach-review">
-      <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
-        onClick={()=>navigate("/teaching/submissions?source=platform")}>平台课程验收与评审邀请</button>
+      <Button size="32" variant="secondary"
+        onClick={()=>navigate("/teaching/submissions?source=platform")}>平台作业</Button>
+      <Button size="32" variant="secondary"
+        onClick={()=>navigate("/teaching/submissions?source=invited")}>受邀评审</Button>
     </section>
   </TeachingCatalog>;
 }

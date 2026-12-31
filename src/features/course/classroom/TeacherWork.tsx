@@ -26,9 +26,19 @@ function Notice({ error }: { error?: string }) {
 }
 export function SubmissionsPage({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
+  const scope=query.get("source")==="invited"?"invited":query.get("source")==="platform"?"platform":"class";
+  const scopes={class:"班级作业",platform:"平台作业",invited:"受邀评审"} as const;
+  function scopeUrl(target:keyof typeof scopes){
+    const next=new URLSearchParams(query);
+    if(scope!==target){
+      for(const field of ["group","version","receipt","pick"])next.delete(field);
+      if(target==="class")next.delete("source");else next.set("source",target);
+    }
+    return {pathname:"/teaching/submissions",search:next.toString()};
+  }
   const [preview, setPreview] = useState<{ taskId:string;version:number;roundId:string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
-    "groups",{},0,query.get("source")!=="platform",owner,
+    "groups",{},0,scope==="class",owner,
   );
   const groups = data?.groups.filter(
     (g) =>
@@ -53,11 +63,13 @@ export function SubmissionsPage({owner}:{owner:string}) {
         <ChevronLeft size={16} />
         {query.get("course") ? "返回课程" : "教学管理"}
       </Link>
-      <nav className="cw-roster-filters" aria-label="批阅范围">
-        <Link aria-current={query.get("source")!=="platform"?"page":undefined} to="/teaching/submissions">班级作业</Link>
-        <Link aria-current={query.get("source")==="platform"?"page":undefined} to="/teaching/submissions?source=platform">平台课程与评审邀请</Link>
+      <nav className="ef-ui-seg" aria-label="批阅范围">
+        {(Object.keys(scopes) as Array<keyof typeof scopes>).map(target=>
+          <Link key={target} className="ef-ui-seg-option" aria-current={scope===target?"page":undefined} to={scopeUrl(target)}>
+            <span className="ef-ui-seg-label">{scopes[target]}</span>
+          </Link>)}
       </nav>
-      {query.get("source")==="platform"?<PlatformReviews owner={owner}/>:<>
+      {scope!=="class"?<PlatformReviews owner={owner}/>:<>
       <header className="cw-roster-head"><div>{group && <small>{group.courseTitle} / 班级提交</small>}<h1>{group ? group.taskTitle + " · 作业汇总" : "班级提交"}</h1></div>
        {group && <label>班级与发布轮次<select aria-label="发布轮次" value={group.id} onChange={e=>chooseGroup(e.target.value)}>{inCourse.filter(g=>g.taskId===group.taskId).map(g=><option key={g.id} value={g.id}>{g.className} · 第 {g.roundNumber} 轮 · v{g.revision}</option>)}</select></label>}
       </header>

@@ -86,7 +86,7 @@ function MyCourseRow(props: CourseRowProps) {
 
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returning, onOpenCourse }: PanelProps) {
   const { courses, inspecting } = useMyPanelModel(session);
-  const { groups: classCourses, counts, error, loading: catalogLoading } = useStudentCourseCatalog(session, open && session.role === "student");
+  const { groups: classCourses, counts, error, loading: catalogLoading } = useStudentCourseCatalog(session, open);
   const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
   const { pathname, search, hash } = useLocation();
   const list = useRef<HTMLDivElement>(null);

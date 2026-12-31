@@ -1,184 +1,142 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, Plus, Search, Users, X } from "lucide-react";
+import { ChevronLeft, Plus, Users, X } from "lucide-react";
 import { classRequest, useClassData } from "./client";
+import { ClassReissuePanel } from "./PublishPanel";
 import type { PracticeClass, PracticeStudent, PracticeGroup } from "./model";
 import "./classroom.css";
 
-function ClassForm({
-  initial,
-  close,
-  saved,
-}: {
+type Member = PracticeStudent & { key?: string };
+type SavedClass = { group: PracticeClass; added: string[] };
+
+function ClassForm({ initial, close, saved }: {
   initial: PracticeClass;
   close(): void;
-  saved(): void;
+  saved(result: SavedClass, reissue: boolean): void;
 }) {
-  const [name, setName] = useState(initial.name),
-    [selected, select] = useState(initial.students);
-  const [query, search] = useState(""),
-    [batch, setBatch] = useState(""),
-    [bulk, showBulk] = useState(false);
-  const [error, setError] = useState(""),
-    [note, setNote] = useState(""),
-    [busy, setBusy] = useState(false);
-  const matches = useClassData<{ students: PracticeStudent[] }>(
-    "directory",
-    { q: query.trim() },
-    0,
-    !!query.trim(),
-  );
-  const add = (students: PracticeStudent[]) =>
-    select((current) => [
-      ...new Map([...current, ...students].map((s) => [s.id, s])).values(),
-    ]);
+  const [name, setName] = useState(initial.name);
+  const [selected, select] = useState<Member[]>(initial.students);
+  const [query, search] = useState("");
+  const [resolved, setResolved] = useState<{ matches: Member[]; missing: string[] }>();
+  const [reissue, setReissue] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const original = new Set(initial.students.map(s => s.id));
+  const included = new Set(selected.map(s => s.id));
+  const additions = selected.filter(s => !original.has(s.id));
+  const removed = initial.students.filter(s => !included.has(s.id));
+  const candidates = resolved?.matches.filter(s => !included.has(s.id)) ?? [];
+
   async function resolve() {
+    const keys = [...new Set(query.split(/[\s,，;；]+/).filter(Boolean))];
     setError("");
+    setResolved(undefined);
+    if (!keys.length || keys.length > 200 || keys.some(k => k.length > 254)) {
+      setError("每次请填写 1 至 200 个完整账号，每项不超过 254 个字符。");
+      return;
+    }
     setBusy(true);
     try {
-      const r = await classRequest<{
-        students: PracticeStudent[];
-        missing: string[];
-      }>("resolve", { numbers: batch.trim() });
-      add(r.students);
-      setNote(
-        "已识别 " +
-          r.students.length +
-          " 人" +
-          (r.missing.length ? "。未匹配的学号：" + r.missing.join("、") : "。"),
+      const { students } = await classRequest<{students:(PracticeStudent & {match_index:number})[]}>(
+        "resolve", {}, { keys },
       );
-      setBatch(r.missing.join("\n"));
+      const matched = new Set(students.map(s => s.match_index));
+      const accounts = new Map<string, Member>();
+      for (const {id, name, number, match_index} of students) {
+        if (!accounts.has(id)) accounts.set(id, { id, name, number, key: keys[match_index - 1] });
+      }
+      setResolved({ matches: [...accounts.values()], missing: keys.filter((_, i) => !matched.has(i + 1)) });
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+
   async function save() {
     setError("");
     setBusy(true);
     try {
-      await classRequest(
-        "save-class",
-        {},
-        {
-          id: initial.id || null,
-          name,
-          students: selected.map((s) => s.id),
-          previous: initial.students.map((s) => s.id),
-        },
-      );
-      saved();
+      const { id } = await classRequest<{id:string}>("save-class", {}, {
+        id: initial.id || null, name, students: [...included], previous: [...original],
+        previousName: initial.id ? initial.name : undefined,
+        keys: additions.flatMap(s => s.key ? [s.key] : []), requestId,
+      });
+      saved({group:{id, name:name.trim(), students:selected}, added:additions.map(s => s.id)}, reissue);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <section className="cw-card cw-form">
       <header>
         <h2>{initial.id ? "编辑班级" : "新建班级"}</h2>
-        <button className="cw-icon" aria-label="关闭班级编辑" onClick={close}>
+        <button className="cw-icon" disabled={busy} aria-label="关闭班级编辑" onClick={close}>
           <X size={18} />
         </button>
       </header>
       <label>
         班级名称
-        <input
-          autoFocus
-          maxLength={100}
-          value={name}
-          placeholder="输入班级名称"
-          onChange={(e) => setName(e.target.value)}
-        />
+        <input autoFocus maxLength={100} disabled={busy} value={name} placeholder="输入班级名称"
+          onChange={e => setName(e.target.value)} />
       </label>
-      <header>
-        <h3>添加学生</h3>
-        <button onClick={() => showBulk(!bulk)}>
-          {bulk ? "按姓名搜索" : "批量添加学号"}
-        </button>
-      </header>
-      {bulk ? (
-        <>
-          <label>
-            学号
-            <textarea
-              placeholder="每行一个，也可以用逗号分隔"
-              value={batch}
-              onChange={(e) => setBatch(e.target.value)}
-            />
-          </label>
-          <button disabled={!batch.trim() || busy} onClick={resolve}>
-            匹配学号
-          </button>
-          <p role="status">{note}</p>
-        </>
-      ) : (
-        <>
-          <label className="cw-search">
-            <Search size={17} />
-            <input
-              aria-label="搜索学生"
-              placeholder="输入姓名或学号"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-          {matches.error && <p role="alert">{matches.error}</p>}
-          {matches.data &&
-            (matches.data.students.length ? (
-              <ul className="cw-list">
-                {matches.data.students.map((s) => (
-                  <li key={s.id}>
-                    <span>
-                      {s.name} <small>{s.number}</small>
-                    </span>
-                    <button
-                      disabled={selected.some((x) => x.id === s.id)}
-                      onClick={() => add([s])}
-                    >
-                      {selected.some((x) => x.id === s.id) ? "已添加" : "添加"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>你的学生名单中没有匹配项。</p>
-            ))}
-        </>
-      )}
-      <h3>本班学生 · {selected.length}</h3>
-      <ul className="cw-list">
-        {selected.map((s) => (
-          <li key={s.id}>
-            <span>
-              {s.name} <small>{s.number}</small>
-            </span>
-            <button
-              aria-label={"移出" + s.name}
-              onClick={() => select(selected.filter((x) => x.id !== s.id))}
-            >
-              移出
+      <h3>添加学员</h3>
+      <label>
+        完整注册邮箱、账号 ID 或已关联的学号
+        <textarea rows={3} disabled={busy} placeholder="每行一个，或用逗号分隔，每次最多 200 个"
+          value={query} onChange={e => { search(e.target.value); setResolved(undefined); setError(""); }} />
+      </label>
+      <button disabled={!query.trim() || busy} onClick={resolve}>核对账号</button>
+      {resolved && <>
+        <p role="status">匹配到 {resolved.matches.length} 人，已添加 {resolved.matches.length - candidates.length} 人。
+          {resolved.missing.length > 0 && "未匹配或不可添加的账号为 " + resolved.missing.join("、") + "。"}
+        </p>
+        <ul className="cw-list">
+          {resolved.matches.map(s => <li key={s.id}>
+            <span>{s.name || "未设置姓名"} <small>{s.key}</small></span>
+            <button disabled={busy || included.has(s.id)} onClick={() => select([...selected, s])}>
+              {included.has(s.id) ? "已添加" : "添加"}
             </button>
-          </li>
-        ))}
+          </li>)}
+        </ul>
+        {candidates.length > 1 && <button disabled={busy} onClick={() => select([...selected,...candidates])}>
+          添加以上 {candidates.length} 人
+        </button>}
+      </>}
+      <h3>本班学员 · {selected.length}</h3>
+      <ul className="cw-list">
+        {selected.map(s => <li key={s.id}>
+          <span>{s.name || "未设置姓名"} <small>{s.number || s.key || s.id}</small>
+            {!original.has(s.id) && " · 待添加"}</span>
+          <button disabled={busy} aria-label={"移出" + s.name}
+            onClick={() => select(selected.filter(x => x.id !== s.id))}>移出</button>
+        </li>)}
       </ul>
+      {removed.length > 0 && <p>将移出 {removed.map(s => s.name || s.id).join("、")}，停止本班授权并保留历史记录。</p>}
+      {initial.id && selected.length > 0 && <label className="cw-class-choice">
+        <input type="checkbox" disabled={busy} checked={reissue} onChange={e => setReissue(e.target.checked)} />
+        保存后选择历史课程和任务，核对后再补发
+      </label>}
+      {additions.length > 0 && <p>保存后将直接添加 {additions.length} 人，不会自动补发课程或任务。</p>}
+      {selected.length > 1000 && <p role="alert">每班最多 1000 人，请移出多余学员后再保存。</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button onClick={close}>取消</button>
-        <button
-          className="cw-primary"
-          disabled={!name.trim() || busy}
-          onClick={save}
-        >
+        <button disabled={busy} onClick={close}>取消</button>
+        <button className="cw-primary" disabled={!name.trim() || busy || selected.length > 1000} onClick={save}>
           {busy ? "正在处理…" : "保存班级"}
         </button>
       </footer>
     </section>
   );
 }
+
 export default function ClassesPage() {
+  const [result,setResult] = useState<SavedClass>();
+  const [reissue,showReissue] = useState(false);
   const [editing, edit] = useState<PracticeClass | null>(null),
     [generation, refresh] = useState(0);
   const { data, error } = useClassData<{ classes: PracticeClass[] }>(
@@ -205,12 +163,19 @@ export default function ClassesPage() {
           </button>
         )}
       </header>
+      {!editing && result && <section className="cw-card">
+        <p role="status">已保存「{result.group.name}」，新增 {result.added.length} 人。保存班级不会自动补发。</p>
+        {result.group.students.length>0 && <button onClick={()=>showReissue(true)}>选择历史补发范围</button>}
+        {reissue && <ClassReissuePanel group={result.group} added={result.added} close={()=>showReissue(false)}/>}
+      </section>}
       {editing ? (
         <ClassForm
           key={editing.id}
           initial={editing}
           close={() => edit(null)}
-          saved={() => {
+          saved={(saved,open) => {
+            setResult(saved);
+            showReissue(open && saved.group.students.length>0);
             edit(null);
             refresh((n) => n + 1);
           }}

@@ -38,7 +38,7 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
     return new Map(runtimes.map((runtime) => [runtime.course.id, applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)]));
   }, [refreshToken, revision, runtimes, session]);
   const granted=useClassData<{points:ClassMapPoint[];learningPoints?:boolean}>("map-points",{},refreshToken,!!session,session?.userId??"");
-  const classCatalog = useStudentCourseCatalog(session, session?.role === "student");
+  const classCatalog = useStudentCourseCatalog(session);
   const classroomCourses = useMemo(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts),
     [classCatalog.groups, classCatalog.counts]);
   // Both detail hosts must match the exact class and revision. Public points

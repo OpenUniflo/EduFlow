@@ -220,7 +220,7 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const posts = ["assistant-references","open-platform-outputs","save-output","save-input","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const posts = ["assistant-references","open-platform-outputs","save-output","save-input","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","resolve","save-class", "publish", "reissue", "start", "submit", "review", "withdraw"];
   if (req.method !== (posts.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -335,41 +335,19 @@ export default handleApi(async (req, res) => {
     json(res, 200, { classes: await ownedClasses(db, actor) });
     return;
   }
-  if (op === "directory") {
-    const q = parse(z.string().trim().min(1).max(80), req.query.q);
-    const result = data(
-      await db.rpc("search_teaching_directory", {
-        p_actor: actor,
-        p_search: q,
-      }),
-    );
-    json(res, 200, { students: result });
+  if (op === "resolve") {
+    // Keep registered addresses out of URLs and access logs. Only echo the
+    // index into the teacher's own input, never a profile's stored address.
+    const {keys}=parse(z.object({keys:z.array(z.string().trim().min(1).max(254)).min(1).max(200)}).strict(),b);
+    const result=await db.rpc("resolve_class_accounts",{p_actor:actor,p_search:keys});
+    if(result.error?.code==="PT429")throw new ApiError(429,"class_lookup_limited","查询次数较多，请稍后再试。");
+    json(res,200,{students:data(result)});
     return;
   }
-  if (op === "resolve") {
-    const keys = parse(z.string().max(5000), req.query.numbers)
-      .split(/[\s,，;；]+/)
-      .filter(Boolean);
-    if (keys.length > 200)
-      throw new ApiError(422, "too_many_students", "每次可添加 200 个学号。");
-    const rows =
-      data(
-        await db
-          .from("teaching_student_directory")
-          .select(
-            "student_id,student_number,profiles!teaching_student_directory_student_id_fkey(display_name)",
-          )
-          .eq("teacher_id", actor)
-          .in("student_number", keys),
-      ) ?? [];
-    json(res, 200, {
-      students: rows.map((r) => ({
-        id: r.student_id,
-        name: (r.profiles as unknown as { display_name: string }).display_name,
-        number: r.student_number,
-      })),
-      missing: keys.filter((k) => !rows.some((r) => r.student_number === k)),
-    });
+  if (op === "reissue-options") {
+    const classId=parse(uuid,req.query.classId);
+    await requireClassOwner(db,actor,classId);
+    json(res,200,{editions:data(await db.rpc("class_reissue_options",{p_actor:actor,p_class:classId}))});
     return;
   }
   if (op === "save-class") {
@@ -379,6 +357,9 @@ export default handleApi(async (req, res) => {
         name: text.max(100),
         students: ids,
         previous: ids,
+        previousName:z.string().max(100).optional(),
+        keys:z.array(z.string().trim().min(1).max(254)).max(1000).optional(),
+        requestId:uuid.optional(),
       }),
       b,
     );
@@ -390,6 +371,9 @@ export default handleApi(async (req, res) => {
           p_name: p.name,
           p_students: p.students,
           p_previous: p.previous,
+          p_previous_name:p.previousName??null,
+          p_keys:p.keys??[],
+          p_request:p.requestId??null,
         }),
       ),
     });
@@ -413,13 +397,15 @@ export default handleApi(async (req, res) => {
       }))}} : {}) });
     return;
   }
-  if (op === "publish") {
+  if (op === "publish" || op === "reissue") {
     const p = parse(
       z.object({
         course: text,
         revision: z.number().int().positive(),
         classId: uuid,
         students: ids.min(1),
+        recipients: ids.min(1).optional(),
+        fullCourse:z.boolean().optional(),
         mode: z.enum(["update", "new-round", "reissue"]),
         taskId: text.optional(),
         taskIds: z.array(text).optional(),
@@ -430,6 +416,25 @@ export default handleApi(async (req, res) => {
       }),
       b,
     );
+    // Older servers must reject a targeted command. Their publish parser
+    // strips unknown fields and would otherwise reissue to the whole class.
+    if (op === "reissue" || p.recipients !== undefined || p.fullCourse !== undefined) {
+      const roster=new Set(p.students);
+      if(op!=="reissue" || p.mode!=="reissue" || !p.recipients || p.recipients.some(id=>!roster.has(id)) ||
+        p.fullCourse===undefined || !p.expectedRounds || !p.taskIds || p.taskId ||
+        (!p.taskIds.length && !p.fullCourse) || !preview && p.fullCourse ||
+        new Set(p.taskIds).size!==p.taskIds.length || p.taskIds.length!==Object.keys(p.expectedRounds).length ||
+        p.taskIds.some(id=>!p.expectedRounds?.[id]))
+        throw new ApiError(422,"invalid_reissue","请重新核对补发学员、课程版本和任务轮次。");
+      await requireClassOwner(db,actor,p.classId);
+      data(await db.rpc("reissue_class_publication",{
+        p_actor:actor,p_class:p.classId,p_course:p.course,p_revision:p.revision,
+        p_expected_members:p.students,p_recipients:[...new Set(p.recipients)],
+        p_full_course:p.fullCourse,p_expected:p.expectedRounds,p_request:p.requestId,
+      }));
+      json(res,200,{published:p.taskIds.length});
+      return;
+    }
     const source = await draft(db, actor, p.course);
     if (p.revision !== source.revision || (preview && p.digest!==source.digest))
       throw new ApiError(409, "draft_changed", "草稿已更新，请重新预览。");

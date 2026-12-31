@@ -581,7 +581,8 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-task-shell .ef-ui-obj-tools { width:100%; }
 }
 
-.cw-dialog label.cw-class-choice { display:flex; align-items:center; justify-content:flex-start; }
+.cw-dialog label.cw-class-choice,
+.ct-classes label.cw-class-choice { display:flex; align-items:center; justify-content:flex-start; }
 .cw-class-choice input[type=checkbox] { width:auto; }
 @media (max-width:600px) {
 .cw-table table { min-width:0; width:100%; }
@@ -674,6 +675,7 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-metrics dt,.cw-mobile-usage { font-size:var(--fs-12);color:var(--muted); }
 .cw-metrics dd { margin:4px 0 0;font-weight:650; }
 .cw-roster-counts { background:var(--surface);border:1px solid var(--line);border-radius:var(--r-12);padding:18px 0; }
+.cw-roster nav.ef-ui-seg { display: flex; width: fit-content; flex-wrap: wrap; margin-block: var(--sp-12); }
 .cw-roster-head h1 { margin:5px 0; }
 .cw-roster-head small,.cw-grading summary small { color:var(--muted); }
 .cw-roster .cw-table thead { background:transparent;color:var(--muted);font-size:var(--fs-12); }
@@ -732,6 +734,9 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .ct-classes .cw-class svg{grid-row:1/4;box-sizing:content-box;padding:14px;border-radius:var(--r-12);background:var(--brand-soft);color:var(--brand-ink)}
 .ct-classes .cw-class strong{font-size:var(--fs-16);color:var(--ink);overflow-wrap:anywhere}
 .ct-classes .cw-class small{font-size:var(--fs-13);color:var(--ink-2)}
+.ct-classes :is(.cw-card p,.cw-list span,.cw-class-choice,.cw-publish-dialog){overflow-wrap:anywhere}
+.ct-classes .cw-list button{flex:none}
+.ct-classes .cw-form textarea{width:100%;resize:vertical}
 .cw-roster .cw-roster-head h1,.cw-roster label{overflow-wrap:anywhere}
 .cw-roster .cw-roster-head label,.cw-roster .cw-card .ct-status-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font-size:var(--fs-13);color:var(--ink-2);margin-block:8px}
 .cw-roster .cw-card .ct-status-filter select{width:auto;min-width:130px}
