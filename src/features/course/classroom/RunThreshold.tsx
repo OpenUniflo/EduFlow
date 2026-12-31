@@ -1,6 +1,8 @@
+import {submissionSummary,resultFieldLabel} from "../practice/resultPresentation";
+import {useRef} from "react";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-import {resultOptions,type ResultField} from "../practice/resultContract";
-import {classroomSubmissionLabel} from "./labels";
+import {requiredCases,resultOptions,type ResultField} from "../practice/resultContract";
+
 import type { PracticeSettings } from "./model";
 
 export function RunThreshold({settings,change,outputSchema=settings.outputSchema}:{
@@ -8,6 +10,10 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
   outputSchema?:PracticeSettings["outputSchema"];
   change(settings:PracticeSettings):void;
 }) {
+  // Inactive choices stay local. Only the selected contract reaches the draft writer.
+  const saved=useRef(new Map<string,Pick<PracticeSettings,"minimumRuns"|"resultFields"|"includeDefinition">>());
+  const cases=requiredCases(settings);
+  const minimum=Math.max(settings.minimumRuns,cases.length);
   const definition=settings.submissionMode==="definition";
   const results=settings.submissionMode==="results";
   const options=resultOptions(outputSchema);
@@ -24,9 +30,11 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
         <select aria-label="提交内容" value={settings.submissionMode??"legacy"} onChange={event=>{
           const mode=event.target.value;
           if(mode!=="proofs" && mode!=="results" && mode!=="definition" && mode!=="runs")return;
-          const {includeDefinition:_,resultFields:__,...base}=settings;
-          change({...base,submissionMode:mode,minimumRuns:mode==="runs" || mode==="proofs"?Math.max(1,settings.minimumRuns):0,
-            ...(mode==="results"?{outputSchema,resultFields:[],includeDefinition:false}:{})});
+          const {includeDefinition,resultFields,minimumRuns,...base}=settings;
+          saved.current.set(settings.submissionMode??"legacy",{includeDefinition,resultFields,minimumRuns});
+          const previous=saved.current.get(mode);
+          change({...base,submissionMode:mode,minimumRuns:previous?.minimumRuns??(mode==="runs" || mode==="proofs"?Math.max(1,minimumRuns):0),
+            ...(mode==="results"?{outputSchema,resultFields:previous?.resultFields??[],includeDefinition:previous?.includeDefinition??false}:{})});
         }}>
           {!settings.submissionMode && <option value="legacy">沿用原要求（班级交作品，平台交案例结果）</option>}
           <option value="proofs">仅提交运行证明和版本摘要</option>
@@ -42,10 +50,13 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
         {!!stale.length && <button type="button" onClick={()=>change({...settings,outputSchema,resultFields:fields.filter(f=>!stale.includes(f))})}>移除失效的结果字段（{stale.length}）</button>}
         {!!options.length && settings.cases.map((sample,index)=><fieldset key={sample.id}>
           <legend>{sample.name || "案例 "+(index+1)}</legend>
-          {options.map(({field,type})=>{
+          {options.map(option=>{
+            const {field,type}=option;
+            const label=resultFieldLabel(option);
+            const title=label.name+(label.unit?"（"+label.unit+"）":"");
             const current=fields.find(f=>f.field===field && f.caseId===sample.id && type===f.type);
-            return <label key={field}>{field} · {type}
-              <select aria-label={(sample.name||"案例 "+(index+1))+" · "+field} value={current ? current.required?"required":"optional" : "none"}
+            return <label key={field}>{title} · {label.type}
+              <select aria-label={(sample.name||"案例 "+(index+1))+" · "+title} value={current ? current.required?"required":"optional" : "none"}
                 onChange={event=>update({caseId:sample.id,field,type,required:event.target.value==="required"},event.target.value!=="none")}>
                 <option value="none">不提交</option><option value="required">必交</option><option value="optional">学生选交</option>
               </select>
@@ -57,14 +68,14 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
           另要求运行全部指定案例并达到最低次数</label>
       </>}
       {!definition && !settings.cases.length && <p role="status">可先保存草稿。发布前请至少添加一个有效案例。</p>}
-      {settings.submissionMode && <small>{classroomSubmissionLabel(settings)}</small>}
+      {settings.submissionMode && <small>{submissionSummary(settings)}</small>}
     </>}
     {!definition && (!results || settings.minimumRuns>0) && <label>最低有效运行次数
       <select aria-label="最低有效运行次数" value={settings.minimumRuns}
         onChange={event=>change({...settings,minimumRuns:Number(event.target.value)})}>
         {Array.from({length:12},(_,index)=><option key={index} value={index+1}>{index+1} 次</option>)}
       </select>
-      <small>每个指定案例至少运行一次。次数不足时可重复运行。</small>
+      <small role="status">实际至少 {minimum} 次 · 每个指定案例至少运行一次。{minimum>settings.minimumRuns?"已按 "+cases.length+" 个指定案例提高下限。":"次数不足时可重复运行。"}</small>
     </label>}
   </>;
 }

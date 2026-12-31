@@ -1,3 +1,5 @@
+import { inputName, outputName, outputText, type OutputSources } from "./outputPresentation";
+import type { PracticeTask } from "./model";
 import {inputOrigin} from "../learningPoints/outputContract";
 import { useMemo } from "react";
 import type { OutputSnapshot, OutputVersion } from "../learningPoints/outputSnapshot";
@@ -27,12 +29,13 @@ function changedFields(before: unknown, after: unknown) {
   return changes;
 }
 
-export function OutputComparison({change, pending, cancel, confirm}:{
+export function OutputComparison({change, pending, cancel, confirm, sources, task}:{
+  sources?:OutputSources; task?:PracticeTask;
   change:OutputChange; pending:boolean; cancel():void; confirm():void;
 }) {
   const {current,candidate,input}=change;
   const changes=useMemo(()=>changedFields(current.body.value,candidate.body.value),[current,candidate]);
-  const label="对比引用 · "+input;
+  const label="对比引用 · "+inputName(input,task);
   return <section aria-label={label}>
     <h3>{label} · v{current.version.version} → v{candidate.version.version}</h3>
     {changes.length ? <>
@@ -40,9 +43,12 @@ export function OutputComparison({change, pending, cancel, confirm}:{
       {changes.length>limit && <p>这里只列出前 {limit} 处变化，请展开两版核对完整内容。</p>}
     </> : <p>两版内容一致，引用的版本记录不同。</p>}
     {[current,candidate].map((item,i)=><details key={item.version.id} open={item.body.type==="text"}>
-      <summary>{i ? "准备选用" : "当前引用"} · {inputOrigin(item.version)} · v{item.version.version} · {new Date(item.version.created_at).toLocaleString()}</summary>
-      <pre className="cw-answer-text">{typeof item.body.value==="string" ? item.body.value : JSON.stringify(item.body.value,null,2)}</pre>
+      <summary>{i ? "准备选用" : "当前引用"} · {outputName(item.version,sources)} · v{item.version.version} · {new Date(item.version.created_at).toLocaleString()}</summary>
+      <pre className="cw-answer-text">{outputText(item.body.value)}</pre>
     </details>)}
+    <details><summary>核对来源标识</summary>
+      {[current,candidate].map((item,i)=><p key={item.version.id}>{i ? "准备选用" : "当前引用"} · {inputOrigin(item.version)} · v{item.version.version}</p>)}
+    </details>
     <p>切换仅影响当前编辑中的引用，已提交的作品保持原版。{candidate.body.type==="text" && "已写入答案的文字会保留，请核对后再提交。"}</p>
     <button type="button" disabled={pending} onClick={cancel}>保留 v{current.version.version}</button>
     <button type="button" disabled={pending} onClick={confirm}>确认改用 v{candidate.version.version}</button>

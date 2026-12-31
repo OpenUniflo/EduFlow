@@ -1,3 +1,4 @@
+import { useNewCourseText } from "./useNewCourseText";
 import { X } from "lucide-react";
 import type {CourseIssue} from "../runtime/courseAvailability";
 import { pointLabel } from "../classroom/labels";
@@ -39,6 +40,8 @@ export function TeachingCatalog({
     const timer=window.setTimeout(refresh,Math.min(2147483647,...grants.map(item=>item.remaining)));
     return ()=>window.clearTimeout(timer);
   },[grants,refresh]);
+  const draft=useNewCourseText(session.userId);
+  const [discard,askDiscard]=useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -89,7 +92,7 @@ export function TeachingCatalog({
           },
         );
         confirmDialog.current?.close();
-        navigate("/teaching/courses/" + response.courseId);
+        navigate("/teaching/courses/" + response.courseId, {state:{owner:session.userId,courseTitle:course.title+" · 副本"}});
       } else {
         const result = await apiRequest<Pick<CatalogCourse, "lifecycle">>("/api/courses", {
           method: "PATCH",
@@ -109,6 +112,7 @@ export function TeachingCatalog({
     }
   }
   function create() {
+    askDiscard(false);
     setError("");
     dialog.current?.showModal();
   }
@@ -127,7 +131,8 @@ export function TeachingCatalog({
           classScoped: true,
         }),
       });
-      navigate("/teaching/courses/" + response.courseId);
+      draft.clear();
+      navigate("/teaching/courses/" + response.courseId, {state:{owner:session.userId,courseTitle:fields.get("title")}});
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -211,7 +216,7 @@ export function TeachingCatalog({
             if (busy) e.preventDefault();
           }}
         >
-          <form onSubmit={save}>
+          <form onSubmit={save} onChange={()=>askDiscard(false)}>
             <header className="ef-create-heading">
               <h2 id="course-create-title">创建课程</h2>
               <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭创建课程"
@@ -219,15 +224,21 @@ export function TeachingCatalog({
             </header>
             <label>
               课程名称
-              <input name="title" required maxLength={180} autoFocus />
+              <input name="title" value={draft.text.title} onChange={e=>draft.change({title:e.target.value})} required maxLength={180} autoFocus />
             </label>
             <label>
               课程目标
-              <textarea name="goal" required rows={3} />
+              <textarea name="goal" value={draft.text.goal} onChange={e=>draft.change({goal:e.target.value})} required rows={3} />
             </label>
+            {(draft.text.title||draft.text.goal||draft.text.description) && <small>
+              本标签页暂存 1 小时。{discard ? <>
+                <button type="button" disabled={busy} onClick={()=>askDiscard(false)}>保留</button>
+                <button type="button" disabled={busy} onClick={()=>{draft.clear();askDiscard(false);}}>确认清空</button>
+              </> : <button type="button" disabled={busy} onClick={()=>askDiscard(true)}>清空暂存</button>}
+            </small>}
             {error && <p role="alert">{error}</p>}
             <footer>
-              {!busy && <Link to="/teaching/create">辅助建课</Link>}
+              {!busy && <><Link to="/teaching/create">辅助建课</Link><Link to="/teaching/create/blank">空白建课</Link></>}
               <Button disabled={busy} onClick={() => dialog.current?.close()}>
                 取消
               </Button>

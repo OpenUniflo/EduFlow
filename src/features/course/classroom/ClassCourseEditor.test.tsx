@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/shared/api/apiClient";
 import { routeOnlyKnowledgeGraph, routeOnlyRuntime as base } from "../runtime/courseFoundation.fixture";
-import { clearCourseEditorInputs, courseInputScope, discardCourseEditorInputs, restoreCourseEditorInputs, retainCourseEditorInputs } from "../authoring/courseEditorInputs";
+import { readNewCourseText,keepNewCourseText,clearCourseEditorInputs, courseInputScope, discardCourseEditorInputs, restoreCourseEditorInputs, retainCourseEditorInputs } from "../authoring/courseEditorInputs";
 import type { CourseAuthoringDraftRepository, PersistedCourseAuthoringDraft } from "../authoring/CourseAuthoringDraftRepository";
 import { ClassCourseEditor } from "./ClassCourseEditor";
 
@@ -154,4 +154,20 @@ it("isolates tab edits by authorized course, edition and revision, including the
   expect(read()).toEqual({ buffers: {} });
   clearCourseEditorInputs(authority.actor);
   expect(sessionStorage.length).toBe(0);
+});
+
+it("retains new-course fields for this tab only and clears them on completion, expiry and account change",()=>{
+  const form={title:"新课",goal:"练习",description:"描述"};
+  const blank={title:"",goal:"",description:""};
+  keepNewCourseText("teacher",form);
+  expect(readNewCourseText("teacher")).toEqual(form);
+  expect(readNewCourseText("other")).toEqual(blank);
+  clearCourseEditorInputs("other");
+  expect(readNewCourseText("teacher")).toEqual(blank);
+  keepNewCourseText("teacher",form);
+  keepNewCourseText("teacher",blank);
+  expect(readNewCourseText("teacher")).toEqual(blank);
+  keepNewCourseText("teacher",form);
+  vi.spyOn(Date,"now").mockReturnValue(Date.now()+3600001);
+  expect(readNewCourseText("teacher")).toEqual(blank);
 });

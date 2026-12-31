@@ -6,7 +6,7 @@ import { UserCheck } from "lucide-react";
 
 type ReviewOptions = { selected: string | null; people: { id: string; name: string }[] };
 
-export function PrivateWorkflowReviewer({ attemptId }: { attemptId: string }) {
+export function PrivateWorkflowReviewer({ attemptId, existingOnly=false }: { attemptId: string; existingOnly?:boolean }) {
   const url = "/api/learning?view=private-workflow-review&attemptId=" + encodeURIComponent(attemptId);
   const [options, setOptions] = useState<ReviewOptions>();
   const [choice, setChoice] = useState("");
@@ -21,13 +21,19 @@ export function PrivateWorkflowReviewer({ attemptId }: { attemptId: string }) {
     return () => { active = false; };
   }, [url, reload]);
   async function save(reviewerId: string | null) {
-    if (!options) return;
+    if (!options || existingOnly) return;
     setBusy(true);
     try {
       await apiRequest(url, { method: "POST", body: JSON.stringify({ reviewerId }) });
       setOptions({ ...options, selected: reviewerId }); setChoice(reviewerId ?? ""); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "邀请未保存，请重试。"); }
     finally { setBusy(false); }
+  }
+  if(existingOnly){
+    if(!options?.selected)return null;
+    return <ObjectShellSection icon={<UserCheck size={15}/>} title="已有评审邀请">
+      <p>已邀请 {options.people.find(person=>person.id===options.selected)?.name || "教师"} · 仅限本次提交</p>
+    </ObjectShellSection>;
   }
   return <ObjectShellSection icon={<UserCheck size={15} />} title="本次作品评审">
     <p>你可以邀请一位教师查看本次提交内容和任务要求。邀请只对这次提交生效。</p>

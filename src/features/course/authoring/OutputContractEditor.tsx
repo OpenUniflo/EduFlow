@@ -17,8 +17,8 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
   function replace(index:number,output:OutputDeclaration) {
     change({...value,outputs:outputs.map((o,i)=>i===index ? output : o)});
   }
-  return <details>
-    <summary>保留输出与引用 · {outputs.length} 项输出 · {references.length} 项引用</summary>
+  return <details className="cw-output-settings">
+    <summary>成果设置 · 保留输出与引用 · {outputs.length} 项输出 · {references.length} 项引用</summary>
     <p>无需复用的练习可以留空。保存成果由学生确认，不会自动提交。</p>
     {!!references.length && <p>学生尚无成果时可进入学习。{empty.allowed
       ? "可以跳过引用，使用自己的输入。"

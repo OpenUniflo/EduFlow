@@ -1,13 +1,48 @@
 import { createContext, useContext, useState, type ReactNode, type SyntheticEvent } from "react";
+import { coursePositionLabel } from "./labels";
+import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
+import { ArrowLeft } from "lucide-react";
+import { Button } from "@/shared/ui/Button";
 import type { PracticeDelivery, StudentDelivery } from "./model";
 import { roundOrder, studentTaskStatus } from "./studentCourseTasks";
 import "./taskRound.css";
 
 export const RoundContext = createContext<{
   items: StudentDelivery[];
+  location?: string | string[];
   open(id: string): void;
   acceptBack?(event?: React.MouseEvent):boolean;
 } | null>(null);
+export function practiceHeading({courseTitle, className, title}: Pick<StudentDelivery, "courseTitle" | "className" | "title">) {
+  return [courseTitle, className, title].filter(Boolean).join(" · ");
+}
+
+export function practicePosition(place: { chapterNumber: number; chapterTitle?: string; lessonTitle?: string }, point?: string) {
+  return coursePositionLabel(chapterNumberLabel(place.chapterNumber), place.chapterTitle, place.lessonTitle, point);
+}
+
+export function PracticeLocation({ delivery, close, position, label = "返回课程" }: {
+  delivery: { className?: string; task: Pick<PracticeDelivery["task"], "courseTitle"> };
+  close: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  position?: string | string[];
+  label?: string;
+}) {
+  const context = useContext(RoundContext);
+  const place = position ?? context?.location;
+  const places = Array.isArray(place) ? [...new Set(place)] : place ? [place] : [];
+  return <div className="cw-practice-location">
+    <Button size="32" onClick={close} icon={<ArrowLeft size={15} aria-hidden />}>{label}</Button>
+    <div>
+      <span>{[delivery.task.courseTitle, delivery.className].filter(Boolean).join(" · ")}</span>
+      {places.length === 1 && <strong>{places[0]}</strong>}
+      {places.length > 1 && <details>
+        <summary>关联 {places.length} 处 · 查看课程位置</summary>
+        <ul>{places.map(label => <li key={label}>{label}</li>)}</ul>
+      </details>}
+    </div>
+  </div>;
+}
+
 const stamp = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit",
   day: "2-digit",
@@ -16,10 +51,13 @@ const stamp = new Intl.DateTimeFormat("zh-CN", {
   hour12: false,
 });
 
+export const TaskAccessContext = createContext(false);
+
 // While a read refreshes, keep this exact task visible but pause actions,
 // including controls rendered through a portal. Only a focused, local-only
 // draft field may continue receiving input. Denied reads unmount the task.
 export function TaskAccessCheck({checking,children}:{checking?:boolean;children:ReactNode}) {
+  const outer = useContext(TaskAccessContext);
   const [writing,setWriting] = useState(false);
   function pause(event:SyntheticEvent) {
     if (!checking) return;
@@ -31,11 +69,11 @@ export function TaskAccessCheck({checking,children}:{checking?:boolean;children:
     onFocusCapture={event=>setWriting(event.target.hasAttribute("data-local-answer"))}
     onBlurCapture={()=>setWriting(false)}
     onClickCapture={pause} onSubmitCapture={pause} onKeyDownCapture={pause}>
-    {children}
+    <TaskAccessContext.Provider value={outer || !!checking}>{children}</TaskAccessContext.Provider>
   </div>;
 }
 
-export function TaskRound({ delivery: d }: { delivery: PracticeDelivery }) {
+export function TaskRound({ delivery: d, hideStatus }: { delivery: PracticeDelivery; hideStatus?: boolean }) {
   const ctx = useContext(RoundContext);
   if (!ctx) return null;
   const items = ctx.items
@@ -75,7 +113,7 @@ export function TaskRound({ delivery: d }: { delivery: PracticeDelivery }) {
         </label>
       )}
       <span>题面 v{d.revision}</span>
-      <strong>{studentTaskStatus(active)}</strong>
+      {!hideStatus && <strong>{studentTaskStatus(active)}</strong>}
       {old ? (
         <button type="button" onClick={() => ctx.open(current.id)}>
           返回当前轮次

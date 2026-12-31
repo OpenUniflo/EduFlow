@@ -13,6 +13,7 @@ export type CoursePageHeaderProps = {
   receiptCounts?: {submitted:number;accepted:number;total:number};
   designStatus?: string;
   actions?: ReactNode;
+  pending?: boolean;
   view: CourseView;
   backLabel: string;
   onBack(): void;
@@ -28,6 +29,7 @@ export function CoursePageHeader({
   model,
   authenticated, taskProgress, receiptCounts, courseStatus, designStatus, actions,
   view,
+  pending,
   backLabel,
   onBack,
   onViewChange
@@ -66,6 +68,7 @@ export function CoursePageHeader({
       <button
         type="button"
         role="tab"
+        disabled={pending}
         aria-selected={view === "route"}
         className={view === "route" ? "is-on" : ""}
         onClick={() => onViewChange("route")}
@@ -73,6 +76,7 @@ export function CoursePageHeader({
       <button
         type="button"
         role="tab"
+        disabled={pending}
         aria-selected={view === "tree"}
         className={view === "tree" ? "is-on" : ""}
         onClick={() => onViewChange("tree")}

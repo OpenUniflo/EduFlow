@@ -4,7 +4,8 @@ import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
-import { classroomSubmissionLabel, practiceLabel } from "./labels";
+import { practiceLabel } from "./labels";
+import {submissionSummary} from "../practice/resultPresentation";
 import {inspectWork,openOutputWorkflow,verifyWorkChoice} from "./taskReview";
 import {PracticeConfirmDialog,PracticeDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
@@ -12,7 +13,7 @@ import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
-import { TaskRound, TaskAccessCheck } from "./TaskRound";
+import { practiceHeading, PracticeLocation, RoundContext, TaskRound, TaskAccessCheck } from "./TaskRound";
 import {WorkflowDialog} from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
 import { AnswerTask } from "./AnswerTask";
@@ -21,7 +22,7 @@ import {useCaseFiles,checkCase} from "./CaseFiles";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 import {AssessedTask} from "./AssessedTask";
 import { receiptUrl, submittedWorkUrl } from "./receiptLinks";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useClassData, statusText } from "./client";
 import {
   sameInput,
@@ -56,6 +57,7 @@ import "./classroom.css";
 type Selection = {workflowId:string;run?:CaseLaunch};
 export function StudentTask({ owner, deliveryId, close }: { owner: string; deliveryId: string; close(): void }) {
   const [refresh, reload] = useState(0);
+  const summary = useContext(RoundContext)?.items.find(item=>item.id===deliveryId);
   const result = useClassData<PracticeDelivery>(
     "delivery",
     { id: deliveryId },
@@ -65,7 +67,8 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
     const denied=result.status===403 || result.status===404;
     const error=denied ? "当前无法访问这项任务，请返回课程核对发放范围。" :
       result.status===409 ? "任务版本已变化，请重新核对。" : result.error;
-    return <ClassReadState loading="正在读取任务…" error={error}
+    return <ClassReadState title={!error && summary ? practiceHeading(summary):undefined}
+      loading="正在读取任务…" error={error}
       backLabel="返回课程" onBack={close} retryLabel="重新核对任务" onRetry={result.reload}>
       {error && !denied && result.status!==409 && <p>若刚刚提交，请先核对结果，避免重复提交。任务仍可作答时，会恢复本标签页中已保存的草稿。</p>}
     </ClassReadState>;
@@ -435,8 +438,8 @@ function TaskWorkspace({
   const latestHistory = history[0];
   return (
     <main className="cw-page cw-task-page">
-      <TaskScreen task={task} context={task.courseTitle + " · " + d.className + " · v" + d.revision}
-        tools={<><TaskRound delivery={d}/><button className="cw-back" onClick={close}>返回课程</button></>}
+      <TaskScreen sources={d.outputSources} task={task} context={"题面 v" + d.revision}
+        tools={<><PracticeLocation delivery={d} close={close}/><TaskRound delivery={d}/></>}
         receipt={history.length > 0 && (
             <>
               {d.latest ? (
@@ -556,7 +559,7 @@ function TaskWorkspace({
             </>
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
-          <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : classroomSubmissionLabel(task))}</strong>
+          <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : submissionSummary(task))}</strong>
           <button className="cw-primary" disabled={!canSubmit||busy} onClick={event=>void previewWork(event.currentTarget)}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
@@ -590,10 +593,10 @@ function TaskWorkspace({
       )}
       {confirming && <PracticeConfirmDialog native title="确认提交作业"
         kicker={d.className+" · 题面 v"+d.revision+" · 第 "+(history.length+1)+" 次提交"}
-        description={"以下内容将提交给教师批阅。"+classroomSubmissionLabel(task)}
+        description={"以下内容将提交给教师批阅。"+submissionSummary(task)}
         cancelLabel="返回检查" confirmLabel="确认提交" busy={busy} confirmDisabled={!canSubmit || !artifact}
         onCancel={cancelSubmit} onConfirm={()=>void submit()}>
-        <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
+        <SelectedInputs task={task} sources={d.outputSources} selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
         {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
         {error && <p role="alert">{error}</p>}
       </PracticeConfirmDialog>}
@@ -603,7 +606,7 @@ function TaskWorkspace({
             <h2>更换工作流</h2>
             <button disabled={busy} onClick={() => setWorkPicker(false)}>关闭</button>
           </header>
-          <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{classroomSubmissionLabel(task)}</p>
+          <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{submissionSummary(task)}</p>
           <WorkChoices api={workflowApiV2} source="portfolio" search={workSearch}
             empty={<p>还没有可用作品。可以先编辑当前工作流或新建一个作品。</p>}>
             {items => (

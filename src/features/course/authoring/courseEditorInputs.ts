@@ -80,3 +80,16 @@ export function retainCourseEditorInputs(scope: Scope | undefined, revision: num
     discardCourseEditorInputs(scope);
   }
 }
+
+// New-course text lives only until creation or explicit discard. No course
+// has an empty identifier, so this cannot be restored by an existing editor.
+export type NewCourseText = { title:string; goal:string; description:string };
+export function readNewCourseText(actor:string):NewCourseText {
+  const item=read(keyFor(actor,""));
+  return {title:item?.title??"",goal:item?.targetOutcome??"",description:item?.buffers.description??""};
+}
+export function keepNewCourseText(actor:string, text:NewCourseText) {
+  retainCourseEditorInputs({actor, courseId:"", courseRevision:""},0,{title:"",targetOutcome:""},{
+    info:{title:text.title,targetOutcome:text.goal}, buffers:text.description?{description:text.description}:{},
+  });
+}

@@ -124,6 +124,9 @@ export function ChapterCanvasTools({
               title="编辑章名"
               onClick={() => actions.editName(frame.id)}
             />
+            {actions.openChapterIds && <small className="st-scope" data-open={actions.openChapterIds.includes(frame.id)}>
+              {actions.openChapterIds.includes(frame.id)?"草稿开放":"草稿未开放"}
+            </small>}
             <div className="st-chapter-heading-controls">
               <button
                 draggable

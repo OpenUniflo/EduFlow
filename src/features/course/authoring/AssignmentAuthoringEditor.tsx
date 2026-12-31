@@ -1,8 +1,13 @@
+import {submissionSummary} from "../practice/resultPresentation";
+import {usePracticePreview} from "../classroom/practicePreviewContext";
+import {PreviewBadge} from "@/shared/ui/PreviewBadge";
+import {PracticeInputRequirements} from "../classroom/PracticeInputRequirements";
+import "./practiceForm.css";
 import { completionCriterion, completionLabel, DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import { sortAssignments } from "@/features/material/materialOrdering";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { settingsSchema } from "../classroom/practiceSettings";
-import { classroomSubmissionLabel, taskChoiceTitles } from "../classroom/labels";
+import { taskChoiceTitles } from "../classroom/labels";
 import "../classroom/classroom.css";
 import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
@@ -34,6 +39,14 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const [minutes, setMinutes] = useState(String(focus?.estimatedMinutes ?? 20));
   const [contract,setContract]=useState<OutputContract>(focus?.outputContract ?? {outputs:[],references:[]});
   const [criterion,setCriterion]=useState(focus?completionCriterion(focus.completionCriterion):DEFAULT_PRACTICE_CRITERION);
+  const sample=usePracticePreview();
+  const [submit,requireSubmission]=useState(()=>!dialog || !sample || !!focus && sample.requiresSubmission(courseId,focus.id));
+  const [confirmType,askType]=useState(false);
+  // Outputs refer to different schemas in each mode. Keep the other draft
+  // in this editor only. Never save workflow ports as plain answers.
+  const otherContract=useRef<OutputContract>({outputs:[],references:[]});
+  const [confirmDelivery,askDelivery]=useState(false);
+  const priorResults=useRef(false);
   const [practiceOnly, setPracticeOnly] = useState(!!focus?.pointPlacement);
   const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
@@ -64,14 +77,30 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     el.querySelector<HTMLElement>('[data-field="'+(initialField || "title")+'"]')?.focus();
     return () => { el.close(); if(trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll:true}); };
   },[modalMode,initialField]);
+  const previousType=useRef(workflow);
+  useLayoutEffect(()=>{
+    if(previousType.current===workflow)return;
+    previousType.current=workflow;
+    const body=modal.current?.querySelector<HTMLElement>(".cw-task-scroll");
+    if(body){
+      body.scrollTop=0;
+      body.querySelector<HTMLElement>('[data-field="title"]')?.focus({preventScroll:true});
+    }
+  },[workflow]);
   const requestClose=()=>{ if(!saving){ if(dirty)askClose(true); else dialog?.close(); } };
-  const create = async () => {
+  useLayoutEffect(()=>{
+    if(settings.submissionMode==="results" && (settings.resultFields?.length || settings.includeDefinition))priorResults.current=true;
+  },[settings]);
+  const create = async (confirmed=false) => {
     if(saving)return;
     if (!title.trim()) {setError("请填写任务名称。");askClose(false);modal.current?.querySelector<HTMLInputElement>('[data-field="title"]')?.focus();return;}
     if (!dialog && (!description.trim() || !expectedOutput.trim())){setError("请填写任务说明和预期产出。");return;}
     if (!dialog && workflow && (!criteria.trim()||!template||(!coursePreviewEnabled && !settingsSchema.safeParse(settings).success))){setError("请补全工作流、案例、运行次数和任务要求。");return;}
-    if(studio && settings.guidance?.criteria.some(c=>!c.name.trim())){
+    if(submit && studio && settings.guidance?.criteria.some(c=>!c.name.trim())){
       setError("请填写每一项任务要求的名称。");return;
+    }
+    if(dialog && workflow && !confirmed && priorResults.current && settings.submissionMode!=="results"){
+      askDelivery(true);return;
     }
     setError("");
     const assignmentId = editId || `assignment-${crypto.randomUUID()}`;
@@ -100,7 +129,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     const next=applyAssignmentEdit(assignments,coverages,assignment,coverage,!!editId,editsCompletion);
     const saved=await onChange(next.assignments,next.coverages);
     if (saved===false || (dialog && !saved)) {setError("草稿未保存，请核对后再试。");askClose(false);return;}
-    if(dialog){dialog.close();return;}
+    if(dialog){sample?.setRequiresSubmission(courseId,assignmentId,submit);dialog.close();return;}
     } catch (e) {setError((e as Error).message);askClose(false);return;} finally {setSaving(false);}
     if (focus) return;
     setEditId("");setSettings(fresh());setCriterion(DEFAULT_PRACTICE_CRITERION);
@@ -130,10 +159,15 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const linkedElsewhere = focus && coverages.some(c=>c.assignmentId===focus.id && c.nodeId!==knowledgeId);
   const placement = dialog?.allowPracticeOnly && !linkedElsewhere && <label><input type="checkbox" checked={practiceOnly}
       onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>;
+  const submitSetting=sample && dialog && <div className="cw-preview-rule">
+    <PreviewBadge description="本次设置只在示例预览里生效。"/>
+    <label><input type="checkbox" checked={submit} onChange={e=>{requireSubmission(e.target.checked);markDirty(true);}}/>
+      需要提交给教师</label>
+    <p>{submit?"教师可查看提交并评价。":"无需提交，可自行练习和保存，不产生待批任务。"}</p></div>;
   const requirementsFields = <div className="course-authoring-inline-actions">
         {!practiceOnly && <label>与学习点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
-        {editsCompletion && <label>完成条件
+        {editsCompletion && submit && <label>完成条件
           <select data-field="completion" value={criterion??""} onChange={event=>setCriterion(completionCriterion(event.target.value))}>
             {!criterion && <option value="" disabled>待核对，请在发布前选择</option>}
             <option value="submitted">有效提交</option><option value="accepted">评价通过</option>
@@ -142,38 +176,49 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
         <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
       </div>;
   const content = studio ? <div onChangeCapture={()=>{markDirty(true);setError("")}}>
-  <RatingStudio settings={settings} template={template} setTemplate={setTemplate}
+  <RatingStudio showSubmission={submit} settings={settings} template={template} setTemplate={setTemplate}
     change={v=>{markDirty(true);setError("");setSettings({...v,...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
     basics={<label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
     {placement}
+    {submitSetting}
     {outputEditor}
     <details open={initialField==="completion" || needsConfirmation || undefined}><summary>提交要求与学习点设置</summary>
-      <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
+      {submit && <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>}
       {requirementsFields}
     </details></>}/>
   </div> : null
+  function changeType(next:boolean){
+    if(workflow===next)return;
+    setContract(otherContract.current);
+    otherContract.current=contract;
+    setWorkflow(next);
+  }
   const taskType = <select data-field="type" aria-label="任务类型" value={workflow ? "workflow" : "instruction"}
-    onChange={event => { markDirty(true); setError(""); setWorkflow(event.target.value === "workflow"); }}>
+    onChange={event => { markDirty(true); setError(""); const next=event.target.value==="workflow";
+      if(contract.outputs.length || contract.references.length || workflow && !next &&
+        (template || settings.cases.length || settings.resultFields?.length || focus?.mode==="workflow"))askType(true);
+      else changeType(next); }}>
     <option value="instruction">一般实践</option>
     <option value="workflow">工作流实践</option>
   </select>;
   const fields = <section className={dialog ? "cw-practice-fields" : "atlas-drawer-section"}
     onChangeCapture={()=>{markDirty(true);setError("");}}>
     {!dialog && <><h3>实践任务</h3>{openTask ? <button className="atlas-secondary" onClick={()=>openTask()}>新建任务</button> : <label>任务类型{taskType}</label>}</>}
-    {dialog && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
+    {submit && dialog && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
     <div className="course-authoring-field">
       {!openTask && <><label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
-      <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
+      {submit && <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>}
       <label>预期产出<input data-field="output" value={expectedOutput} onChange={(event) => setExpectedOutput(event.target.value)} placeholder="预期输出" /></label>
-      <label>{workflow?"任务要求":"评价标准"}<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>
+      {submitSetting}
+      {submit && <label>{workflow?"任务要求":"评价标准"}<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>}
       {placement}
-    {outputEditor}
+      {outputEditor}
       {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
-      {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}</>}
+      {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={()=>void create()}>{editId?"保存任务修改":"添加任务"}</button>}</>}
       {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{const task=unlinked.find(row=>row.id===e.target.value);if(task)onChange(assignments,linkAssignment(coverages,task,knowledgeId,crypto.randomUUID()));}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{taskTitles.get(a.id)??a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
     </div>
     {!dialog && !focus && (linked.length ? <div className="atlas-assignment-switcher">{linked.map((assignment) => {
@@ -198,25 +243,35 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       </div>
       <button aria-label="关闭任务窗口" disabled={saving} onClick={requestClose}>关闭</button></header>
     <div className="cw-task-scroll">{content??fields}</div>
+    {confirmDelivery && <Modal title="保存新的提交方式？" close={()=>askDelivery(false)} footer={<>
+      <button onClick={()=>askDelivery(false)}>继续编辑</button>
+      <button className="cw-primary" onClick={()=>{askDelivery(false);void create(true)}}>确认保存</button></>}>
+      <p>保存后将移除原来选择的结果字段及相关提交设置。切回“按案例提交选定结果”可恢复本次配置。已发布版本不受影响。</p></Modal>}
+    {confirmType && <Modal title={workflow?"改为一般实践？":"改为工作流实践？"} close={()=>askType(false)} footer={<>
+      <button onClick={()=>askType(false)}>取消</button>
+      <button className="cw-primary" onClick={()=>{askType(false);changeType(!workflow);}}>{workflow?"改为一般实践":"改为工作流实践"}</button></>}>
+      <p>名称、说明和预期产出会保留。{workflow?"保存为一般实践后将移除工作流、案例和交付设置。":""}两种实践的成果设置分别保留，保存前可切回。</p></Modal>}
     {!studio && preview && <Modal title={title || "未命名任务"} close={() => showPreview(false)}>
-      {!workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
-      {editsCompletion && <p>{completionLabel(criterion)}</p>}
+      {submit && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
+      {submit ? editsCompletion && <p>{completionLabel(criterion)}</p> : <p>无需提交 · 自主练习</p>}
+      <PracticeInputRequirements contract={contract} sources={assignments} mode={workflow?settings.submissionMode:undefined}/>
       <h3>任务说明</h3><p>{description || "暂未填写"}</p>
-      <h3>提交要求</h3><p>{requirements || "暂未填写"}</p>
+      {submit && <><h3>提交要求</h3><p>{requirements || "暂未填写"}</p></>}
       <h3>预期产出</h3><p>{expectedOutput || "暂未填写"}</p>
-      <h3>{workflow?"任务要求":"评价标准"}</h3><p>{criteria || "暂未填写"}</p>
+      {submit && <><h3>{workflow?"任务要求":"评价标准"}</h3><p>{criteria || "暂未填写"}</p></>}
     </Modal>}
     {preview&&studio&&settings.guidance&&<Modal title={title||"未命名任务"} close={()=>showPreview(false)}>
-      {editsCompletion && <p>{completionLabel(criterion)}</p>}
-      <h3>任务说明</h3><p>{description}</p><h3>输出要求</h3><p>{expectedOutput}</p><p>{requirements}</p>
-      {settings.submissionMode && <><h3>提交内容</h3><p>{classroomSubmissionLabel(settings)}</p></>}
+      {submit ? editsCompletion && <p>{completionLabel(criterion)}</p> : <p>无需提交 · 自主练习</p>}
+      <PracticeInputRequirements contract={contract} sources={assignments} mode={workflow?settings.submissionMode:undefined}/>
+      <h3>任务说明</h3><p>{description}</p><h3>输出要求</h3><p>{expectedOutput}</p>{submit && <p>{requirements}</p>}
+      {submit && settings.submissionMode && <><h3>提交内容</h3><p>{submissionSummary(settings)}</p></>}
       {settings.resource&&<><h3>参考资料</h3><p>{settings.resource}</p></>}
       <h3>测试案例</h3>{settings.cases.map(c=><p key={c.id}><b>{c.name}</b>　{valueSummary(c.input,settings.inputSchema)}</p>)}
-      <h3>任务要求</h3>
-      {settings.guidance.criteria.map(c=><p key={c.id}><b>{c.name}</b>　{c.description}</p>)}</Modal>}
+      <h3>{submit?"任务要求":"自查要点"}</h3>
+      {settings.guidance.criteria.filter(c=>c.name.trim()).map(c=><p key={c.id}><b>{c.name}</b>　{c.description}</p>)}</Modal>}
     <footer>{studio&&error&&<p role="alert">{error}</p>}{dialog.error && <p role="alert">{dialog.error}</p>}
       {confirmClose ? <><strong>保留这次修改？</strong><button onClick={()=>askClose(false)}>继续编辑</button><button disabled={saving} onClick={dialog.close}>放弃修改</button></>
         : <button disabled={saving} onClick={requestClose}>取消</button>}
-      <button className="cw-primary" disabled={saving} onClick={create}>{saving?"正在保存…":"保存草稿"}</button></footer>
+      <button className="cw-primary" disabled={saving} onClick={()=>void create()}>{saving?"正在保存…":"保存草稿"}</button></footer>
   </dialog>;
 }

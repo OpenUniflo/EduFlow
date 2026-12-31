@@ -107,6 +107,12 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
     el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));
   });
   expect(host.querySelector("button")?.disabled).toBe(true);
+  if(source==="class") {
+    const gaps=host.querySelectorAll<HTMLAnchorElement>(".cw-review-gaps a");
+    expect(Array.from(gaps,a=>a.textContent)).toEqual(["第 1 项判定","第 1 项依据","教师总评"]);
+    await act(async()=>gaps[1].click());
+    expect(document.activeElement).toBe(host.querySelector("textarea"));
+  }
   await change(host.querySelector("select")!,"需修改");
   expect(host.querySelector("button")?.disabled).toBe(true);
   await change(host.querySelector("textarea")!,"Sample feedback");
@@ -115,13 +121,21 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   await render(form("teacher"));
   expect(host.querySelector("textarea")?.value).toBe("Sample feedback");
   if(source==="class")await change(host.querySelectorAll("textarea")[1],"Retry");
-  const save=()=>act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!.click());
+  expect(host.querySelector(".cw-review-gaps a")).toBeNull();
+  const save=()=>act(async()=>{
+    const action=Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!;
+    action.click();
+    if(source==="class")action.click();
+  });
   const endpoint=source==="platform"?api:send;
+  endpoint.mockClear();
   endpoint.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await save();
   expect(host.querySelector("[role=alert]")?.textContent).toContain("未收到保存结果");
   expect(saved).not.toHaveBeenCalled();
+  if(source==="class") expect(document.activeElement).toBe(host.querySelector("[role=alert]"));
   await save();
+  expect(endpoint).toHaveBeenCalledTimes(2);
   const calls=endpoint.mock.calls;
   expect(calls[calls.length-1]).toEqual(calls[calls.length-2]);
   expect(saved).toHaveBeenCalledOnce();

@@ -1,5 +1,5 @@
 import { DocumentSegmentContent } from "@/features/material/reader/DocumentMaterialViewer";
-import { practiceLabel, pointLabel } from "./labels";
+import { coursePositionLabel, practiceLabel, pointLabel } from "./labels";
 import { Fragment, type ComponentProps, type ReactNode } from "react";
 import { BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
 import { TaskOutputs } from "./courseSurface";
@@ -37,6 +37,7 @@ export function CourseNodeReading({
   openTask,
   taskStates,
   taskTitles,
+  independent,
   openNode,
   previousTasks,
   tasksOnly,
@@ -50,6 +51,7 @@ export function CourseNodeReading({
   openTask(id: string): void;
   openNode(id: string): void;
   taskTitles?: ReadonlyMap<string,string>;
+  independent?: Pick<ReadonlySet<string>, "has">;
   tasksOnly?: boolean;
   outputs?:Omit<ComponentProps<typeof TaskOutputs>,"id"|"map">;
   progress?: string;
@@ -75,7 +77,7 @@ export function CourseNodeReading({
     <article className="course-reading">
       <div className="cr-eyebrow">
         <BookOpen size={15} />第 {chapter + 1} 章 ·{" "}
-        {map.chapters[chapter]?.title}{lessonTitle && " · "+lessonTitle}
+        {coursePositionLabel(map.chapters[chapter]?.title, lessonTitle === node.title ? undefined : lessonTitle)}
       </div>
       <h2>{node.title}</h2>
       {outputs ? <small>{outputs.issue ?? (tasks.length?"选择实践查看作品、提交和评价":"本学习点暂无已发放的实践任务")}</small> :
@@ -95,7 +97,8 @@ export function CourseNodeReading({
             {node.materials.map((m) => (
               <details key={m.id}>
                 <summary>
-                  <FileText size={15} /> {m.title} · v{m.version ?? 1}
+                  <FileText size={15} /> {m.title}{m.version != null && " · v" + m.version}
+                  <small>{openMaterial ? "打开全文" : "仅可读节选"}</small>
                 </summary>
                 {!openMaterial && m.segments?.length ? m.segments.map(segment =>
                   <article key={segment.id} className="cr-material" data-segment-id={segment.id}>
@@ -120,7 +123,7 @@ export function CourseNodeReading({
             <Workflow size={16} />
             <span>
               {taskTitles?.get(t.id) ?? t.title}
-              {t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
+              {!independent?.has(t.id) && t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
               {taskStates ? " · " + (taskStates.get(t.id) ?? "尚未布置") : ""}
             </span>
             <ChevronRight size={14} />

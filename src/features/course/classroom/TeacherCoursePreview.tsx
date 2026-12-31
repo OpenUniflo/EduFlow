@@ -17,6 +17,9 @@ import {SimulationInputFields} from "./SimulationInputFields";
 import type {PreviewTask} from "./simulationIssues";
 import {SimulationOriginals} from "./SimulationOriginals";
 import {draftTask,simulateCourse,type SimulationFacts} from "./courseSimulation";
+import PracticePreview from "./PracticePreview";
+import {practicePosition} from "./TaskRound";
+import {privatePracticeLabel,usePracticePreview,withPrivatePlacements} from "./practicePreviewContext";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
 export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version,tools,memory,back,className}:{
@@ -34,9 +37,14 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     const task=draftTask(runtime,snapshot,key);
     return task?[task]:[];
   });
-  const taskTitles=taskChoiceTitles(tasks);
+  const sample=usePracticePreview();
+  const independent=sample && source?.independent?.filter(t=>t.courseId===id && !tasks.some(a=>a.id===t.id)) || [];
+  const privateIds=new Set(independent.map(t=>t.id));
+  const taskTitles=taskChoiceTitles([...tasks,...independent]);
   const activity=simulationActivities(snapshot,paths,source?.micro);
-  const {progress,map,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
+  const {progress,map:issuedMap,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
+  const map=withPrivatePlacements(issuedMap,snapshot,privateIds);
+  for(const taskId of privateIds)taskStates.set(taskId,privatePracticeLabel);
   const relations=relationView(map, undefined, tasks);
   const showOutputs=courseViewState(params,"tree")==="tree" && relationLayer.output;
   const query=new URLSearchParams(params);
@@ -77,6 +85,10 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     if(task)next.set("task",task);
     setParams(next,{replace:true});
   }
+  const exercise=independent.find(t=>t.id===params.get("task") && available.some(item=>item.id===t.id));
+  if(exercise && selection.selected && !selection.missing)return <PracticePreview practice={{task:exercise}}
+    className={className??"学生视角"} close={()=>inspect(key)}
+    position={practicePosition(selection.selected,point?.title)} />;
   if(task)return <TeacherTaskPreview key={JSON.stringify([task.id,frozen && facts.originals?.[frozen.releaseId]])} draft={task} initialRelease={issued?version:undefined}
     frozen={frozen?{id:frozen.releaseId,className:className??"班级",roundNumber:frozen.roundNumber}:undefined}
     catalogVersion={plan?.source==="catalog"?String(plan.revision):undefined}
@@ -92,7 +104,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
       relationControl={<RelationSwitch layer={relationLayer} simulation relations={relations} map={map}
         inspect={(id,place)=>inspect(id,undefined,undefined,place)}/>}
       tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles} independent={privateIds}
         outputs={showOutputs?{relations,issue:"只读模拟 · 不读取学生私人版本",inspect:(id,place)=>inspect(id,undefined,undefined,place)}:undefined}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={[classPointLabel(progress,key),
           pointTimeLabel(progress.times?.[key],step=>"模拟第 "+step+" 步")].filter(Boolean).join(" · ")}

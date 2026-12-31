@@ -254,3 +254,57 @@ it("only revokes the reviewed output version after a fresh confirmation",async()
     vi.unstubAllGlobals();
   }
 });
+
+it("retains personal versions without selection, withdrawal or draft controls once submitted",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const item=snapshot(1);
+  list.mockReturnValue({data:{outputs:[item]}});
+  request.mockReset();
+  const props={owner:"student",d:{id:"origin",releaseId:"edition",started:true,latest:{id:"s",status:"submitted"},
+    task:{id:"source",outputContract:{outputs:[{id:"result",name:"Sample",type:"workflow"}],
+      references:[{taskId:"source",input:"demo",outputId:"result",required:true}]}}},
+    linked:{selected:{demo:{version:item,body:item.body}}},onSelect:vi.fn()} as unknown as ComponentProps<typeof PracticeOutputs>;
+  try{
+    await act(async()=>root.render(<MemoryRouter><PracticeOutputs {...props}/></MemoryRouter>));
+    expect(host.textContent).toContain("Sample");
+    expect(host.textContent).not.toMatch(/选用此版|已选用|取消引用|撤销成果|预览并保存/);
+    expect(request).not.toHaveBeenCalled();
+  }finally{
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("applies a slow snapshot to the live draft and discards callbacks removed during the read",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const item=snapshot(2);
+  list.mockReturnValue({data:{outputs:[item]}});
+  const props={owner:"student",d:{id:"task",releaseId:"edition",started:true,
+    task:{outputContract:{outputs:[],references:[{taskId:"source",input:"draft",outputId:"result",required:true}]}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
+  let finish:()=>void=()=>{};
+  request.mockReset().mockImplementation(()=>new Promise(resolve=>{
+    finish=()=>resolve({outputs:[item]});
+  }));
+  const render=(select?:typeof props.onSelect)=>act(async()=>root.render(<PracticeOutputs {...props} onSelect={select}/>));
+  const choose=()=>act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="选用此版")!.click());
+  const first=vi.fn(),edited=vi.fn();
+  try {
+    await render(first);
+    await choose();
+    await render(edited);
+    await act(async()=>finish());
+    expect(first).not.toHaveBeenCalled();
+    expect(edited).toHaveBeenCalledOnce();
+    await choose();
+    await render();
+    await act(async()=>finish());
+    expect(edited).toHaveBeenCalledOnce();
+  } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

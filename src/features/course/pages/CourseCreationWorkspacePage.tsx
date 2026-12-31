@@ -1,3 +1,4 @@
+import { useNewCourseText } from "./useNewCourseText";
 import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { ArrowLeft, Bot, Check, ChevronRight, FileText, GitCompare, Network, Rocket, Sparkles, Upload, X } from "lucide-react";
@@ -28,10 +29,10 @@ const stageLabels = ["学习需求", "要学什么", "课程结构", "内容准�
 const stageOutputLabels = ["需求卡", "学习范围", "课程结构预览", "学习内容计划", "已保存的草稿", "最终课程预览"];
 
 function proposalFor(stage: CourseCreatorStage, title: string, operations: CourseCreatorOperation[]): CourseCreatorProposal {
-  return { id: crypto.randomUUID(), stage, title, summary: "手动修改与助手修改使用同一套提议、校验与应用流程。", operations };
+  return { id: crypto.randomUUID(), stage, title, summary: "请核对以下改动，确认后会更新课程蓝图。", operations };
 }
 function operationLabel(operation: CourseCreatorOperation, titleById: Map<string, string>) {
-  if (operation.type === "setRequirement") return `修改 ${operation.field}：${operation.value}`;
+  if (operation.type === "setRequirement") return `修改${{goal:"课程目标",learnerFoundation:"学习者基础",timeConstraint:"时间约束"}[operation.field]}：${operation.value}`;
   if (operation.type === "setPreferences") return `学习偏好：${operation.values.join("、") || "未指定"}`;
   if (operation.type === "includeKnowledge") {
     const role = operation.role === "target" ? "目标" : "可选";
@@ -59,6 +60,9 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
   const navigate = useNavigate();
   const location = useLocation();
   const routeParams = new URLSearchParams(location.search); const briefMessageId = routeParams.get("briefId"); const teacherCourseId=routeParams.get("courseId"); const isTeacher=entryMode==="teacher";
+  const creation=useNewCourseText(session.userId);
+  const newTeacher=isTeacher&&!teacherCourseId;
+  const initialGoal=newTeacher?creation.text.goal:"";
   const localBriefId = browserAI && !isTeacher ? routeParams.get("localBriefId") : null;
   const initialFiles = ((location.state as { files?: File[] } | null)?.files ?? []);
   const [files, setFiles] = useState<File[]>(initialFiles);
@@ -178,8 +182,8 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
     if (!brief || design || !recoveryChecked) return;
     const base = createInitialCourseDesign(brief, graph, sourceRuntime, files.map((file) => file.name));
     const initial = persistedRuntime ? restoreCourseCreatorDesign(base, persistedRuntime, graph) : checkpoint ? {...base,...checkpoint.design,assets:{...base.assets,...checkpoint.design.assets}} : base;
-    setDesign(initial); setManualGoal(initial.requirements.goal); setManualFoundation(initial.requirements.learnerFoundation); setManualTime(initial.requirements.timeConstraint); setManualPreferences(initial.requirements.preferences.join("，"));setManualTargetId(initial.scope.targetKnowledgeIds[0]??"");
-  }, [brief, design, files, graph, persistedRuntime, recoveryChecked, sourceRuntime, checkpoint]);
+    setDesign(initial); setManualGoal(initialGoal||initial.requirements.goal); setManualFoundation(foundationText(initial.requirements.learnerFoundation)); setManualTime(initial.requirements.timeConstraint); setManualPreferences(initial.requirements.preferences.join("，"));setManualTargetId(initial.scope.targetKnowledgeIds[0]??"");
+  }, [brief, design, files, graph, persistedRuntime, recoveryChecked, sourceRuntime, checkpoint,initialGoal]);
   useEffect(() => {
     const referenceMaterialNames = files.map((file) => file.name);
     setDesign((current) => current ? {
@@ -221,6 +225,14 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
   async function applyPending() {
     if (!pendingProposal || !proposedDesign || !proposedValidation?.valid) return;
     if(publishing || !await saveCheckpoint(proposedDesign,stageIndex,invalidateConfirmedThrough(confirmedThrough,stageIndex)))return;
+    if(pendingProposal.stage==="requirements"){
+      setManualGoal(proposedDesign.requirements.goal);
+      setManualFoundation(foundationText(proposedDesign.requirements.learnerFoundation));
+      setManualTime(proposedDesign.requirements.timeConstraint);
+      setManualPreferences(proposedDesign.requirements.preferences.join("，"));
+      if(newTeacher)creation.change({goal:proposedDesign.requirements.goal});
+    }
+    setAssistantError("");
     setDesign(proposedDesign); setPendingProposal(null); setConfirmedThrough((value) => invalidateConfirmedThrough(value, stageIndex));
   }
   async function askAssistant() {
@@ -273,7 +285,7 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
     try {
       if(isTeacher){
         const courseId=draftCourseId??(await apiRequest<{courseId:string}>("/api/courses",{method:"POST",body:JSON.stringify({title:design.requirements.goal,description:design.requirements.goal,targetOutcome:design.requirements.goal})})).courseId;
-        if(!draftCourseId)setDraftCourseId(courseId);
+        if(!draftCourseId){setDraftCourseId(courseId);creation.clear();}
         const outline=createCoursePreviewRuntime(design,courseId);
         const {runtime,state}=coursePreviewEnabled
           ? teacherDraft(outline,graph,persistedRuntime && teacherState ? {runtime:persistedRuntime,state:teacherState} : undefined)
@@ -347,11 +359,24 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
   const previewHref=draftCourseId?(isTeacher?`/courses/${draftCourseId}?experience=design&creator=teacher`:`/courses/${draftCourseId}`):"";
   const completedHref=draftCourseId?(isTeacher?`/courses/${draftCourseId}?experience=design`:`/courses/${draftCourseId}`):"";
 
+  const waiting = pendingProposal && pendingProposal.operations.length>0;
+  const pendingStatus = waiting ? (proposedValidation?.valid ? "提议检查通过，请确认并应用" : proposedValidation?.fatal[0]) : null;
+  const missingGoal = !manualGoal.trim();
+  const missingTarget = !manualTargetId && !design.scope.targetKnowledgeIds.length;
+  const draftChanged=stage==="requirements" && (manualGoal.trim()!==design.requirements.goal.trim()
+    || manualTime.trim()!==design.requirements.timeConstraint.trim()
+    || manualFoundation.trim()!==foundationText(design.requirements.learnerFoundation).trim()
+    || manualPreferences!==design.requirements.preferences.join("，")
+    || Boolean(manualTargetId && !design.scope.targetKnowledgeIds.includes(manualTargetId)));
+  const checkMessage=stage==="requirements" && !waiting && (missingGoal||missingTarget)
+    ? (missingGoal?"请填写课程目标":"请选择核心学习内容")
+    : pendingStatus??(draftChanged?"已修改需求，请生成修改提议":validation.fatal[0] ?? validation.warnings[0] ?? "当前阶段检查通过");
   return <main className="atlas-page-shell creator-page"><div className="creator-shell">
-    <header className="creator-heading"><div><span className="atlas-kicker">六步课程创建 · {isTeacher?"标准课程":"个人课程"}</span><h1>{design.requirements.goal||"创建一门标准课程"}</h1><p>参考课程和资料只帮助你做决定，不会改变六步流程；没有资料也可以完成创建。</p></div>{draftCourseId ? <span className={`creator-lifecycle ${published ? "published" : "draft"}`}>{published ? "已发布" : "课程草稿"}</span> : null}</header>
+    <header className="creator-heading"><div><span className="atlas-kicker">六步课程创建 · {isTeacher?"标准课程":"个人课程"}</span><h1>{newTeacher && creation.text.title || design.requirements.goal||"创建一门标准课程"}</h1>
+      {newTeacher&&!draftCourseId&&<button className="atlas-secondary" disabled={publishing} onClick={()=>navigate("/teaching/create/blank")}>带上课名和目标，切换为空白建课</button>}<p>参考课程和资料只帮助你做决定，不会改变六步流程；没有资料也可以完成创建。</p></div>{draftCourseId ? <span className={`creator-lifecycle ${published ? "published" : "draft"}`}>{published ? "已发布" : "课程草稿"}</span> : null}</header>
     <nav className="creator-stepper" aria-label="课程创建步骤">{stageLabels.map((label, index) => <button key={label} className={`${index === stageIndex ? "active" : ""} ${index <= confirmedThrough ? "done" : ""}`} disabled={index > Math.max(stageIndex, confirmedThrough + 1)} onClick={() => { setStageIndex(index); setPendingProposal(null); }}><i>{index <= confirmedThrough ? <Check size={13}/> : index + 1}</i><span>{label}<small>{stageOutputLabels[index]}</small></span>{index < 5 ? <ChevronRight size={14}/> : null}</button>)}</nav>
     <div className="creator-workspace"><section className="creator-result glass-v2">
-      {stage === "requirements" ? <RequirementsResult design={design} sourceTitle={sourceRuntime?.course.title} files={files} goldenReference={goldenReference} knowledgeOptions={graph.nodes.filter((node)=>node.status==="active")} manual={{ goal: manualGoal, foundation: manualFoundation, time: manualTime, preferences: manualPreferences,targetId:manualTargetId }} setManual={{ goal: setManualGoal, foundation: setManualFoundation, time: setManualTime, preferences: setManualPreferences,targetId:setManualTargetId }} queue={queueManualRequirements} setFiles={setFiles}/> : null}
+      {stage === "requirements" ? <RequirementsResult design={design} sourceTitle={sourceRuntime?.course.title} files={files} goldenReference={goldenReference} knowledgeOptions={graph.nodes.filter((node)=>node.status==="active")} manual={{ goal: manualGoal, foundation: manualFoundation, time: manualTime, preferences: manualPreferences,targetId:manualTargetId }} invalidate={()=>setPendingProposal(null)} setManual={{ goal: (goal:string)=>{setManualGoal(goal);if(newTeacher&&!draftCourseId)creation.change({goal})}, foundation: setManualFoundation, time: setManualTime, preferences: setManualPreferences,targetId:setManualTargetId }} queue={queueManualRequirements} setFiles={setFiles}/> : null}
       {stage === "scope" ? <ScopeResult design={design} sourceRuntime={sourceRuntime} sourceDiff={sourceDiff} sourceCount={sourceIds.size} titleById={titleById} setProposal={setPendingProposal}/> : null}
       {stage === "structure" ? <StructureResult design={design} graphData={graphData!} titleById={titleById} setProposal={setPendingProposal}/> : null}
       {stage === "assets" ? <AssetsResult design={design} includedIds={includedIds} executableMicroKnowledgeIds={executableMicroKnowledgeIds} titleById={titleById} files={files} sourceRuntime={sourceRuntime} setProposal={setPendingProposal}/> : null}
@@ -361,18 +386,27 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
       {stage === "publish" ? <PublishResult runtime={displayRuntime} graphData={displayGraphData} assetAudit={assetAudit} validation={publishValidation}/> : null}
       {pendingProposal && proposedValidation ? <ProposalPreview proposal={pendingProposal} validation={proposedValidation} titleById={titleById} cancel={() => setPendingProposal(null)} apply={applyPending}/> : null}
     </section>
-    <aside className="creator-assistant glass-v2"><header><Bot/><span><strong>EduFlow Assistant</strong><small>同一个全局助手 · {stageLabels[stageIndex]}阶段</small></span></header><div className="creator-assistant-context"><span>当前产物</span><strong>{stageOutputLabels[stageIndex]}</strong><small>助手先生成提议和预览，校验通过并经你确认后才会应用。</small></div><p>{isTeacher?"教师手动入口使用同一套提议、预览、校验与应用流程；完成草稿后可进入高级设计模式。":["澄清目标、基础、限制与偏好。", "缩放学习点范围；只引用真实可见的学习点。", "调整章节与教学顺序；不修改学习点的前置事实。", "解释资源缺口；缺失资源不阻止创建。", "检查草稿与校验结果；不能自行落库。", "解释发布提醒；不能自行发布。"][stageIndex]}</p><textarea disabled={isTeacher} value={assistantInput} onChange={(event) => setAssistantInput(event.target.value)} placeholder={isTeacher?"教师入口暂不伪造助手简报；请使用左侧正式手动提议。":stageIndex === 1 ? "例如：内容太多，只保留做出第一个模型必须学的" : stageIndex === 2 ? "例如：不要先讲太多理论，早点让我完成第一次实践" : "告诉助手你想怎样微调当前阶段"}/><button className="atlas-primary" disabled={isTeacher||assistantBusy || !assistantInput.trim()} onClick={() => void askAssistant()}>{assistantBusy ? "正在生成修改提议…" : "生成修改提议"}</button>{assistantError ? <p role="alert" className="creator-assistant-error">{assistantError}</p> : null}<small>助手不直接修改数据库，也不能替你发布。</small></aside></div>
+    <aside className="creator-assistant glass-v2"><header><Bot/><span><strong>EduFlow Assistant</strong><small>同一个全局助手 · {stageLabels[stageIndex]}阶段</small></span></header><div className="creator-assistant-context"><span>当前产物</span><strong>{stageOutputLabels[stageIndex]}</strong><small>助手先生成提议和预览，校验通过并经你确认后才会应用。</small></div><p>{isTeacher?"填写课程要求后生成修改提议。确认并应用后，才能继续下一步。":["澄清目标、基础、限制与偏好。", "缩放学习点范围；只引用真实可见的学习点。", "调整章节与教学顺序；不修改学习点的前置事实。", "解释资源缺口；缺失资源不阻止创建。", "检查草稿与校验结果。", "解释发布提醒；不能自行发布。"][stageIndex]}</p><textarea disabled={isTeacher} value={assistantInput} onChange={(event) => setAssistantInput(event.target.value)} placeholder={isTeacher?"请使用课程蓝图中的手动修改需求。":stageIndex === 1 ? "例如：内容太多，只保留做出第一个模型必须学的" : stageIndex === 2 ? "例如：不要先讲太多理论，早点让我完成第一次实践" : "告诉助手你想怎样微调当前阶段"}/><button className="atlas-primary" disabled={isTeacher||assistantBusy || !assistantInput.trim()} onClick={() => void askAssistant()}>{assistantBusy ? "正在生成修改提议…" : "生成修改提议"}</button>{assistantError ? <p role="alert" className="creator-assistant-error">{assistantError}</p> : null}<small>所有改动需由你确认，发布前请再核对。</small></aside></div>
     <footer className="creator-footer">{!isTeacher && !draftCourseId && (briefMessageId || localBriefId) && design && <button type="button" className="atlas-secondary" disabled={publishing || Boolean(pendingProposal)} onClick={async () => {
       if (!await saveCheckpoint(design, stageIndex, confirmedThrough)) return;
       if (localBriefId) navigate("/?" + new URLSearchParams({ object: "brief", objectMessageId: localBriefId }));
       else if (briefMessageId) navigate("/?" + new URLSearchParams({ object: "brief", objectMessageId: briefMessageId, session: briefSession }));
-    }}>{localBriefId ? "保存到浏览器并返回简报" : "保存并回对话"}</button>}<button className="atlas-secondary" disabled={stageIndex === 0 || published} onClick={() => { setStageIndex((value) => Math.max(0, value - 1)); setPendingProposal(null); }}><ArrowLeft size={15}/>返回修改</button><span>{validation.fatal[0] ?? validation.warnings[0] ?? "当前阶段通过确定性检查"}</span>{stageIndex < 4 ? <button className="atlas-primary" disabled={publishing || !validation.valid || Boolean(pendingProposal)} onClick={confirmAndContinue}>确认{stageLabels[stageIndex]}并继续<ChevronRight size={15}/></button> : stageIndex === 4 ? draftCourseId ? <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开课程草稿</button><button className="atlas-secondary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在保存…" : "保存当前修改"}</button><button className="atlas-primary" onClick={() => { setConfirmedThrough(4); setStageIndex(5); }}>确认草稿，进入最后检查<ChevronRight size={15}/></button></> : <button className="atlas-primary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在创建课程草稿…" : "创建课程草稿"}</button> : published ? <button className="atlas-primary" onClick={() => window.location.assign(completedHref)}>{isTeacher?"进入高级设计模式":"打开我的课程"}</button> : <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开草稿预览</button><button className="atlas-primary" disabled={publishing || !draftCourseId || !publishValidation?.valid || !readinessDigest} onClick={() => void publishCourse()}>{publishing ? "正在完成…" : isTeacher?"发布标准课程":"完成创建"}</button></>}</footer>
+    }}>{localBriefId ? "保存到浏览器并返回简报" : "保存并回对话"}</button>}<button className="atlas-secondary" disabled={stageIndex === 0 || published} onClick={() => { setStageIndex((value) => Math.max(0, value - 1)); setPendingProposal(null); }}><ArrowLeft size={15}/>返回修改</button><span role="status">{checkMessage}</span>
+      {stage==="requirements" && (waiting || missingGoal || missingTarget) && <button className="atlas-secondary" onClick={()=>{
+        const field=document.querySelector<HTMLElement>(waiting && proposedValidation?.valid ? ".creator-proposal .atlas-primary" : missingGoal?".creator-manual textarea":".creator-manual select");
+        const container=field?.closest("details");
+        if(container)container.open=true;
+        field?.focus();
+      }}>{waiting&&proposedValidation?.valid?"查看待应用提议":"查看缺项"}</button>}{stageIndex < 4 ? <button className="atlas-primary" disabled={publishing || !validation.valid || Boolean(pendingProposal) || draftChanged} onClick={confirmAndContinue}>确认{stageLabels[stageIndex]}并继续<ChevronRight size={15}/></button> : stageIndex === 4 ? draftCourseId ? <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开课程草稿</button><button className="atlas-secondary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在保存…" : "保存当前修改"}</button><button className="atlas-primary" onClick={() => { setConfirmedThrough(4); setStageIndex(5); }}>确认草稿，进入最后检查<ChevronRight size={15}/></button></> : <button className="atlas-primary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在创建课程草稿…" : "创建课程草稿"}</button> : published ? <button className="atlas-primary" onClick={() => window.location.assign(completedHref)}>{isTeacher?"进入高级设计模式":"打开我的课程"}</button> : <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开草稿预览</button><button className="atlas-primary" disabled={publishing || !draftCourseId || !publishValidation?.valid || !readinessDigest} onClick={() => void publishCourse()}>{publishing ? "正在完成…" : isTeacher?"发布标准课程":"完成创建"}</button></>}</footer>
   </div></main>;
 }
 
 function ResultTitle({ icon, step, title }: { icon: React.ReactNode; step: string; title: string }) { return <div className="creator-section-title">{icon}<span><small>{step}</small><h2>{title}</h2></span></div>; }
-function RequirementsResult({ design, sourceTitle, files, goldenReference, knowledgeOptions, manual, setManual, queue, setFiles }: any) {
-  return <><ResultTitle icon={<FileText/>} step="第 1 步结果" title="课程蓝图"/><div className="creator-blueprint"><span className="atlas-kicker">课程目标</span><h3>{design.requirements.goal||"请填写课程目标并选择核心学习内容"}</h3><dl><div><dt>学习者基础</dt><dd>{design.requirements.learnerFoundation}</dd></div><div><dt>时间约束</dt><dd>{design.requirements.timeConstraint}</dd></div><div><dt>学习偏好</dt><dd>{design.requirements.preferences.join(" · ") || "未指定"}</dd></div>{design.requirements.requestedAdjustments ? <div><dt>补充要求（原文）</dt><dd>{design.requirements.requestedAdjustments}</dd></div> : null}<div><dt>参考课程</dt><dd>{sourceTitle ?? "无"}</dd></div><div><dt>参考资料</dt><dd>{files.map((file: File) => file.name).join("、") || "无（可完整创建）"}</dd></div></dl>{goldenReference ? <p className="creator-reference-note"><Sparkles size={14}/>已识别示例参考「{goldenReference.sourceLabel}」；它只辅助生成提议，不会绕过六步确认。</p> : null}</div><details className="creator-manual" open={design.profile.authoringRole==="teacher"}><summary>手动修改需求</summary><label>课程目标<textarea value={manual.goal} onChange={(event) => setManual.goal(event.target.value)}/></label>{design.profile.authoringRole==="teacher"?<label>核心学习内容<select required value={manual.targetId} onChange={(event)=>setManual.targetId(event.target.value)}><option value="">请选择一个正式学习点</option>{knowledgeOptions.map((node:any)=><option key={node.id} value={node.id}>{node.title}</option>)}</select></label>:null}<label>学习者基础<input value={manual.foundation} onChange={(event) => setManual.foundation(event.target.value)}/></label><label>时间约束<input value={manual.time} onChange={(event) => setManual.time(event.target.value)}/></label><label>学习偏好<input value={manual.preferences} onChange={(event) => setManual.preferences(event.target.value)}/></label><label className="atlas-secondary creator-upload"><Upload size={14}/>添加可选 PDF<input hidden type="file" accept=".pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setFiles([file]); }}/></label><button className="atlas-secondary" onClick={queue}>生成修改提议</button></details></>;
+function foundationText(text:string){
+  return text==="按当前 Learner Context，创建前再次确认"?"按当前学习基础，创建前再次确认":text;
+}
+function RequirementsResult({invalidate, design, sourceTitle, files, goldenReference, knowledgeOptions, manual, setManual, queue, setFiles }: any) {
+  return <><ResultTitle icon={<FileText/>} step="第 1 步结果" title="课程蓝图"/><div className="creator-blueprint"><span className="atlas-kicker">课程目标</span><h3>{design.requirements.goal||"请填写课程目标并选择核心学习内容"}</h3><dl><div><dt>学习者基础</dt><dd>{foundationText(design.requirements.learnerFoundation)}</dd></div><div><dt>时间约束</dt><dd>{design.requirements.timeConstraint}</dd></div><div><dt>学习偏好</dt><dd>{design.requirements.preferences.join(" · ") || "未指定"}</dd></div>{design.requirements.requestedAdjustments ? <div><dt>补充要求（原文）</dt><dd>{design.requirements.requestedAdjustments}</dd></div> : null}<div><dt>参考课程</dt><dd>{sourceTitle ?? "无"}</dd></div><div><dt>参考资料</dt><dd>{files.map((file: File) => file.name).join("、") || "无（可完整创建）"}</dd></div></dl>{goldenReference ? <p className="creator-reference-note"><Sparkles size={14}/>已识别示例参考「{goldenReference.sourceLabel}」；它只辅助生成提议，不会绕过六步确认。</p> : null}</div><details onChangeCapture={invalidate} className="creator-manual" open={design.profile.authoringRole==="teacher"}><summary>手动修改需求</summary><label>课程目标<textarea value={manual.goal} onChange={(event) => setManual.goal(event.target.value)}/></label>{design.profile.authoringRole==="teacher"?<label>核心学习内容<select required value={manual.targetId} onChange={(event)=>setManual.targetId(event.target.value)}><option value="">请选择一个正式学习点</option>{knowledgeOptions.map((node:any)=><option key={node.id} value={node.id}>{node.title}</option>)}</select></label>:null}<label>学习者基础<input value={manual.foundation} onChange={(event) => setManual.foundation(event.target.value)}/></label><label>时间约束<input value={manual.time} onChange={(event) => setManual.time(event.target.value)}/></label><label>学习偏好<input value={manual.preferences} onChange={(event) => setManual.preferences(event.target.value)}/></label><label className="atlas-secondary creator-upload"><Upload size={14}/>添加可选 PDF<input hidden type="file" accept=".pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setFiles([file]); }}/></label><button className="atlas-secondary" onClick={queue}>生成修改提议</button></details></>;
 }
 function ScopeResult({ design, sourceRuntime, sourceDiff, sourceCount, titleById, setProposal }: any) {
   return <><ResultTitle icon={<Network/>} step="第 2 步结果" title="这门课要学什么"/>{sourceRuntime ? <div className="creator-scope-diff"><span>参考课程<strong>{sourceCount} 项学习内容</strong></span><span className="keep">保留<strong>{sourceDiff.keep.length}</strong></span><span className="remove">暂不学习<strong>{sourceDiff.remove.length}</strong></span><span className="add">新增<strong>{sourceDiff.add.length}</strong></span></div> : null}<div className="creator-scope-map">{(["targetKnowledgeIds", "prerequisiteKnowledgeIds", "optionalKnowledgeIds", "excludedKnowledgeIds"] as const).map((key) => <ScopeBucket key={key} bucketKey={key} ids={design.scope[key]} titleById={titleById} setProposal={setProposal}/>)}</div></>;
@@ -401,5 +435,5 @@ function PublishResult({ runtime, graphData, assetAudit, validation }: any) {
 }
 function ProposalPreview({ proposal, validation, titleById, cancel, apply }: any) {
   const explanation = proposal.kind === "explain" || !proposal.operations.length;
-  return <section className="creator-proposal"><header><Sparkles/><span><small>{explanation ? "说明 · 不修改内容" : "提议 · 尚未应用"}</small><h3>{proposal.title}</h3></span><button onClick={cancel} aria-label="关闭"><X size={16}/></button></header><p>{proposal.summary}</p>{explanation ? null : <><div className="creator-proposal-diff">{proposal.operations.map((operation: CourseCreatorOperation, index: number) => <span key={index}>{operationLabel(operation, titleById)}</span>)}</div><div className={validation.valid ? "creator-validation pass" : "creator-validation fatal"}><strong>确定性检查：{validation.valid ? "通过" : "未通过"}</strong>{validation.fatal.map((item: string) => <small key={item}>{item}</small>)}</div></>}<div className="creator-actions"><button className="atlas-secondary" onClick={cancel}>{explanation ? "知道了" : "取消"}</button>{explanation ? null : <button className="atlas-primary" disabled={!validation.valid} onClick={apply}>确认并应用</button>}</div></section>;
+  return <section className="creator-proposal"><header><Sparkles/><span><small>{explanation ? "说明 · 不修改内容" : "提议 · 尚未应用"}</small><h3>{proposal.title}</h3></span><button onClick={cancel} aria-label="关闭"><X size={16}/></button></header><p>{proposal.summary}</p>{explanation ? null : <><div className="creator-proposal-diff">{proposal.operations.map((operation: CourseCreatorOperation, index: number) => <span key={index}>{operationLabel(operation, titleById)}</span>)}</div><div className={validation.valid ? "creator-validation pass" : "creator-validation fatal"}><strong>提议检查：{validation.valid ? "通过" : "未通过"}</strong>{validation.fatal.map((item: string) => <small key={item}>{item}</small>)}</div></>}<div className="creator-actions"><button className="atlas-secondary" onClick={cancel}>{explanation ? "知道了" : "取消"}</button>{explanation ? null : <button className="atlas-primary" disabled={!validation.valid} onClick={apply}>确认并应用</button>}</div></section>;
 }

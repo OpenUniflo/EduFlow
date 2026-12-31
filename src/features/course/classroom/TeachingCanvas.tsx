@@ -168,17 +168,26 @@ export function TeachingCanvas({
     }
     return {...temporary,format:"eduflow.workflow",version:2};
   }
+  const [checked, check] = useState(false);
+  const [attempt, focus] = useState(0);
+  const value = sample ? { ...obj(input), ...fixed } : input;
+  const validation = validateSchemaValue(def.inputSchema, value);
+  const issue = fileLimit(value) || invalid || (!validation.valid && "请补全输入，并检查各字段的类型。");
+  function resetTrial() {
+    run(undefined);
+    setRecord(undefined);
+    focus(0);
+    check(false);
+    fail("");
+  }
   async function start() {
     try {
       fail("");
-      const value = sample ? { ...obj(input), ...fixed } : input;
-      const issue = fileLimit(value);
-      if (
-        issue ||
-        invalid ||
-        !validateSchemaValue(def.inputSchema, value).valid
-      )
-        throw Error(issue || invalid || "请补全输入，并检查各字段的类型。");
+      if (issue) {
+        check(true);
+        focus(n => n+1);
+        return;
+      }
       if(resources.length&&!prepared){configure(true);return}
       const active=prepared??pack;
       const resolved=[active.root,...active.children].map(d=>d.definition);
@@ -201,53 +210,39 @@ export function TeachingCanvas({
   const aside = panel ? (
     <aside data-wf-side-panel="" className="cw-work-panel ef-teach-trial">
       <header>
-        <strong>教学试运行</strong>
+        <strong>教学试运行 · v{def.revision}</strong>
+        {source && <button onClick={resetTrial}>返回输入</button>}
         <button onClick={() => show(false)}>关闭</button>
+        {sample && (
+          <select
+            aria-label="试运行案例"
+            value={selected}
+            onChange={(e) => {
+              resetTrial();
+              select(+e.target.value);
+              change({});
+              block("");
+            }}
+          >
+            {cases.map((c, i) => (
+              <option key={c.id} value={i}>{c.name}</option>
+            ))}
+          </select>
+        )}
       </header>
-      <div className="rf">
+      <div className="rf" key={source?.runId ?? selected}>
         <small>独立试运行，不计入作业或成绩。</small>
         {source ? (
-          <>
-            <SubmissionTrial
-              key={source.runId}
-              source={source}
-              onTrace={setRecord}
-            />
-            <button
-              onClick={() => {
-                run(undefined);
-                setRecord(undefined);
-              }}
-            >
-              返回输入
-            </button>
-          </>
+          <SubmissionTrial source={source} onTrace={setRecord} />
         ) : (
           <>
-            {sample && (
-              <>
-                <select
-                  aria-label="试运行案例"
-                  value={selected}
-                  onChange={(e) => {
-                    select(+e.target.value);
-                    change({});
-                    block("");
-                    fail("");
-                  }}
-                >
-                  {cases.map((c, i) => (
-                    <option key={c.id} value={i}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <CaseInput input={fixed} schema={def.inputSchema} />
-              </>
-            )}
+            {sample && <CaseInput input={fixed} schema={def.inputSchema} />}
             {(!sample || fields.length > 0) && (
+              <div onBlurCapture={()=>check(true)}>
               <SchemaForm
-                key={selected}
+                showValidation={checked}
+                focusPointer={validation.issues[0]?.pointer}
+                focusErrorRequest={attempt}
                 label="启动输入"
                 draftKind="run-input"
                 modeToggle="none"
@@ -269,19 +264,20 @@ export function TeachingCanvas({
                 onChange={change}
                 onInvalid={block}
               />
+              </div>
             )}
             {resources.length>0&&<>
               <small>仅使用本人的模型与工具，不会更改教学包。</small>
               <button onClick={()=>configure(true)}>{prepared?"更换试运行资源":"配置试运行资源"}</button>
               {setup&&<WorkflowTransfer api={browserApi()} request={{mode:"configure",pack:trialPack(),complete:true,trial:next=>{bind(next);fail("")},save:()=>{}}} close={()=>configure(false)}/>}
             </>}
+            {checked && issue && <p role="alert">{issue}</p>}
             {error && <p role="alert">{error}</p>}
             {(!resources.length||prepared)&&<button
               className="rf-primary"
-              disabled={!!invalid}
               onClick={() => void start()}
             >
-              开始试运行
+              {issue ? "检查试运行输入" : "开始试运行"}
             </button>}
           </>
         )}

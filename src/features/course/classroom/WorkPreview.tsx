@@ -57,8 +57,9 @@ export function WorkPreview({task,id,onReady,selection}:{selection:Selection;tas
   if(projectedDelivery(task.submissionMode) && proofs && value.caseResults){
     const selected=initial.current.runs.filter(row=>value.caseResults?.some(proof=>proof.runId===row.runId));
     return <>
+      <h3>{pack.root.definition.name} · v{value.revision}</h3>
       <ResultChoices task={task} runs={selected} selected={fields} change={next=>{onReady(undefined);choose(next)}}/>
-      <SelectedResults receipt={{version:3,...proofs,caseResults:value.caseResults,
+      <SelectedResults task={task} receipt={{version:3,...proofs,caseResults:value.caseResults,
         releaseId:initial.current.releaseId,inputVersions:inputVersions(value.caseResults,initial.current.inputs),...(task.includeDefinition?{pack}:{})}}/>
     </>;
   }
@@ -70,7 +71,7 @@ export function WorkPreview({task,id,onReady,selection}:{selection:Selection;tas
         <summary>{d.name} · v{d.revision}</summary><pre>{JSON.stringify(d,null,2)}</pre>
       </details>)}
     <p>教师可以查看流程、脚本、提示词和固定参数，并使用自己的资源试运行。请检查固定内容中是否包含私人信息。</p>
-    <SubmittedCases rows={value.caseResults}/>
+    <SubmittedCases cases={task.cases} rows={value.caseResults}/>
     <p>个人连接、输入文件、调试记录、运行结果和改进建议均不提交。</p>
     {packageNeeds(pack).map(n=><p key={n.key}>{n.kind==="model"?"模型":"工具"} · {n.uses.map(u=>u.node.label).join("、")} {n.uses[0]?.hint?.url}</p>)}
     <details><summary>查看提交的作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(pack,null,2)}</pre></details>

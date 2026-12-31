@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Edit3, Flag, Play, Wrench } from "lucide-react";
+import { BookOpen, Edit3, Flag, Lock, Play, Wrench } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { WindingRouteLayout, WindingStep, WindingStepInput } from "./courseTreeLayout";
 import "./immersive.css";
@@ -89,12 +89,12 @@ const RouteStepRow = memo(function RouteStepRow({ trail,inlineCard,step, isCurre
       style={{ left: `${step.x}px`, top: `${step.y - 48}px` }}
       data-route-interactive
       aria-label={`${step.title} · ${label}`}
-      aria-disabled={trail&&step.status==="locked"?true:undefined}
+      title={trail && step.status==="locked" ? "查看学习要求" : undefined}
       aria-current={isCurrent ? "step" : undefined}
       onClick={() => onChoose(step)}
     >
       <span className="ef-imm-route-disc" aria-hidden="true" />
-      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.kind==="practice"?<Wrench size={16}/>:step.kind==="none"?<Flag size={16}/>:<BookOpen size={16}/>}</span>
+      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.status === "locked" ? <Lock size={16}/> : step.kind==="practice"?<Wrench size={16}/>:step.kind==="none"?<Flag size={16}/>:<BookOpen size={16}/>}</span>
     </button>
     <button
       ref={(element) => registerLabel(step.index, element)}
@@ -134,6 +134,8 @@ export function CourseRouteView({
   const sectionRefs = useRef(new Map<string, HTMLDivElement>());
   const positionedLayout = useRef<WindingRouteLayout | null>(null);
   const userScrolled = useRef(false);
+  const trailSelection = useRef<string | undefined>(undefined);
+  const positionedScroll = useRef<number | undefined>(undefined);
   const suppressScrollEnd = useRef(false);
   const [ready, setReady] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -158,6 +160,8 @@ export function CourseRouteView({
   const activeHeader = layout.headers.find((header) => header.id === activeHeaderId)
     ?? layout.headers.find((header) => header.id === headerForStep(layout, current)?.id)
     ?? layout.headers[0];
+  const selectedChapter = trail && selectedStepId ? layout.steps.find(step => step.id === selectedStepId)?.chapterId : undefined;
+  const browsing = selectedChapter && activeHeader?.chapterId !== selectedChapter;
   const activeSteps = activeHeader ? steps.filter((step) => step.chapterId === activeHeader.chapterId) : [];
   const practiceOnly = trail && steps.length > 0 && steps.every(step => step.kind === "practice");
   const knowledgeSteps = activeSteps.filter(step=>step.requirement!=="optional" && (step.kind !== "practice" || step.learned != null));
@@ -190,8 +194,24 @@ export function CourseRouteView({
     if (!scroller) return;
     if (trail) {
       if(trail.scroll==null)trail.scroll=target&&target.y>scroller.clientHeight-80?Math.max(0,target.y-scroller.clientHeight/2):0;
-      if(!positionedLayout.current)scroller.scrollTop=trail.scroll;
-      positionedLayout.current=layout;setReady(true);return;
+      if (!positionedLayout.current) scroller.scrollTop=trail.scroll;
+      const changed = selectedStepId && trailSelection.current !== selectedStepId;
+      if (changed || !positionedLayout.current) {
+        const step = layout.steps.find(item => item.id === selectedStepId) ?? target;
+        if (step && changed && (step.y < scroller.scrollTop + 60 || step.y > scroller.scrollTop + scroller.clientHeight - 110)) {
+          scroller.scrollTop = Math.max(0, step.y - scroller.clientHeight / 2);
+        }
+        const header = step && (changed || trail.scroll===0)
+          ? headerForStep(layout,step)
+          : layout.headers.reduce((active, item) => item.y - item.height / 2 <= scroller.scrollTop + 64 ? item : active, layout.headers[0]);
+        setActiveHeaderId(header?.id ?? null);
+        userScrolled.current = false;
+        positionedScroll.current = scroller.scrollTop;
+      }
+      trailSelection.current = selectedStepId;
+      positionedLayout.current=layout;
+      setReady(true);
+      return;
     }
     if (!target) {
       setActiveHeaderId(layout.headers[0]?.id ?? null);
@@ -219,7 +239,7 @@ export function CourseRouteView({
     const observer = new ResizeObserver(() => { if (apply()) observer.disconnect(); });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [focusIndex, focusStepId, layout, sidebar, trail]);
+  }, [focusIndex, focusStepId, layout, selectedStepId, sidebar, trail]);
 
   // A later structural revision gets the same one-shot positioning, but only
   // after the panel was already positioned once.
@@ -252,9 +272,9 @@ export function CourseRouteView({
     if (!scroller) return;
     // Keep the chapter of the current step until the learner actually scrolls;
     // then the observer owns the sticky header.
-    const markScrolled = () => { userScrolled.current = true; };
+    const markScrolled = () => { userScrolled.current = true; positionedScroll.current = undefined; };
     const update = () => {
-      if (!userScrolled.current) return;
+      if (!userScrolled.current || positionedScroll.current === scroller.scrollTop) return;
       const list = [...sectionRefs.current.entries()]
         .flatMap(([id, element]) => element.isConnected ? [{ id, top: element.getBoundingClientRect().top }] : [])
         .sort((left, right) => left.top - right.top);
@@ -262,13 +282,14 @@ export function CourseRouteView({
       const line = scroller.getBoundingClientRect().top + 64;
       let active = list[0].id;
       for (const item of list) if (item.top <= line) active = item.id;
+      if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) active = list[list.length - 1].id;
       setActiveHeaderId(active);
     };
     // Programmatic jumps can cross a whole chapter between two observer
     // frames. `scrollend` recomputes once after the jump; it is not a
     // per-frame scroll calculation.
     const onScrollEnd = () => {
-      if (suppressScrollEnd.current) return;
+      if (suppressScrollEnd.current && !trail) return;
       userScrolled.current = true;
       update();
     };
@@ -295,7 +316,7 @@ export function CourseRouteView({
       scroller.removeEventListener("keydown", markScrolled);
       scroller.removeEventListener("scrollend", onScrollEnd);
     };
-  }, [layout, mode, ready]);
+  }, [layout, mode, ready, trail]);
 
   // The action card is placed from measured rectangles. Only the card moves;
   // every route node keeps the coordinates produced by buildWindingRoute.
@@ -412,7 +433,6 @@ export function CourseRouteView({
   const currentChapterHeader = headerForStep(layout, current);
 
   const chooseStep = useCallback((step: WindingStep) => {
-    if(trail && step.status==="locked")return;
     if(!trail)setSelectedIndex(step.index);
     onSelect?.(step);
   }, [onSelect,trail]);
@@ -438,7 +458,7 @@ export function CourseRouteView({
     <div className="ef-imm-route-view" onScroll={e=>{if(trail)trail.scroll=e.currentTarget.scrollTop}} ref={scrollRef} aria-label={routeLabel} onClick={clearSelection}>
       <div className="ef-imm-route-sticky" role="status" style={{ width: `${layout.width}px` }}>
         <BookOpen size={14} aria-hidden="true" />
-        <b>{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
+        <b>{browsing && "浏览中 · "}{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
         <span>{practiceOnly
           ? "已完成 " + activeSteps.filter(step => step.status === "done").length + " / " + activeSteps.length
           : trail ? activeSteps.length + " 站" : scoped && !knowledgeSteps.length ? "选学" : (scoped ? "已完成 " : "已学 ") + activeDone + " / " + knowledgeSteps.length}</span>

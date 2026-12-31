@@ -39,6 +39,20 @@ afterEach(() => {
 describe("route selection is presentation-only", () => {
   let root: Root | null = null;
   afterEach(async () => { await act(async () => root?.unmount()); root = null; });
+  it("lets a course trail inspect a locked stop without invoking the start action", async () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const inspect = vi.fn(), start = vi.fn();
+    root = createRoot(container);
+    await act(async () => root!.render(<CourseRouteView trail={{}} selectedStepId="K3" focusStepId="K3"
+      steps={inputs} layout={layout} reducedMotion usingActiveRoute={false} onSelect={inspect} onStart={start}/>));
+    const locked = container.querySelector<HTMLButtonElement>(".ef-imm-route-step.is-locked")!;
+    expect(locked.hasAttribute("aria-disabled")).toBe(false);
+    expect(container.querySelector(".ef-imm-route-sticky")?.textContent).toContain("第二章");
+    await act(async () => locked.click());
+    await act(async () => container.querySelector<HTMLButtonElement>(".ef-imm-route-label.is-pending")!.click());
+    expect(inspect.mock.calls.map(([step]) => step.id)).toEqual(["K3", "K3"]);
+    expect(start).not.toHaveBeenCalled();
+  });
   it("never changes a node's coordinates when another node is selected", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

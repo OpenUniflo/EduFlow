@@ -13,3 +13,7 @@ it("keeps attachment rows only on historical snapshots with files", () => {
   expect(renderToStaticMarkup(<SubmissionAttachments count={0} />)).toBe("");
   expect(renderToStaticMarkup(<SubmissionAttachments count={2} />)).toContain("2 份原始文件");
 });
+
+it("offers no new invitation on the historical review surface",()=>{
+  expect(renderToStaticMarkup(<PrivateWorkflowReviewer attemptId="sample" existingOnly/>)).toBe("");
+});

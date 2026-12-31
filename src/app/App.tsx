@@ -1,3 +1,4 @@
+import { PracticePreviewContext, type PracticePreviewSource } from "@/features/course/classroom/practicePreviewContext";
 import { MicroSyncNotice } from "./integrations/MicroSyncNotice";
 import { browserAI, browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
 import { coursePreviewEnabled, atlasEnabled } from "@/shared/atlasVisibility";
@@ -157,17 +158,12 @@ function accountSession(user: User, profile: Awaited<ReturnType<typeof hydrateAp
   return { userId: user.id, name, email: user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: user.created_at, emailVerified: Boolean(user.email_confirmed_at) };
 }
 
-const PracticePreview = lazy(() => import("@/features/course/classroom/PracticePreview"));
-
-export default function App() {
+// Only the isolated sample entry point supplies this adapter. A legacy
+// bookmark opens the course itself, never a learner-side policy selector.
+export default function App({ practicePreview }: { practicePreview?: PracticePreviewSource }) {
   const sample = useMatch("/preview/practice");
-  // The sandbox never mounts the signed-in app or hydrates a live course.
-  if (coursePreviewEnabled && !browserFirstRelease && sample && applicationServices.preview) {
-    return <Suspense fallback={<main className="ef-connection" role="status">正在打开实践预览…</main>}>
-      <PracticePreview task={applicationServices.preview.practiceTask} />
-    </Suspense>;
-  }
-  return <Application />;
+  if (sample) return <Navigate replace to={practicePreview?.entry ?? (atlasEnabled ? "/archive?focus=me" : "/")} />;
+  return <PracticePreviewContext.Provider value={practicePreview}><Application /></PracticePreviewContext.Provider>;
 }
 
 function Application() {

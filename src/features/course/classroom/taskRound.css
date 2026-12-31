@@ -59,12 +59,6 @@
   font-size: var(--fs-13);
   padding: 5px 9px;
 }
-.rf-task > header .cw-round {
-  margin-top: var(--sp-4);
-}
-.rf-task > header > .rf-row > div {
-  min-width: 0;
-}
 .cw-issue-choice {
   display: grid;
   gap: var(--sp-8);
@@ -155,3 +149,76 @@ dialog.cw-publish-dialog::backdrop {
   padding-top: var(--sp-12);
 }
 .cw-release-group li button { flex: none; }
+
+/* Keep the dialog itself as the scroll owner for selection/confirmation return. */
+dialog.cw-publish-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  height: min(720px, calc(100dvh - 48px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-block: 0;
+  scrollbar-gutter: stable;
+}
+dialog.cw-publish-dialog > * { flex-shrink: 0; }
+dialog.cw-publish-dialog > header,
+dialog.cw-publish-dialog > footer {
+  position: sticky;
+  z-index: 2;
+  background: var(--surface);
+  padding-block: var(--sp-12);
+}
+dialog.cw-publish-dialog > header { top: 0; border-bottom: 1px solid var(--line); }
+dialog.cw-publish-dialog > footer { bottom: 0; margin-top: auto; justify-content: flex-end; }
+dialog.cw-publish-dialog > footer .cw-primary { min-width: 8em; }
+dialog.cw-publish-dialog .cw-issue-choice select { width: auto; max-width: 100%; }
+
+.cw-practice-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8) var(--sp-16);
+  min-width: 0;
+  max-width: 100%;
+}
+.cw-practice-location > div {
+  display: grid;
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  gap: var(--sp-4);
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: var(--lh-13);
+}
+.cw-practice-location strong { color: var(--ink-2); font-weight: var(--fw-500); }
+
+.cw-practice-location summary {
+  cursor: pointer;
+  color: var(--brand-ink);
+}
+
+.cw-practice-location ul {
+  margin: var(--sp-8) 0 0;
+  padding-inline-start: var(--sp-16);
+}
+
+.rf-case-task > header.rf-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.rf-case-task .cw-practice-location > div {
+  flex-basis: 8em;
+  max-height: min(7em, 23dvh);
+  overflow: auto;
+}
+
+@media (max-width: 540px) {
+  .rf-case-task > header.rf-line { align-items: start; }
+  .rf-case-task .cw-practice-location {
+    gap: var(--sp-8);
+    align-items: start;
+  }
+}

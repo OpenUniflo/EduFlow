@@ -1,12 +1,12 @@
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
-import {ReviewQueueControls} from "../review/ReviewControls";
+import {ReviewFeedback,ReviewQueueControls,ReviewStatus} from "../review/ReviewControls";
 import {filterReviews,reviewScope,reviewScopeSearch,reviewStatusLabel} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
 import {IssuedTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
-import { useState, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
 import { ChevronLeft } from "lucide-react";
 import { statusText, useClassData } from "./client";
@@ -43,6 +43,14 @@ export function SubmissionsPage({owner}:{owner:string}) {
   const group=query.has("group")
     ? groups?.find(g=>g.id===query.get("group") || g.roundId===query.get("group"))
     : (query.has("pending")?groups?.find(g=>g.pending):undefined)??groups?.[0];
+  // A pending queue can shrink while a teacher is grading. Pin the
+  // selected round in the return URL before its last pending row changes.
+  useEffect(()=>{
+    if(scope!=="class" || !group || query.has("group") || !query.has("pending"))return;
+    const next=new URLSearchParams(query);
+    next.set("group",group.id);
+    setQuery(next,{replace:true});
+  },[scope,group,query,setQuery]);
   function chooseGroup(id:string){
     const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");next.delete("receipt");setQuery(next);
   }
@@ -87,21 +95,41 @@ export function SubmissionsPage({owner}:{owner:string}) {
             {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",[...byTask.values()],g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
               <label key={name}>{name}<select aria-label={name} value={id(group)} onChange={e=>chooseGroup(options.find(g=>id(g)===e.target.value)!.id)}>{[...new Map(options.map(g=>[id(g),label(g)])).entries()].map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>)}
             </div></details>}
-          <Roster key={owner+group.id} group={group} onPreview={(task, version) => setPreview({taskId:task.id,version,roundId:group.roundId??""})} />
+          <Roster key={JSON.stringify([owner,group.id])} owner={owner} group={group} onPreview={(task, version) => setPreview({taskId:task.id,version,roundId:group.roundId??""})} />
         </>
       )}</>}
     </main>
   );
 }
-function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: PracticeTask, version: number): void }) {
+function Roster({ group, owner, onPreview }: { owner:string; group: PracticeGroup; onPreview(task: PracticeTask, version: number): void }) {
   const [query, setQuery] = useSearchParams();
-  const { data, error } = useClassData<{
+  const { data, error, reload } = useClassData<{
     requirements: Record<string, PracticeTask>;
     rows: PracticeRow[];
     task: PracticeTask;
   }>("roster", {
     id: group.id,
-  });
+  },0,true,owner);
+  const location=useLocation();
+  const returnKey=JSON.stringify(["review-list",owner,location.key,group.id]);
+  const roster=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    if(!data)return;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(returnKey)??"null");
+      if(!saved || !Number.isFinite(saved.top))return;
+      sessionStorage.removeItem(returnKey);
+      const link=Array.from(roster.current?.querySelectorAll<HTMLAnchorElement>("a[data-review]")??[])
+        .find(item=>item.dataset.review===saved.target);
+      (link??roster.current?.querySelector("select"))?.focus({preventScroll:true});
+      window.scrollTo({top:saved.top});
+    }catch{/* Optional restoration for the same queue entry. */}
+  },[returnKey,data]);
+  function remember(event:React.MouseEvent<HTMLAnchorElement>){
+    if(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.button!==0)return;
+    try{sessionStorage.setItem(returnKey,JSON.stringify({top:window.scrollY,target:event.currentTarget.dataset.review}));}
+    catch{/* Navigation still works without tab storage. */}
+  }
   const pickParam = query.get("pick") ?? "";
   const [picks,setPicks] = useState(()=>pickParam.split(",").filter(Boolean));
   useEffect(()=>setPicks(pickParam.split(",").filter(Boolean)),[pickParam]);
@@ -112,7 +140,13 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
     setQuery(next, {replace:true});
   }
   const version = query.get("version") ?? "";
-  if (!data) return <Notice error={error} />;
+  if (!data) return <section className="cw-card cw-review-list" aria-busy={!error}>
+    <header><h2>学生提交</h2></header>
+    <div className="cw-roster-filters"><ReviewStatus includeMissing value={query.has("pending")?"submitted":query.get("status")??""}/></div>
+    <Notice error={error}/>
+    {error ? <button onClick={reload}>重新读取名单</button> :
+      <div className="cw-roster-skeleton" aria-hidden="true"><span/><span/><span/></div>}
+  </section>;
   const versions = [...new Set(data.rows.map((r) => r.version))].sort(
     (a, b) => b - a,
   );
@@ -134,14 +168,14 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
       group: group.id,
     });
   return (
-    <><section className="cw-card">
+    <><section ref={roster} className="cw-card cw-review-list">
       <header><h2>学生提交</h2>
         {selected.length === 2 ? (
-          <Link className="cw-primary" to={url}>
+          <Link className="cw-primary" data-review="compare" onClick={remember} to={url}>
             对比两份提交
           </Link>
         ) : (
-          <button disabled title="选择两位已提交的学生">对比所选提交（{selected.length}/2）</button>
+          <button disabled title="选择两份提交，或在回执中对比同一学生的历史版本">对比所选提交（{selected.length}/2）</button>
         )}
       </header>
 
@@ -180,6 +214,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                 "状态",
                 "提交作品",
                 "任务版本",
+                "操作",
               ].map((k) => (
                 <th key={k}>{k}</th>
               ))}
@@ -189,9 +224,12 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
             {visible
               .map((r) => {
                 const s = r.latest;
+                const to=s && teacherSubmissionUrl(s.id,s.work,new URLSearchParams({...Object.fromEntries(query),group:group.id}));
+                const label=s?.review?.canGrade?"批阅":"打开回执";
                 return (
                   <tr key={s?.id??r.id}>
                     <td>
+                      <label className="cw-pick-target">
                       <input
                         type="checkbox"
                         aria-label={"选择" + r.student}
@@ -208,13 +246,12 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                               : [...selected, s.id],
                           )
                         }
-                      />
+                      /></label>
                     </td>
                     <th scope="row">
-                      {s ? (
-                        <Link
-                          to={teacherSubmissionUrl(s.id, s.work, new URLSearchParams({...Object.fromEntries(query), group:group.id}))}
-                          state={{fromClassSubmission:true}}
+                      {s && to ? (
+                        <Link className="cw-student-link" data-review={"student-"+s.id} onClick={remember}
+                          to={to} state={{fromClassSubmission:true}}
                         >
                           {r.student} ›
                         </Link>
@@ -227,6 +264,9 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                     <td><span className="ct-stage" data-state={s?.status}>{reviewStatusLabel(s?.status,s?.review,statusText(s?.status, r.started))}</span></td>
                     <td>{s ? data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交" : "—"}</td>
                     <td>v{r.version}</td>
+                    <td className="cw-review-cell">{s && to && <Link className="cw-review-link" to={to}
+                      data-review={"review-"+s.id} onClick={remember} state={{fromClassSubmission:true}}
+                      aria-label={label+" · "+r.student}>{label}</Link>}</td>
                   </tr>
                 );
               })}
@@ -262,7 +302,8 @@ export function ComparePage() {
     (!query.has("course") || a.task.courseId===query.get("course")) &&
     (!query.has("task") || a.task.id===query.get("task")) &&
     a.roundId === b.roundId &&
-    a.studentId !== b.studentId &&
+    a.submission.id!==b.submission.id &&
+    (a.studentId!==b.studentId || (!!a.submission.delivery_id && a.submission.delivery_id===b.submission.delivery_id)) &&
     a.task.id === b.task.id &&
     a.task.courseId === b.task.courseId;
   const samples = comparable
@@ -281,16 +322,16 @@ export function ComparePage() {
         <ChevronLeft size={16} />
         班级提交
       </Link>
-      <h1>对比学生提交</h1>
+      <h1>{comparable && a.studentId===b.studentId ? "同一学生的版本对比":"对比学生提交"}</h1>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
       ) : !comparable || (caseId!==null && !sample) ? (
         <p role="alert">指定轮次、回执或测试案例不可对比。</p>
       ) : (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact || a.submission.selectedResults || b.submission.selectedResults) ? (
-        <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
+        <section className="cw-grid cw-review-compare" aria-label="作品对比">{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
-          return <article key={item.submission.id}><h3>{item.student} · 题面 v{item.revision}</h3>
-            {item.submission.selectedResults ? <SelectedResults receipt={item.submission.selectedResults}/> : item.submission.response ? <><p className="cw-answer-text">{item.submission.response.text}</p><LinkedWorkDetails work={item.submission.response.linkedWork}/></>
+          return <article className="cw-card" key={item.submission.id}><CompareHeading entry={item}/>
+            {item.submission.selectedResults ? <SelectedResults task={item.task} receipt={item.submission.selectedResults}/> : item.submission.response ? <><p className="cw-answer-text">{item.submission.response.text}</p><LinkedWorkDetails work={item.submission.response.linkedWork}/></>
               : doc && <p>{doc.definition.name} · {doc.definition.nodes.map(n=>n.label).join(" → ")}</p>}
             <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
           </article>
@@ -345,6 +386,17 @@ export function ComparePage() {
     </main>
   );
 }
+function CompareHeading({entry}:{entry:Submission}) {
+  const index=entry.versions.findIndex(item=>item.id===entry.submission.id);
+  return <div className="cw-compare-version">
+    <h2>{entry.student} · {index>=0 && "第 "+(entry.versions.length-index)+" 次 · "}题面 v{entry.revision}</h2>
+    <time>{new Date(entry.submission.created_at).toLocaleString()}</time>
+    <p>{reviewStatusLabel(entry.submission.status,entry.review,statusText(entry.submission.status))}</p>
+    {entry.submission.feedback && <p className="cw-answer-text">教师总评 · {entry.submission.feedback}</p>}
+    <ReviewFeedback feedback={{criterionReview:entry.submission.criterionReview}}/>
+  </div>;
+}
+
 function CompareColumn({
   entry,
   runs,
@@ -359,7 +411,7 @@ function CompareColumn({
   return (
     <article className="cw-card">
       <header>
-        <h2>{entry.student}</h2>
+        <CompareHeading entry={entry}/>
         <Link
           to={teacherSubmissionUrl(entry.submission.id, {workflowId:runs[index].document.definition.workflowId,runId:runs[index].runId}, detailQuery)}
           state={{fromClassSubmission:true}}

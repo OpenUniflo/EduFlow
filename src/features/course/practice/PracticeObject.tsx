@@ -1,3 +1,6 @@
+import { independentPlatformPractice, usePracticePreview } from "../classroom/practicePreviewContext";
+import { practicePosition } from "../classroom/TaskRound";
+import { projectCourseProgress } from "../path/courseLearnerProjection";
 import {PracticeConfirmDialog,useSubmitConfirmation} from "./PracticeConfirmDialog";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import {adviceKey,adviceOrigin,assignedPracticePlaces,platformNextPractice,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "../path/platformNextPractice";
@@ -21,13 +24,14 @@ import {addCaseSelection,localPlatformCases,platformRunLists,reconcileCaseHistor
 import {DefinitionWorkspace,PlatformCases} from "./PlatformCases";
 import {definitionSubmission} from "./definitionDelivery";
 import {freezeWork} from "../classroom/WorkPreview";
-import {classroomSubmissionLabel} from "../classroom/labels";
+import {submissionSummary} from "./resultPresentation";
 import {practiceOperations} from "../learningPoints/outputContract";
 import {browserApi,openOutputWorkflow} from "../classroom/taskReview";
 import { historicalPendingResult, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
-import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
+import {missingQuotedText} from "../classroom/outputPresentation";
+import {AnswerReferenceAlerts,PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {PracticeGapLinks} from "./PracticeGapLinks";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest, observeClasswork} from "../classroom/client";
@@ -43,7 +47,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
   Link2, LoaderCircle, Lock, Plus, RefreshCw, RotateCcw, Search, Send, Wrench, X
 } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -367,11 +371,35 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
 
 type CurrentPracticeProps = PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>};
 
+const PracticePreview = lazy(() => import("../classroom/PracticePreview"));
 function CurrentPractice(props: CurrentPracticeProps) {
   const params = usePracticeParams(props.size);
   const runtime = applicationServices.courseRepository.getCourse(props.courseId);
   const identity = JSON.stringify([props.session.userId, props.courseId, props.assignmentId,
     runtime?.revision, params.get("actionRunId"), params.get("repeatAttemptId")]);
+  const preview=usePracticePreview();
+  if (preview && runtime?.revision && runtime.assignments.some(a=>a.id===props.assignmentId)) {
+    const {courseId,session,assignmentId,issuedPosition}=props;
+    const owner=session.userId;
+    const graph=applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(owner));
+    const progress=projectCourseProgress({runtime, graph,
+      records:applicationServices.userKnowledgeRepository.getUserKnowledge(owner),
+      courseState:applicationServices.learningProgressRepository.getCourseState(owner,courseId),
+      microFor:id=>courseMicroAsset(applicationServices.microLearningRepository,courseId,id)});
+    const row=progress.assignments.find(a=>a.assignmentId===assignmentId);
+    const practice=independentPlatformPractice(preview,owner,courseId,runtime.revision,assignmentId,row?.status);
+    if (practice && row) {
+      const places=row.nodeIds.flatMap(pointId=>assignedPracticePlaces(runtime,assignmentId,pointId,"explicit"))
+        .filter(place=>!issuedPosition || matchesOrigin(place,issuedPosition));
+      const position=places.map(place=>practicePosition(place,graph.nodes.find(node=>node.id===place.pointId)?.title));
+      const blocked=!places.length || params.has("actionRunId") || params.has("repeatAttemptId")
+        ? "此练习位置已变化，请返回课程重新选择。" : row.eligibility.canStart ? undefined : row.eligibility.reason || "请先完成前置要求。";
+      return <Suspense fallback={<p role="status">正在打开练习…</p>}>
+        <PracticePreview key={identity} practice={practice} position={position} blocked={blocked} panel={props.size==="panel"}
+          close={()=> (props.onReturn ?? props.onClose)?.()} />
+      </Suspense>;
+    }
+  }
   return <PracticeEditor key={identity} {...props} runtime={runtime}/>;
 }
 
@@ -820,8 +848,15 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
     : buildPracticeResponse(compatibility, draft);
   const [opening,setOpening]=useState(false);
+  const [confirmOutputStart,setConfirmOutputStart]=useState<string>();
+  const loadingOutput=useRef(false);
+  const needsStart=!requestedAttemptId && (practiceState?.unverifiedStart || !["started","in-progress","needs_revision"].includes(assignmentStatus??"")) && shouldStartPracticeOnInput({
+    status:assignmentStatus,canStart:!!eligibility?.canStart,alreadyRequested:false,
+  });
   const operations=practiceOperations(eligibility,contract?.references??[],assignment?.classPractice?.submissionMode,linked.selected);
-  const ready = !conflict && !awaitingRepeat && loadedDraftKey === draftKey && (definitionOnly ? Boolean(activeWork && localCases) : Boolean(response))
+  const outputText=assignment ? practiceOutputText(assignment,response) : undefined;
+  const invalidQuotes=compatibility==="workflow" ? [] : missingQuotedText(linked.submission.selected,outputText);
+  const ready = !invalidQuotes.length && !conflict && !awaitingRepeat && loadedDraftKey === draftKey && (definitionOnly ? Boolean(activeWork && localCases) : Boolean(response))
     && !!completeCases && (!contract || operations.canPrepareSubmit) && !opening;
   const submitting = busy;
 
@@ -1236,10 +1271,10 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
           node.type==="core.llm" || node.type==="core.tool" ? <p key={node.id}>{node.label} · {node.type==="core.llm"?"模型":"工具"}</p> : null)}
         <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(item.definition,null,2)}</pre>
       </details>)}
-      <SubmittedCases rows={artifact?.caseResults}/>
+      <SubmittedCases cases={assignment.classPractice?.cases} rows={artifact?.caseResults}/>
     </section>}
     {frozen?.payload.kind==="workflow" && frozen.payload.resultArtifact && <SelectedResults receipt={frozen.payload.resultArtifact}/>}
-    <SelectedInputs selected={linked.submission.selected} definitionOnly={definitionOnly || selectedResults}/>
+    <SelectedInputs task={outputScope?.task} sources={runtime?.assignments} selected={linked.submission.selected} definitionOnly={definitionOnly || selectedResults}/>
   </>;
 
   const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready || !frozen} onCancel={cancelSubmit} onConfirm={() => void submit()}>
@@ -1296,19 +1331,31 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     setDraft((current) => ({ ...current, link: value }));
   }
 
-  async function loadOutputs() {
+  async function loadOutputs(confirmed=false) {
+    if(loadingOutput.current || !eligibility?.canStart)return;
+    // Opening the output scope requires an existing start on the server.
+    if(needsStart && !confirmed){setConfirmOutputStart(scopeKey);return;}
+    loadingOutput.current=true;
     setOpening(true);setError("");
     try {
-      await ensurePracticeStarted();
+      if(confirmed || startPromiseRef.current) await ensurePracticeStarted();
+      if(!liveEditor.current)return;
+      setConfirmOutputStart(undefined);
       const context=await classRequest<Pick<OutputContext,"id"|"releaseId"|"task"|"blocked">>(
         "open-platform-outputs",{},{course:courseId,task:assignmentId});
       setOpened({key:scopeKey,scope:{...context,started:true,platform:true}});
     } catch(e){setError(e instanceof Error?e.message:"读取课程成果失败，请重试。");}
-    finally {setOpening(false);}
+    finally {loadingOutput.current=false;setOpening(false);}
   }
   const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
+    {confirmOutputStart===scopeKey && eligibility?.canStart && <PracticeConfirmDialog native title="开始实践并加载成果？"
+      kicker={assignment.title} description="需要先在本课程记录实践已开始。加载不会提交回答，也不会更改已有成果。"
+      busy={opening} confirmLabel="开始并加载" cancelLabel="暂不开始" onConfirm={()=>void loadOutputs(true)}
+      onCancel={()=>setConfirmOutputStart(undefined)}>{error && <p role="alert">{error}</p>}</PracticeConfirmDialog>}
+    <AnswerReferenceAlerts missing={invalidQuotes} sources={runtime?.assignments}
+      append={value=>updateNote([draft.note,value].filter(Boolean).join("\n"))}/>
     {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} courseRevision={runtime.revision} linked={linked}
-      answer={practiceOutputText(assignment,response)} workflowId={activeWork} runs={outputRuns}
+      answer={outputText} workflowId={activeWork} runs={outputRuns}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && (scopedCases || definitionOnly)){
           if(body.type==="workflow")await openOutputWorkflow(outputScope,version.id,body);
@@ -1319,7 +1366,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
         linked.select(input,version,body);
         if(!draft.note.includes(body.value))updateNote([draft.note,body.value].filter(Boolean).join("\n"));
       }}/> :
-      <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>加载课程成果</Button>}
+      <>{needsStart && <p>加载课程成果需要先开始实践。确认后才会记录开始状态。</p>}
+        <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>{opening?"正在加载成果…":"加载课程成果"}</Button></>}
     {scopedCases && !courseRevision && <p role="alert">未读取到课程版本，请刷新页面后重试。</p>}
     {scopedCases && courseRevision && activeWork && caseScope && <PlatformCases key={JSON.stringify([session.userId,caseScope.id,caseScope.releaseId,activeWork])}
       owner={session.userId} d={caseScope} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
@@ -1453,13 +1501,13 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     <GitBranch size={22} aria-hidden="true" />
     <h3>在作品画布中完成这次实践任务</h3>
     {definitionOnly && assignment.classPractice ? <>
-      <p>{classroomSubmissionLabel(assignment.classPractice)}</p>
+      <p>{submissionSummary(assignment.classPractice)}</p>
       {courseRevision && activeWork ? <DefinitionWorkspace owner={session.userId} workflowId={activeWork}
         disabled={!operations.canPrepareSubmit || busy} report={setError} open={ensurePracticeStarted}/>
         : <p role="alert">当前入口未读取到可提交的作品版本，请重新打开课程。</p>}
     </> : <>
     {!browserWorkflow && <p role="status">{cloudWorkflowDisabledMessage}</p>}
-    {selectedResults && assignment.classPractice?<p>{classroomSubmissionLabel(assignment.classPractice)}</p>
+    {selectedResults && assignment.classPractice?<p>{submissionSummary(assignment.classPractice)}</p>
       : browserWorkflow && <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>}
     {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该实践任务尚未配置可用的工作流模板。</p>}
     {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
@@ -1560,7 +1608,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       </div>
     </div>
     {historySection}
-    {runtime?.course.courseType === "personal" && result.outcome === "pending" && <PrivateWorkflowReviewer key={result.attemptId} attemptId={result.attemptId} />}
+    {runtime?.course.courseType === "personal" && result.outcome === "pending" && <PrivateWorkflowReviewer existingOnly key={result.attemptId} attemptId={result.attemptId} />}
     {nextStep ? <ObjectShellSection icon={<ArrowRight size={15} />} title="下一步" description={nextStep.minutes ? `约 ${nextStep.minutes} 分钟` : undefined}>
       <div className="ef-practice-next-step">
         <strong>{nextStep.title}</strong>
@@ -1673,7 +1721,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   const completion=!actionRunId && !runtime.course.classScoped && runtime.course.courseType!=="personal"
     ? practiceState?.unverifiedStart ? "旧任务是否开始待核对，请重新开始这项实践。" : unverified ? "完成依据待核对，请联系教师确认" : assignmentStatus==="completed" ? "历史完成记录" : completionLabel(rule)
     : undefined;
-  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟{!prerequisitesOnly && completion && ` · ${completion}`}</span>;
+  const currentPoint=positions.length===1 ? nodeTitle.get(positions[0].id) : undefined;
+  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""}{currentPoint && " · "+currentPoint} · 约 {assignment.estimatedMinutes ?? 25} 分钟{!prerequisitesOnly && completion && ` · ${completion}`}</span>;
 
   if (size === "immersive") {
     const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");

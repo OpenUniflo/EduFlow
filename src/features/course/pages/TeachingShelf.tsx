@@ -181,7 +181,7 @@ export function TeachingShelf({
             <h2>{recent.title}</h2>
             <p>{recent.goal || `继续规划章节和${practiceLabel}`}</p>
             <div className="ts-actions">
-              <Link to={href(recent, "?resume=1")}>
+              <Link to={href(recent, "?resume=1")} state={{owner,courseTitle:recent.title}}>
                 继续设计 <ArrowRight />
               </Link>
               <Link to={preview(recent)}>
@@ -276,7 +276,7 @@ export function TeachingShelf({
                 </div>
               </div>
               <div className="ts-title">
-                <Link to={archived ? preview(c) : href(c)}>{c.title}</Link>
+                <Link to={archived ? preview(c) : href(c)} state={{owner,courseTitle:c.title}}>{c.title}</Link>
                 <p>
                   {c.chapters} 章节 · {c.knowledge} {pointLabel} · {c.tasks} {practiceLabel}
                 </p>
@@ -297,7 +297,7 @@ export function TeachingShelf({
               </small>
               <footer>
                 {!archived && (
-                  <Link to={href(c)}>
+                  <Link to={href(c)} state={{owner,courseTitle:c.title}}>
                     <SquarePen />
                     设计课程
                   </Link>

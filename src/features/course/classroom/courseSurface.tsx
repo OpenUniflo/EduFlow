@@ -9,6 +9,7 @@ import {SegmentedControl} from "@/shared/ui/SegmentedControl";
 import {outputProjection,type OutputSummary,type OutputVersion} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
 
+import {coursePositionLabel} from "./labels";
 import {coursePlacements} from "./coursePlacements";
 import {locationParams,matchesLocation,type ChapterLocation} from "@/shared/learning/courseLocations";
 
@@ -51,7 +52,7 @@ export function PlacementChoice({selection}:{selection:ReturnType<typeof courseL
       setLocation(next,place.node.id,place);
       next.delete("station");
       setParams(next,{state:location.state});
-    }}>{[place.chapterTitle,place.lessonTitle,place.node.title].filter(Boolean).join(" · ")}</button>)}</section>;
+    }}>{coursePositionLabel(place.chapterTitle, place.lessonTitle, place.node.title)}</button>)}</section>;
 }
 
 function setLocation(params:URLSearchParams,id?:string,place?:ChapterLocation){
@@ -163,7 +164,7 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
     return task.viewIds.flatMap(viewId=>{
       const place=places.get(viewId);
       if(!place)return [];
-      const location=[place.chapterTitle,place.lessonTitle,place.node.title].filter(Boolean).join(" · ");
+      const location=coursePositionLabel(place.chapterTitle, place.lessonTitle, place.node.title);
       return entries.map(entry=>({...entry,id,task:task.title,location,place}));
     });
   });
@@ -233,7 +234,7 @@ export function TaskOutputs({id,relations,map,inspect,issue,focus}:{
           {targets.length!==1 && <p>{targets.length?"请选择学习位置":"暂时无法定位"}</p>}
           {targets.map(place=><button type="button" className="cr-link" key={place.viewId}
             onClick={()=>inspect(place.node.id,place)}>
-            {[place.chapterTitle,place.lessonTitle,place.node.title].filter(Boolean).join(" · ")}</button>)}
+            {coursePositionLabel(place.chapterTitle, place.lessonTitle, place.node.title)}</button>)}
         </div>;
       })}
     </details>;

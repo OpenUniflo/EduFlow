@@ -100,7 +100,9 @@ export function useClassData<T>(
     if (!enabled || (!management && !["counts","mine","delivery","groups","teaching-edition","task-editions","submission","own-submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action))) return;
     return observeClasswork(reload);
   }, [enabled, action, reload,management]);
-  const keepEditor=retainWhileChecking && action==="mine" && !query && !!identity;
+  const keepEditor=retainWhileChecking && !!identity && (
+    action==="mine" && !query || action==="submission" && !!params.id
+  );
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
     (management || !keepEditor && ["submission","own-submission","roster","groups","teaching-edition","task-editions","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");

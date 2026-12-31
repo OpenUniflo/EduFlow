@@ -1,0 +1,55 @@
+.cw-review-list { min-block-size: min(52dvh, 380px); }
+.cw-roster-skeleton { display:grid; gap:var(--sp-12); padding-block:var(--sp-16); }
+.cw-roster-skeleton span { display:block; height:44px; border-radius:var(--r-12); background:var(--page); }
+.cw-roster .ct-submissions label.cw-pick-target,
+.cw-roster .ct-submissions :is(.cw-student-link, .cw-review-link), .cw-compare-versions a {
+  display:inline-flex; align-items:center; min-width:44px; min-height:44px;
+  box-sizing:border-box; margin:0; padding-inline:var(--sp-8); border-radius:var(--r-12);
+  cursor:pointer; text-decoration:none;
+}
+.cw-roster .ct-submissions label.cw-pick-target { justify-content:center; }
+.cw-roster .ct-submissions .cw-review-link { background:var(--brand-soft); color:var(--brand-ink); font-weight:var(--fw-600); }
+.cw-roster .ct-submissions :is(.cw-student-link,.cw-pick-target):hover, .cw-compare-versions a:hover { background:var(--brand-soft); }
+.cw-roster .ct-submissions .cw-review-link:hover { color:var(--surface); background:var(--brand-ink); }
+.cw-grade-form .cw-rubric-fields { border:0; min-inline-size:0; margin:0; padding:0; }
+.cw-rubric-fields legend { font-size:var(--fs-16); font-weight:var(--fw-600); }
+.cw-review-gaps, .cw-grade-saved { display:flex; align-items:center; gap:var(--sp-4); flex-wrap:wrap; color:var(--ink-2); font-size:var(--fs-13); }
+.cw-review-gaps a, .cw-compare-versions a {
+  display:inline-flex; align-items:center; padding:var(--sp-4) var(--sp-8);
+  border-radius:var(--r-8); background:var(--brand-soft); color:var(--brand-ink); text-decoration:none;
+}
+.cw-review-gaps a:hover { text-decoration:underline; }
+.cw-grade-saved { margin-block:var(--sp-12); color:var(--brand-ink); font-weight:var(--fw-600); }
+.cw-brief summary, .cw-compare-versions summary { padding-block:var(--sp-12); cursor:pointer; color:var(--brand-ink); }
+.cw-review-compare > .cw-card { overflow-wrap:anywhere; min-width:0; }
+.cw-compare-version time { font-size:var(--fs-13); color:var(--muted); }
+.cw-compare-version h2 { margin-block:var(--sp-4); }
+.cw-roster .ct-submissions .cw-review-cell { white-space:nowrap; }
+@media (max-width:720px) {
+  .cw-roster .cw-review-list .ct-submissions tr { grid-template-columns:44px minmax(0,1fr) auto; align-items:center; }
+  .cw-roster .cw-review-list .ct-submissions tr td.cw-review-cell { display:block; grid-column:3; grid-row:2; }
+  .cw-roster .cw-review-list .ct-submissions tr td:first-child { grid-row:1 / span 2; }
+  .cw-review-compare { grid-template-columns:minmax(0,1fr); }
+  .cw-review-gaps a { min-height:44px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cw-roster .ct-submissions :is(.cw-student-link,.cw-pick-target,.cw-review-link) {
+    transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .cw-grade-saved, .cw-review-list tbody { animation:cw-review-arrive var(--dur-fast) var(--ease-out); }
+  @keyframes cw-review-arrive { from { opacity:.65; } }
+}
+.cw-work-receipt > h1 { margin-block:var(--sp-8); }
+.cw-work-receipt > h2 { font-size:var(--fs-20); margin-block:var(--sp-8); }
+.cw-work-receipt > label { display:flex; align-items:center; flex-wrap:wrap; margin-block:var(--sp-8) 0; }
+.cw-work-receipt > label select { min-height:44px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:var(--r-8); padding-inline:var(--sp-8); }
+.cw-work-receipt > .cw-answer-text { line-height:1.6; margin-block:var(--sp-12); }
+.cw-work-receipt .cw-grade-form { padding:var(--sp-16); margin-block:var(--sp-16); }
+.cw-work-receipt .cw-grade-form label { margin-block:var(--sp-4); }
+.cw-work-receipt .cw-grade-form .cw-criterion { align-items:start; }
+.cw-work-receipt .cw-grade-form .cw-criterion :is(select,textarea) { min-height:44px; }
+.cw-rubric-fields > p { color:var(--ink-2); font-size:var(--fs-14); margin-block:var(--sp-8); }
+.cw-grade-form :is(select,textarea,button,[role="alert"]) { scroll-margin-block:var(--sp-16) var(--sp-24); }
+@media (max-width: 600px) {
+  .cw-work-receipt .cw-grade-form .cw-criterion { grid-template-columns:minmax(0,1fr); }
+}

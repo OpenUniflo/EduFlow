@@ -3,12 +3,13 @@ import {SubmittedCases} from "../practice/SubmittedCases";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import {deliveryActions,withdrawDelivery} from "./practiceCommands";
-import { practiceLabel } from "./labels";
+
 import {PracticeOutputs} from "./PracticeOutputs";
-import { TaskRound } from "./TaskRound";
-import { useState } from "react";
+import { PracticeLocation, TaskRound } from "./TaskRound";
+import { ReviewFeedback } from "../review/ReviewControls";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, Clock } from "lucide-react";
 import { statusText, useClassData } from "./client";
 import { AssessedBody, PublicTaskContent } from "./AssessedBody";
 import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
@@ -43,6 +44,8 @@ export function ResultTask({
     true,
     owner,
   );
+  const feedback=useRef<HTMLElement>(null);
+  const judgments=receipt.data?.submission.criterionReview ?? latest.criterionReview;
   const results=receipt.data?.submission.selectedResults;
   const artifact=receipt.data?.submission.artifact;
   const runs = receipt.data?.submission.runs;
@@ -105,7 +108,7 @@ export function ResultTask({
     }
   }
   if (!receipt.data || receipt.data.historyOnly) return <main className="cw-page">
-    <button onClick={close}>返回课程</button>
+    <PracticeLocation delivery={d} close={close}/>
     {receipt.data?.historyOnly
       ? <button onClick={()=>view(latest.id)}>仅可查看本人提交和评价</button>
       : <p role={receipt.error ? "alert" : "status"}>{receipt.error ?? "正在核对提交权限…"}</p>}
@@ -114,15 +117,10 @@ export function ResultTask({
     <main className="rf rf-task">
       <header className="rf-line">
         <div className="rf-row">
-          <button aria-label="返回课程" onClick={close}>
-            <ArrowLeft />
-          </button>
           <div>
-            <small>
-              {d.task.courseTitle} / {practiceLabel}
-            </small>
+            <PracticeLocation delivery={d} close={close}/>
             <h2>{d.task.title}</h2>
-            <TaskRound delivery={d}/>
+            <TaskRound delivery={d} hideStatus/>
           </div>
         </div>
         <button disabled={!results && !artifact && !runs?.length} onClick={() => view(latest.id)}>
@@ -131,14 +129,27 @@ export function ResultTask({
       </header>
       <div className="rf-scroll">
         <div className="rf-content">
+          <section className="rf-call" ref={feedback} tabIndex={-1}>
+            <h3 className="rf-row">
+              {passed ? <CheckCircle2 /> : <Clock />}
+              {statusText(latest.status, true)}
+            </h3>
+            {latest.feedback && <p>{latest.feedback}</p>}
+            <ReviewFeedback feedback={{criterionReview:judgments}}/>
+            {passed && !artifact && !runs?.length && <p>这次交件没有可复制的工作流定义，可打开回执查看当时提交的内容。</p>}
+            <small>
+              {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
+              {artifact ? "工作流作品" : typeof latest.metrics.cases === "number" ? latest.metrics.cases + " 个案例" : ""}
+            </small>
+          </section>
           <PracticeOutputs owner={owner} d={d}/>
           {(receipt.error || error) && (
             <p role="alert">{error || receipt.error}</p>
           )}
           {!artifact && !runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
-          {results ? <><PublicTaskContent task={task}/><article className="rf-card"><SelectedResults receipt={results}/></article></> : artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
+          {results ? <><PublicTaskContent task={task}/><article className="rf-card"><SelectedResults task={task} receipt={results}/></article></> : artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
             <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
-            <SubmittedCases rows={artifact.caseResults}/>
+            <SubmittedCases cases={task.cases} rows={artifact.caseResults}/>
             <button onClick={()=>view(latest.id)}>查看画布</button></section></> : (task.guidance??task.rubric) ? (
             runs?.length ? (
               <AssessedBody
@@ -189,33 +200,22 @@ export function ResultTask({
               </section>
               <details className="rf-card">
                 <summary>任务说明与参考资料</summary>
-                <TaskBrief task={task} />
+                <TaskBrief task={task} sources={d.outputSources} />
               </details>
             </>
           )}
-          <section className="rf-call">
-            <h3 className="rf-row">
-              {passed ? <CheckCircle2 /> : <Clock />}
-              {statusText(latest.status, true)}
-            </h3>
-            {latest.feedback && <p>{latest.feedback}</p>}
-            <small>
-              {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
-              {artifact ? "工作流作品" : typeof latest.metrics.cases === "number" ? latest.metrics.cases + " 个案例" : ""}
-            </small>
-          </section>
           <section className="rf-card">
             <h3>提交记录</h3>
             {d.history.map((h, i) => (
               <div key={h.id} className="rf-line">
                 <span>
-                  第 {d.history.length - i} 次 ·{" "}
-                  {h.withdrawn_at ? "已撤回" : statusText(h.status, true)}
+                  第 {d.history.length - i} 次
+                  {h.id!==latest.id && " · "+(h.withdrawn_at ? "已撤回" : statusText(h.status, true))}
                 </span>
                 {h.id === latest.id ? (
                   <small>当前版本</small>
                 ) : (
-                  <button onClick={() => view(h.id)}>查看提交</button>
+                  <button onClick={() => view(h.id)}>打开回执</button>
                 )}
                 {(passed || h.id!==latest.id) && deliveryActions(d).canWithdraw(h) &&
                   <button disabled={busy} onClick={()=>setConfirm(h.id)}>撤回提交</button>}
@@ -225,14 +225,18 @@ export function ResultTask({
         </div>
       </div>
       <footer className="rf-line">
-        <button
-          disabled={busy || (passed && !artifact && !runs?.length)}
+        {!!judgments?.length && <button type="button" onClick={()=>{
+          feedback.current?.focus({preventScroll:true});
+          feedback.current?.scrollIntoView({block:"nearest"});
+        }}>分项评价</button>}
+        {(passed ? artifact || !!runs?.length : deliveryActions(d).canWithdraw(latest)) && <button
+          disabled={busy}
           onClick={() => (passed ? void act() : setConfirm(latest.id))}
         >
           {passed ? "再次练习" : "撤回"}
-        </button>
+        </button>}
         <button className="rf-primary" onClick={() => view(latest.id)}>
-          {passed ? "查看成果" : "查看提交"}
+          打开回执
         </button>
       </footer>
       {confirm && <PracticeConfirmDialog native

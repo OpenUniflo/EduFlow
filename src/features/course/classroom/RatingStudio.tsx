@@ -81,6 +81,7 @@ export function valueSummary(v: JsonValue | undefined, schema?: JsonSchema) {
 }
 const ruleOptions = { all: "所有案例均通过", average: "平均分达到及格线", ratio: "达到指定通过比例" };
 export function RatingStudio({
+  showSubmission=true,
   settings: s,
   template,
   change,
@@ -88,6 +89,7 @@ export function RatingStudio({
   basics,
   body,
 }: {
+  showSubmission?:boolean;
   settings: PracticeSettings;
   template: string;
   change: (s: PracticeSettings) => void;
@@ -224,7 +226,7 @@ export function RatingStudio({
   return (
     <div className="rf rf-studio" ref={root}>
       <nav>
-        {["题目设置", "测试案例", "任务要求"].map((label, i) => (
+        {["题目设置", "测试案例", showSubmission?"任务要求":"自查要点"].map((label, i) => (
           <button
             key={i}
             aria-current={i === active ? "location" : undefined}
@@ -313,7 +315,7 @@ export function RatingStudio({
       <section data-part="2" className="rf-card">
         <div className="rf-line">
           <h3>
-            <i>02</i>交付要求与案例<small>{s.cases.length} 个{s.submissionMode==="definition"?"练习":"案例"}</small>
+            <i>02</i>{showSubmission?"交付要求与案例":"练习案例"}<small>{s.cases.length} 个{s.submissionMode==="definition"?"练习":"案例"}</small>
           </h3>
           <button
             data-field="cases"
@@ -325,8 +327,8 @@ export function RatingStudio({
             添加案例
           </button>
         </div>
-        <small>每个案例使用同一版工作流。预期值仅用于服务端核对。</small>
-        <RunThreshold settings={s} change={change}/>
+        <small>每个案例使用同一版工作流。预期输出选填，仅教师可见。</small>
+        <div hidden={!showSubmission}><RunThreshold settings={s} change={change}/></div>
         <div className="rf-table">
           <div className="rf-case cap">
             <span>案例名称</span>
@@ -362,11 +364,11 @@ export function RatingStudio({
       </section>
       <section data-part="3" className="rf-card">
         <div className="rf-line">
-          <h3><i>03</i>任务要求</h3>
+          <h3><i>03</i>{showSubmission?"任务要求":"自查要点（选填）"}</h3>
           <button type="button" className="rf-soft" disabled={r.criteria.length>=20}
             onClick={()=>rule({criteria:[...r.criteria,{id:crypto.randomUUID(),name:"",description:""}]})}><Plus/>添加要求</button>
         </div>
-        <p>告诉学生要完成什么，以及如何检查成果。批阅时可以逐项反馈。</p>
+        <p>告诉学生要完成什么，以及如何检查成果。{showSubmission && "批阅时可以逐项反馈。"}</p>
         {r.criteria.map((c,i)=>{
           const changeItem=(d:Partial<typeof c>)=>rule({criteria:r.criteria.map(x=>x.id===c.id?{...x,...d}:x)});
           return <div key={c.id} className="rf-requirement">
@@ -387,11 +389,11 @@ export function RatingStudio({
           }
         >
           <label>
-            案例名称
-            <input
+            案例名称 · 必填
+            <input aria-label="案例名称" required
               maxLength={110}
               value={editing.name}
-              onChange={(e) => edit({ ...editing, name: e.target.value })}
+              onChange={(e) => {error("");edit({ ...editing, name: e.target.value })}}
             />
           </label>
           <SchemaForm
@@ -401,16 +403,17 @@ export function RatingStudio({
             label="测试输入"
             onInvalid={setInputIssue}
             value={editing.input}
-            onChange={(input) => edit({ ...editing, input })}
+            onChange={(input) => {error("");edit({ ...editing, input })}}
           />
           <SchemaForm
             schema={{ ...(s.outputSchema ?? { type: "object" }), required: [] }}
             prefix="expected"
+            rootRequired={false}
             label="预期输出"
             onInvalid={setExpectedIssue}
             value={editing.expected ?? {}}
             showValidation={false}
-            onChange={(expected) => edit({ ...editing, expected })}
+            onChange={(expected) => {error("");edit({ ...editing, expected })}}
           />
           <small>仅教师可见，可留空。用于复跑时对照结果。</small>
           {issue && <p role="alert">{issue}</p>}

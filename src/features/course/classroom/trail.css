@@ -378,7 +378,7 @@
 }
 .ct-road .ef-imm-route-step.is-locked,
 .ct-road .ef-imm-route-label.is-pending {
-  cursor: default;
+  cursor: pointer;
 }
 .ct-trail .ct-road .ef-imm-route-step.is-locked .ef-imm-route-icon {
   display: grid;

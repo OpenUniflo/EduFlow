@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { PracticeDelivery } from "./model";
 import { AnswerTask } from "./AnswerTask";
+import { TaskAccessCheck } from "./TaskRound";
 
 const {send} = vi.hoisted(()=>({send:vi.fn()}));
 vi.mock("./client",()=>({classRequest:send,statusText:()=>"进行中"}));
@@ -111,6 +112,72 @@ it("keeps withdrawn receipts readable and withdraws the selected older receipt, 
     expect(send).toHaveBeenCalledExactlyOnceWith("withdraw",{},{id:"previous",source:"panel"});
   } finally {
     await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("counts the complete outgoing answer including the link prefix and newline, without truncation",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const delivery={id:"d",releaseId:"r",started:true,history:[],latest:null,
+    task:{id:"t",title:"Sample",mode:"instruction",courseId:"c"}} as unknown as PracticeDelivery;
+  const fill=(field:HTMLTextAreaElement|HTMLInputElement,value:string)=>act(async()=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),"value")!.set!.call(field,value);
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  try {
+    await act(async()=>root.render(<MemoryRouter><AnswerTask owner="owner" d={delivery} close={()=>{}}/></MemoryRouter>));
+    const button=host.querySelector<HTMLButtonElement>("form .cw-primary")!;
+    const text=host.querySelector("textarea")!;
+    const link=host.querySelector("input")!;
+    const url="https://example.org/"+"a".repeat(12);
+    await fill(text,"甲".repeat(12000));
+    expect(button.disabled).toBe(false);
+    await fill(text,"甲".repeat(11965));
+    await fill(link,url);
+    expect(host.querySelector(".cw-answer-length")?.textContent).toContain("超出 1 字");
+    expect(button.disabled).toBe(true);
+    expect(text.value.length).toBe(11965);
+    await fill(text,"甲".repeat(11964));
+    expect(button.disabled).toBe(false);
+    await act(async()=>{host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});
+    expect(confirmation().querySelector(".cw-answer-text")?.textContent).toBe(text.value+"\n链接："+url);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    await act(async()=>root.unmount());
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("moves focus only after both course and task access checks finish",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const delivery={id:"d",releaseId:"r",started:false,history:[],latest:null,
+    task:{id:"t",title:"Sample",mode:"instruction",courseId:"c"}} as unknown as PracticeDelivery;
+  const show=(started:boolean,course:boolean,task:boolean)=>act(async()=>root.render(<MemoryRouter>
+    <TaskAccessCheck checking={course}><TaskAccessCheck checking={task}>
+      <AnswerTask owner="owner" d={{...delivery,started}} close={()=>{}}/>
+    </TaskAccessCheck></TaskAccessCheck>
+  </MemoryRouter>));
+  send.mockResolvedValue({started:true});
+  try {
+    await show(false,false,false);
+    await act(async()=>Array.from(host.querySelectorAll("button")).find(b=>b.textContent==="开始作答")!.click());
+    expect(send).toHaveBeenCalledOnce();
+    await show(true,true,true);
+    expect(document.activeElement).not.toBe(host.querySelector("textarea"));
+    await show(true,true,false);
+    expect(document.activeElement).not.toBe(host.querySelector("textarea"));
+    await show(true,false,false);
+    expect(document.activeElement).toBe(host.querySelector("textarea"));
+  } finally {
+    await act(async()=>root.unmount());
+    host.remove();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   }
 });

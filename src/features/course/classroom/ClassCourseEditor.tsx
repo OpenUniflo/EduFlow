@@ -20,11 +20,13 @@ import { pointLabel, practiceLabel, publicationLabel, taskChoiceTitles } from ".
 import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
-import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
+import {Eye,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
 import {changeSurface, panelParams,storedView,rememberView} from "./editorView"
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { CoursePageHeader } from "../pages/CoursePageHeader";
+import { ClassReadState } from "./ClassReadState";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { apiRequest } from "@/shared/api/apiClient";
@@ -60,7 +62,24 @@ export function ClassCourseEditor({owner}:{owner:string}) {
   </AuthoringAccess>;
 }
 
+function CourseOpening({title,preview,onBack}:{title:string;preview?:boolean;onBack():void}){
+  const [params]=useSearchParams();
+  const view=params.get("view")==="route"?"route":"tree";
+  const status=preview?"正在核对预览内容…":"正在打开课程…";
+  return <main className="cw-page cw-course">
+    <div className="cw-map ef-course-page ef-imm-page" data-role={preview?"preview":"design"} data-view={view}>
+      <div className="ef-course-page-header-region">
+        <CoursePageHeader courseTitle={title} authenticated designStatus={status}
+          model={{chapterCount:0,total:0,learned:0,progress:0,currentChapter:null}}
+          backLabel={preview?"编辑":"教学管理"} onBack={onBack} view={view} pending onViewChange={()=>{}}/>
+      </div>
+      <div className="cw-map-stage" aria-busy="true"><p className="cw-course-empty" role="status">{status}</p></div>
+    </div>
+  </main>;
+}
 function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
+  const navigate=useNavigate();
+  const {state}=useLocation();
   const scope=useAuthoringAccess();
   const repo=useMemo(()=>scope.draftStore(applicationServices.courseAuthoringDraftRepository),[scope]);
   const [maintenance,showText]=useState<ClassTextScope>();
@@ -104,11 +123,10 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
   if(maintenance)return <ClassTextEditor scope={maintenance} store={repo} courseId={courseId}/>;
   return data && data.base.course.id === courseId ? (
     <Editor owner={owner} repo={repo} {...data} />
+  ) : error ? (
+    <ClassReadState loading="正在打开课程…" error={error} backLabel="教学管理" onBack={()=>navigate("/teaching")}/>
   ) : (
-    <main className="cw-page">
-      <Link to="/teaching">教学管理</Link>
-      <p role={error ? "alert" : "status"}>{error || "正在打开课程…"}</p>
-    </main>
+    <CourseOpening title={state?.owner===owner && typeof state.courseTitle==="string"?state.courseTitle:"课程编排"} onBack={()=>navigate("/teaching")}/>
   );
 }
 function Editor({
@@ -129,16 +147,22 @@ function Editor({
   const [memory]=useState<ReturnType<typeof storedView>>(()=>params.has("resume")?storedView(viewKey):{})
   const [resume]=useState(()=>({...memory}))
   const [studentView, setStudentView]=useState<ReturnType<typeof storedView>>(()=>({...memory}))
-  const saved=useRef({query:"",panel:"",node:"",task:""})
+  const saved=useRef({query:"",panel:"",node:"",task:"",scroll:0})
+  const detailScroll=()=>document.querySelector<HTMLElement>(".cw-course .cw-panel-content,.cw-course .ct-aside");
   const [pendingMicro,setPendingMicro]=useState<CourseAuthoringDraftState["microPaths"]>();
   const [leave,leaving]=useState(false)
   const [scopeChoice,chooseScope]=useState<string[]>();
-  const [chooseKind,askKind]=useState(false)
   const [newName,setNewName]=useState<{after:string;title:string}>()
   const unclaimed=platform && !base.course.authorUserId;
   const [revision,setRevision]=useState(initialRevision);
   const [draftAudience,chooseAudience]=useState<"public"|"class">(unclaimed?"public":"class");
   const preview=params.has("student") || params.has("preview");
+  useLayoutEffect(()=>{
+    if(preview || !saved.current.scroll)return;
+    const el=detailScroll();
+    if(el)el.scrollTop=saved.current.scroll;
+    saved.current.scroll=0;
+  },[preview]);
   const platformPublished=platform && base.course.courseType==="standard" && base.course.lifecycle==="published";
   const canPreviewCatalog=platformPublished && !unclaimed && !!base.editionMap;
   const catalog=preview && canPreviewCatalog &&
@@ -417,6 +441,8 @@ function Editor({
     return commit({...state,knowledgeOrder:ordered}).then(ok=>{ if(ok){ select(id);selectTask("");open("node"); }return ok;});
   }
   async function move(id: string, ch: string, before?: string) {
+    if(busy || id===before || !nodes.some(n=>n.id===id) ||
+      !map.chapters.some(c=>c.id===ch && (!before||c.nodes.some(n=>n.id===before))))return;
     const ordered = nodes.map((n) => n.id).filter((n) => n !== id);
     const inChapter = map.chapters
       .find((c) => c.id === ch)
@@ -444,6 +470,16 @@ function Editor({
   );
   const activeTask = runtime.assignments.find(a=>a.id===taskId);
   const covered = nodes.filter(n=>n.tasks.some(t=>t.id===taskId));
+  // A review URL may identify a task without its current placement.
+  function taskPoint(id:string){
+    const assignment=runtime.assignments.find(task=>task.id===id);
+    const bindings=new Set(assignment?.pointPlacement ? [assignment.pointPlacement.nodeId] :
+      runtime.assignmentCoverages.filter(c=>c.assignmentId===id).map(c=>c.nodeId));
+    const choices=nodes.filter(n=>bindings.has(n.id));
+    return choices.find(n=>n.id===node) ?? (new Set(choices.map(n=>n.id)).size===1 ? choices[0] : undefined);
+  }
+  const contextPoint=activeTask && taskPoint(activeTask.id);
+  const editingPoint=taskForm?.id ? taskPoint(taskForm.id) : selected;
   const practice=activeTask && draftTask(runtime,map,activeTask.id);
   function linkDraft(id:string, target:string) {
     const task=orphan.find(a=>a.id===id);
@@ -463,7 +499,7 @@ function Editor({
   }
   function previewTask(){
     const next=new URLSearchParams(params);
-    saved.current={query:params.toString(),panel,node,task:taskId};
+    saved.current={query:params.toString(),panel,node,task:taskId,scroll:detailScroll()?.scrollTop??0};
     next.set("student","1");next.set("task",taskId);
     if(node)next.set("node",node);
     setParams(next);
@@ -477,7 +513,7 @@ function Editor({
     select(prev.node);selectTask(prev.task);open(prev.panel);
     lastRoute.current=prev.query;
   }
-  const tools = (
+  const renderTools = (withBack=true) => (
     <>
       {preview ? (<>
         {(classEdition||past>0||canPreviewCatalog)&&<select aria-label="预览课程版本" value={catalog?"public":past}
@@ -494,11 +530,11 @@ function Editor({
         {issued&&<select aria-label="预览班级" value={issued.classId} onChange={e=>switchEdition(past,e.target.value)}>
           {issued.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
         </select>}
-        <button className="cw-primary" onClick={backToEditor}><ArrowLeft size={16}/>返回编辑</button>
+        {withBack&&<button className="cw-primary" onClick={backToEditor}><ArrowLeft size={16}/>返回编辑</button>}
       </>) : (
         <>
           <button disabled={busy||unsaved} onClick={()=>{
-            saved.current={query:params.toString(),panel,node,task:taskId}
+            saved.current={query:params.toString(),panel,node,task:taskId,scroll:detailScroll()?.scrollTop??0}
             // The mounted tree keeps its live pose. Its cleanup captures the
             // editor camera after this click, so an earlier snapshot is stale.
             setStudentView({...memory,camera:memory.view === "route" ? memory.camera : undefined})
@@ -523,16 +559,18 @@ function Editor({
     </>
   );
   if(preview){
-    if(invalid)return <main className="cw-page">{tools}<p role="alert">无法确认所选预览范围，请重新选择课程版本。</p></main>;
-    if(past && !issued)return <main className="cw-page">{tools}<p role={history.error?"alert":"status"}>
+    if(invalid)return <main className="cw-page">{renderTools()}<p role="alert">无法确认所选预览范围，请重新选择课程版本。</p></main>;
+    if(past && !issued && !history.error)return <CourseOpening title={map.title} preview onBack={backToEditor}/>;
+    if(past && !issued)return <main className="cw-page">{renderTools()}<p role={history.error?"alert":"status"}>
       {history.error||"正在读取班级发布版本…"}</p></main>;
     const plan=prepare?prepared.data:undefined;
     if(prepare && !plan){
       const issue=prepared.error || (!catalog && !revision ? "请先保存本课草稿，再预览学习要求。" : "");
-      return <main className="cw-page">{tools}<p role={issue?"alert":"status"}>{issue||"正在核对预览内容…"}</p></main>;
+      if(!issue)return <CourseOpening title={map.title} preview onBack={backToEditor}/>;
+      return <main className="cw-page">{renderTools()}<p role={issue?"alert":"status"}>{issue||"正在核对预览内容…"}</p></main>;
     }
     if(plan?.source==="unverified")return <main className="cw-page">
-      <header>{tools}</header>
+      <header>{renderTools()}</header>
       <article className="cw-card"><small>只读模拟 · 已保存草稿 v{plan.revision}</small>
         <h1>{plan.title}</h1><p>{plan.goal}</p>
         <p role="status">旧版学习点来源尚待核对。请由课程作者确认后再模拟学习、练习和评价。</p>
@@ -546,11 +584,11 @@ function Editor({
     return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,issued?.tasks.map(task=>task.releaseId),catalog,draftAudience,plan?.revision])}
       runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
       issued={issued} plan={plan} version={past||revision||1} className={selectedClass?.name}
-      tools={tools} back={backToEditor}/>;
+      tools={renderTools(false)} back={backToEditor}/>;
   }
   const taskActions = selected && <div className="cw-task-actions">
     <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
-    <button onClick={()=>askKind(true)}>新建任务</button>
+    <button onClick={()=>setTaskForm({})}>新建任务</button>
     {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!a.pointPlacement && !selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
       <button disabled={busy} onClick={async()=>{
         if(await commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,a,selected.id,crypto.randomUUID())}))setLinkPicker(false);
@@ -853,7 +891,12 @@ function Editor({
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
-    {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
+    <p>{revision ? "当前草稿 v"+revision : "当前课程"} · {contextPoint?.title ?? "尚未选定学习点"}</p>
+    {contextPoint ? <button className="cw-primary" disabled={busy} onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>
+      : <p role="status">{covered.length?"请先选择本次编辑的学习点。":"请先在下方关联学习点，再编辑任务。"}</p>}
+    {covered.length>1 && <p>题面由所有关联位置共用。必修与学习关系只更改当前学习点。</p>}
+    {covered.map(n=><button key={n.id} type="button" onClick={()=>inspect(n.id,contextPoint?.id===n.id?"":taskId)}>
+      {contextPoint?.id===n.id?"返回":"选择"}「{n.title}」</button>)}
     {!preview && owned.data?.learningPoints && <IndependentPractice key={taskId} taskId={taskId}
       map={liveMap} runtime={runtime} draft={draft} saved={revision>0} disabled={busy||unsaved}
       commit={async(next,move)=>{
@@ -891,6 +934,7 @@ function Editor({
         edit={
           {
                 saving: busy, draftCount:orphan.length,
+                openChapterIds:owned.data?.learningPoints && !platform ? draft.openChapterIds??map.chapters.map(c=>c.id) : undefined,
                 options:<>
           <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程信息</button>
           {owned.data?.learningPoints && !platform && <button disabled={busy || unsaved || !liveMap.chapters.length}
@@ -928,7 +972,7 @@ function Editor({
                 drafts: () => open("drafts"),
               }
         }
-        tools={<>{connecting&&<span role="status">选择后续{pointLabel} <button onClick={()=>connect("")}>取消连线</button></span>}{tools}</>}
+        tools={<>{connecting&&<span role="status">选择后续{pointLabel} <button onClick={()=>connect("")}>取消连线</button></span>}{renderTools()}</>}
         selected={node} selectedTask={taskId}
         inspect={inspect}
         close={() => {
@@ -981,12 +1025,9 @@ function Editor({
       {newName&&<Modal title="新建章节" close={()=>setNewName(undefined)}><form onSubmit={e=>{e.preventDefault();if(newName.title.trim())void saveChapter(newName.after,newName.title.trim())}}>
       <label>章节名称<input autoFocus required maxLength={120} value={newName.title} onChange={e=>setNewName({...newName,title:e.target.value})}/></label>
       <button className="rf-primary" disabled={busy||!newName.title.trim()}>创建章节</button>{error&&<p role="alert">{error}</p>}</form></Modal>}
-      {chooseKind&&<Modal title="新建任务" close={()=>askKind(false)}><p>{selected?.title} · 选择任务类型</p>
-      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实践</strong>配置测试案例和任务要求，可布置给班级。</button>
-      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>{owned.data?.learningPoints ? "学生提交文字或链接，教师批阅。" : "仅供教师备课，发布后班级学生看不到这项任务。"}</button></Modal>}
-      {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
-        courseId={base.course.id} knowledgeId={node} dependencies={runtime.assignmentDependencies} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
-        dialog={{allowCriterion:!!owned.data?.learningPoints,allowPracticeOnly:!!owned.data?.learningPoints,kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
+      {taskForm && editingPoint && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
+        courseId={base.course.id} knowledgeId={editingPoint.id} dependencies={runtime.assignmentDependencies} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
+        dialog={{allowCriterion:!!owned.data?.learningPoints,allowPracticeOnly:!!owned.data?.learningPoints,kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:editingPoint.title,error}}
         onChange={(assignments,assignmentCoverages)=>commit({...draft,assignments,assignmentCoverages})}/>}
       {publish && (
         <PublishPanel catalog={platform && typeof publish!=="string" ? {

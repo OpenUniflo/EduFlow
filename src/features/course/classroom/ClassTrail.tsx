@@ -3,7 +3,6 @@ import type { StudentPractice } from "./studentPractice";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
-  Flag,
   ListTree,
   Pencil,
   Plus,
@@ -161,7 +160,7 @@ export function ClassTrail({
                 actions
                   ? (s) =>
                       s.kind === "practice" ? null : (
-                        <RouteTools step={s} actions={actions} />
+                        <RouteTools step={s} actions={actions} chapters={map.chapters}/>
                       )
                   : undefined
               }
@@ -169,6 +168,9 @@ export function ClassTrail({
                 actions
                   ? (id) => (
                       <div className="ct-chapter-tools" data-route-interactive>
+                        {actions.openChapterIds && <small className="st-scope" data-open={actions.openChapterIds.includes(id)}>
+                          {actions.openChapterIds.includes(id)?"草稿开放":"草稿未开放"}
+                        </small>}
                         {actions.naming === id ? (
                           <form
                             onSubmit={(e) => {
@@ -253,7 +255,7 @@ export function ClassTrail({
                 关闭节点详情
               </span>
             </button>
-            <div className="cw-panel-content">{detail}</div>
+            <div className="cw-panel-content">{nextPractice}{detail}</div>
           </section>
         ) : (
           <>
@@ -282,35 +284,12 @@ export function ClassTrail({
                     " 已学"}
               </small>
             </section>
-            {!actions && !nextPractice && !current && !practicePlan && route.waiting.length>0 &&
+            {!actions && !current && !practicePlan && route.waiting.length>0 &&
               <section><h3>暂时没有可执行的步骤</h3>
                 {route.steps.filter(s=>s.status==="locked").map(step=>
                   <p key={step.id}>{step.title} · {step.stateLabel}</p>)}
               </section>}
-            {!actions && (nextPractice || current) && (
-              <section>
-                <h3>
-                  <Flag />
-                  下一步
-                </h3>
-                {nextPractice ?? (current && <>
-                <strong>{current.title}</strong>
-                <button
-                  className="ct-next"
-                  onClick={() => {
-                    expand(false);
-                    if(pointsOnly)inspect(current.nodeId);else go(current.id);
-                  }}
-                >
-                  {current.taskId
-                    ? "查看任务"
-                    : current.stateLabel === "未开始"
-                      ? "开始学习"
-                      : "继续学习"}
-                </button>
-                </>)}
-              </section>
-            )}
+            {nextPractice}
             <section>
               <h3>
                 <ListTree />

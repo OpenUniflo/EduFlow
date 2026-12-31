@@ -1,7 +1,7 @@
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
-import {inputOrigin} from "../learningPoints/outputContract";
+import {outputName} from "../classroom/outputPresentation";
 import {useState,useEffect,useCallback} from "react";
 import {observeClasswork} from "../classroom/client";
 import {useSearchParams} from "react-router-dom";
@@ -84,7 +84,7 @@ function ReviewSubmissionDetails({submission,accountId,version,selected,reload}:
     {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.delivery==="proofs" ? " · 学生提供的本机运行证明" : snapshot.delivery==="results" ? " · 学生提供的选定结果" : snapshot.delivery==="definition" ? " · 学生提供的工作流定义，无需运行" : snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {detail.inputsUnavailableReason && <p>{detail.inputsUnavailableReason}</p>}
     {detail?.inputs?.map(item=><details key={item.input} className="ef-teach-attachment">
-      <summary>提交时引用 · {item.input} · {inputOrigin(item)} · v{item.version}</summary>
+      <summary>提交时引用 · {outputName(item)} · v{item.version}</summary>
       <pre>{formatReviewValue(item.body.value)}</pre>
     </details>)}
     {detail?.attachments?.map(file => <details key={file.id} className="ef-teach-attachment">
@@ -167,6 +167,7 @@ export function PlatformReviews({owner}:{owner:string}) {
   }
   return <section className="ef-teach-review ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-24">
     <header><h1>{invited?"受邀评审":"平台作业"}</h1><button onClick={()=>void reload()}>刷新</button></header>
+    <p>{invited?"只列出授权给你的评审和历史提交。":"只列出你有权批阅或回看的平台交件。保存的个人成果不进入待批阅队列。"}</p>
     <ReviewQueueControls queue={queue}>
       {filter("course","课程",courses,["task","version"])}
       {course&&filter("task","任务",tasks,["version"])}

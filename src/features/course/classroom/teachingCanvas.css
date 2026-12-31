@@ -136,3 +136,25 @@
     }
   }
 }
+
+.ef-teach-canvas .cw-work-panel.ef-teach-trial {
+  grid-template-rows:auto minmax(0, 1fr);
+  height:100%;
+  overflow:hidden;
+}
+.ef-teach-trial > .rf {
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:var(--sp-4);
+}
+.ef-teach-canvas .ef-teach-trial > header {
+  margin:0;
+  flex-wrap:wrap;
+  min-width:0;
+}
+.ef-teach-trial .cw-trial-retry {
+  position:sticky;
+  top:0;
+  z-index:1;
+  background:var(--surface);
+}

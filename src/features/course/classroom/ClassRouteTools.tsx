@@ -1,23 +1,35 @@
 import { pointLabel } from "./labels";
+import { ModalDialog } from "@/shared/ui/ModalDialog";
+import { createPortal } from "react-dom";
+import type { ClassCourseMap } from "./courseMap";
 import { useState } from "react";
 import { GripVertical, Plus } from "lucide-react";
 import type { WindingStep } from "@/features/course/immersive/courseTreeLayout";
 
 export type PositionActions = {
+  openChapterIds?:readonly string[];
   insert(chapter: string, before?: string): void;
   move(id: string, chapter: string, before?: string): void;
 };
 export function RouteTools({
+  chapters,
   step,
   actions,
 }: {
   step: WindingStep;
+  chapters: ClassCourseMap["chapters"];
   actions: PositionActions;
 }) {
   const [over, setOver] = useState(false);
+  const [dragging, drag] = useState(false);
+  const [choosing, choose] = useState(false);
+  const targets=choosing ? chapters.flatMap(c=>[
+    ...c.nodes.filter(n=>n.id!==step.id).map(n=>({chapter:c.id,before:n.id,label:c.title+" · 在「"+n.title+"」前"})),
+    {chapter:c.id,before:undefined,label:c.title+" · 章末"},
+  ]) : [];
   return (
     <div
-      className={"st-step-tools" + (over ? " is-over" : "")}
+      className={"st-step-tools" + (over ? " is-over" : "") + (dragging ? " is-dragging" : "")}
       data-route-interactive
       style={{ left: step.x, top: step.y + 20 }}
       onDragOver={(e) => {
@@ -43,8 +55,11 @@ export function RouteTools({
         type="button"
         draggable
         aria-label={"拖动排序：" + step.title}
-        title="拖动到另一步骤前面"
+        title="拖到另一站前，或点击选择位置"
+        onClick={()=>choose(true)}
+        onDragEnd={()=>{drag(false);setOver(false)}}
         onDragStart={(e) => {
+          drag(true);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("application/x-course-step", step.id);
         }}
@@ -59,6 +74,22 @@ export function RouteTools({
       >
         <Plus size={15} />
       </button>
+      {choosing && createPortal(
+        <ModalDialog aria-label="移动学习点" className="cw-dialog cw-card" onDismiss={()=>choose(false)}>
+          <form onSubmit={e=>{
+            e.preventDefault();
+            const target=targets[Number(new FormData(e.currentTarget).get("position"))];
+            if(target)actions.move(step.id,target.chapter,target.before);
+            choose(false);
+          }}>
+            <h2>移动「{step.title}」</h2>
+            <label>插入位置<select autoFocus name="position" required defaultValue="">
+              <option value="" disabled>选择位置</option>
+              {targets.map((option,index)=><option key={index} value={index}>{option.label}</option>)}
+            </select></label>
+            <footer className="cw-row"><button type="button" onClick={()=>choose(false)}>取消</button><button className="cw-primary">确认移动</button></footer>
+          </form>
+        </ModalDialog>,document.body)}
       {over && <small>放在「{step.title}」之前</small>}
     </div>
   );

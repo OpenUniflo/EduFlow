@@ -6,6 +6,8 @@ import type {PracticeTask} from "./model";
 import type {SimulationScope} from "./courseSimulation";
 
 export type TeachingPlan=SimulationScope & {
+  /** Only an isolated preview may list exercises without formal deliveries. */
+  independent?: PracticeTask[];
   requirements:ClassCourseMap;tasks:PracticeTask[];paths:MicroLearningPath[];micro:IssuedMicroVersion[];
   revision:number|string;source?:"draft"|"catalog";aliases?:Record<string,string>;
 };

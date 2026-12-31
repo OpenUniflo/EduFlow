@@ -1,6 +1,6 @@
 import { hasWebGL2 } from "@/shared/browser/webgl";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
-import { pointLabel, practiceLabel } from "./labels";
+import { coursePositionLabel, pointLabel, practiceLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -117,7 +117,7 @@ function TreeScene({
       .filter(place=>pointsOnly || place.viewId===place.node.id).map(place=>({
         ...place.node,id:place.viewId,nodeId:place.node.id,chapterId:place.chapterId,
         chapterNumber: place.chapterNumber,
-        location:[place.chapterTitle,place.lessonTitle].filter(Boolean).join(" · "),
+        location:coursePositionLabel(place.chapterTitle, place.lessonTitle),
       })),
     [map, practicePlan,pointsOnly],
   );
@@ -592,7 +592,7 @@ function TreeScene({
             显示学习顺序线
           </button>}
           <label className="st-locate">
-            {"定位" + (practicePlan ? "任务" : "节点")}{" "}
+            <span>定位{practicePlan ? "任务" : "节点"}</span>
             <select
               value={kIds.has(anchor) ? anchor : ""}
               onChange={(e) => {

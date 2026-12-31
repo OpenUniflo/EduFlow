@@ -1,0 +1,23 @@
+.cw-answer :is(textarea, input, button, .cw-answer-history, .cw-practice-outputs),
+.cw-output-preview {
+  scroll-margin-block: var(--sp-16) var(--sp-24);
+}
+.cw-answer-history:focus-visible, .cw-practice-outputs:focus-visible, .cw-output-preview:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: var(--sp-4);
+}
+.cw-output-preview, .cw-answer-result {
+  margin-block: var(--sp-12);
+  background: var(--brand-soft);
+  border-radius: var(--r-12);
+  padding: var(--sp-16);
+  overflow-wrap: anywhere;
+}
+.cw-output-preview .cw-answer-text { max-height: 34dvh; overflow: auto; white-space: pre-wrap; }
+.cw-answer-length { color: var(--ink-2); font-size: var(--fs-13); }
+.cw-output-version { padding-block: var(--sp-4); }
+.cw-reference, .cw-answer-history { padding-block: var(--sp-8); }
+@media (prefers-reduced-motion: no-preference) {
+  .cw-output-preview, .cw-answer-result { animation: cw-result-in var(--dur-fast) var(--ease-out); }
+}
+@keyframes cw-result-in { from { opacity: .65; transform: translateY(var(--sp-4)); } }

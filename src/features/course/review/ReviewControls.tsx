@@ -1,8 +1,9 @@
 import {useSearchParams} from "react-router-dom";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useId,useRef,useState} from "react";
 import {ApiResponseError} from "@/shared/api/apiClient";
 import {reviewDecision,type ReviewCriterion} from "@/shared/learning/reviewDecision";
 import {assignmentReviewCriteria,type AssignmentFeedback} from "@/shared/learning/assignmentAttempt";
+import "./review.css";
 import type {ReviewItem} from "./reviewQueue";
 
 export function ReviewStatus({value,includeMissing=false}:{value:string;includeMissing?:boolean}) {
@@ -20,7 +21,7 @@ export function ReviewStatus({value,includeMissing=false}:{value:string;includeM
 }
 
 export function ReviewCounts({queue}:{queue:{visible:ReviewItem[];total:number;submitted:number;accepted:number;pending:number}}) {
-  return <dl className="cw-metrics cw-roster-counts">
+  return <dl aria-label="当前筛选下的有效提交" className="cw-metrics cw-roster-counts">
     <div><dt>筛选结果</dt><dd>{queue.total}</dd></div>
     <div><dt>已交</dt><dd>{queue.submitted}</dd></div>
     <div><dt>已通过</dt><dd>{queue.accepted}</dd></div>
@@ -39,6 +40,7 @@ export function reviewSaveError(cause:unknown){
 type Judgment={result:string;note:string};
 type GradeDraft={feedback:string;judgments:Record<number,Judgment>};
 export function useGradeDraft(actor:string,id:string) {
+  const fieldId=useId();
   const draftKey = "eduflow-review:" + actor + ":" + id;
   const lastRequest=useRef<{key:string;requestId:string}|undefined>(undefined);
   const [draft,setDraft]=useState<GradeDraft>(()=>{
@@ -68,7 +70,7 @@ export function useGradeDraft(actor:string,id:string) {
       return {...criterion,index,passed:item?.result==="达到"?true:item?.result==="需修改"?false:undefined,evidence:item?.note};
     }));
   }
-  return {draft,setDraft,update,decision,requestId,clear:()=>{
+  return {draft,setDraft,update,decision,requestId,fieldId,clear:()=>{
     lastRequest.current=undefined;
     try{sessionStorage.removeItem(draftKey);}catch{/* No tab storage. */}
     setDraft({feedback:"",judgments:{}});
@@ -95,22 +97,42 @@ export function ReviewSave({decision,busy,disabled,onClick,platform=false}:{
   </button>;
 }
 
-export function ReviewCriteria({criteria,form,required=false,editable=true}:{
-  criteria:readonly string[];form:ReturnType<typeof useGradeDraft>;required?:boolean;editable?:boolean;
+export function ReviewCriteria({criteria,form,required=false,editable=true,requireFeedback=false}:{
+  criteria:readonly string[];form:ReturnType<typeof useGradeDraft>;required?:boolean;editable?:boolean;requireFeedback?:boolean;
 }) {
-  return <ul>{criteria.map((criterion,index)=>{
+  const gaps=criteria.flatMap((_,index)=>{
+    const item=form.draft.judgments[index];
+    return [
+      ...(!item?.result?[{id:form.fieldId+"-result-"+index,label:"第 "+(index+1)+" 项判定"}]:[]),
+      ...(!item?.note?.trim()?[{id:form.fieldId+"-note-"+index,label:"第 "+(index+1)+" 项依据"}]:[]),
+    ];
+  });
+  if(requireFeedback && !form.draft.feedback.trim())gaps.push({id:form.fieldId+"-feedback",label:"教师总评"});
+  return <>
+    {editable && required && <>
+      <p>请逐项判定并填写依据{requireFeedback ? "，再填写教师总评":""}。全部达到后可通过，任一项需修改则退回。</p>
+      <div className="cw-review-gaps" role="status">
+        {gaps.length ? <>还需填写 · {gaps.map(item=><a key={item.id} href={"#"+item.id} onClick={event=>{
+          event.preventDefault();
+          const field=document.getElementById(item.id);
+          field?.focus({preventScroll:true});
+          field?.scrollIntoView?.({block:"center"});
+        }}>{item.label}</a>)}</> : "已填完所有必填项，请核对后保存。"}
+      </div>
+    </>}
+    <ul>{criteria.map((criterion,index)=>{
     const judgment=form.draft.judgments[index];
     return <li key={index}>{criterion}
       {editable&&<div className="cw-criterion">
-        <label>判定<select value={judgment?.result??""} required={required}
+        <label>判定<select id={form.fieldId+"-result-"+index} value={judgment?.result??""} required={required}
           onChange={e=>form.update(index,{result:e.target.value})}>
           <option value="">未评</option><option>达到</option><option>需修改</option>
         </select></label>
-        <label>作品位置或待补原因<textarea value={judgment?.note??""} maxLength={required?2000:500}
+        <label>作品位置或待补原因<textarea id={form.fieldId+"-note-"+index} value={judgment?.note??""} maxLength={required?2000:500}
           required={required} onChange={e=>form.update(index,{note:e.target.value})}/></label>
       </div>}
     </li>;
-  })}</ul>;
+  })}</ul></>;
 }
 
 export function ReviewQueueControls({queue,includeMissing=false,children}:{
@@ -126,6 +148,7 @@ export function ReviewQueueControls({queue,includeMissing=false,children}:{
       }}>清除指定回执</button>}
     </div>
     <ReviewCounts queue={queue}/>
+    <small>以上计数仅限当前筛选。历史版本可回看，不重复计入已交、已通过和待批阅。</small>
     {!queue.total&&<p role="status">{queue.receipt!==null?"未找到符合当前范围的指定回执。":"当前筛选下没有提交。"}</p>}
   </>;
 }

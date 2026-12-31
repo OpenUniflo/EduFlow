@@ -2,7 +2,7 @@ import {selectPlacement} from "./courseSurface";
 import type {CoursePlacement} from "./coursePlacements";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseStops} from "./courseStops";
-import type {CourseWait} from "@/shared/learning/courseFrontier";
+import {courseStatusLabel, type CourseWait} from "@/shared/learning/courseFrontier";
 import { practiceLabel, pointLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
@@ -20,7 +20,7 @@ import {
 } from "react";
 import { ClassTrail } from "./ClassTrail";
 import { changeSurface, courseViewState, type EditorView } from "./editorView";
-import { ChevronDown, Settings2, X, Files, Library, Plus } from "lucide-react";
+import { ChevronDown, Flag, Settings2, X, Files, Library, Plus } from "lucide-react";
 import "./studioCanvas.css";
 import "./unified.css";
 const ClassCourseTree = lazy(() =>
@@ -30,6 +30,7 @@ const emptyIds: ReadonlySet<string> = new Set();
 import type { ClassCourseMap } from "./courseMap";
 
 export type MapEdit = {
+  openChapterIds?:readonly string[];
   saving: boolean;
   nameValue: string;
   changeName(value: string): void;
@@ -127,6 +128,18 @@ export function ClassCourseCanvas({
   const origin = useRef<HTMLElement | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const [collapsed, fold] = useState(false);
+  const collapseButton = useRef<HTMLButtonElement>(null);
+  const reopenButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  function toggleDetails() {
+    restoreFocus.current = true;
+    fold(value => !value);
+  }
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    (collapsed ? reopenButton : collapseButton).current?.focus({ preventScroll: true });
+  }, [collapsed]);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const view = courseViewState(
@@ -229,6 +242,7 @@ export function ClassCourseCanvas({
       if (step) inspect(step.nodeId, step.taskId);
       return;
     }
+    if (collapsed) fold(false);
     if(pointsOnly){
       const place=route.placements.find(row=>row.id===id);
       if(place)inspect(place.nodeId,undefined,false,place);
@@ -242,6 +256,21 @@ export function ClassCourseCanvas({
         practice,
       );
   };
+  const current = practicePlan ? practicePlan.current : route.current;
+  const next = learner && !edit && (nextPractice || current || status && status.state !== "empty") ? (
+    <div className="cw-route-next">
+      <span><Flag size={14} aria-hidden />{status?.state === "complete" && !nextPractice ? "课程进度" : "下一步"}</span>
+      {nextPractice ?? (current ? <>
+        <strong>{current.title}</strong>
+        {selected === current.nodeId && pointsOnly
+          ? <small>当前学习点</small>
+          : <button className="ct-next" onClick={() => inspect(current.nodeId, current.taskId, false, pointsOnly ? current : undefined)}>
+            {current.taskId ? "查看任务" : current.stateLabel === "未开始" ? "开始学习" : "继续学习"}
+          </button>}
+      </> : status && <strong>{status.state === "complete" ? "已完成全部必修学习点" :
+        status.state === "elective" ? "仅有选学内容，可自由选择" : "暂无可执行的步骤 · " + courseStatusLabel(status)}</strong>)}
+    </div>
+  ) : null;
   const actions = edit && {
     ...edit,
     create: edit.addChapter,
@@ -375,7 +404,7 @@ export function ClassCourseCanvas({
             </Suspense>
           ) : (
             <ClassTrail
-              nextPractice={nextPractice}
+              nextPractice={next}
               practicePlan={practicePlan}
               optional={optional}
               pointsOnly={pointsOnly} route={route}
@@ -391,24 +420,25 @@ export function ClassCourseCanvas({
             />
           ))}
         {view === "tree" && opened && collapsed && (
-          <button className="ct-reopen" onClick={() => fold(false)}>
+          <button ref={reopenButton} className="ct-reopen" onClick={toggleDetails}>
             展开详情
           </button>
         )}
-        {view === "tree" && nodeDetail && !collapsed && (
-          <aside aria-label="课程详情" className="cw-map-panel cw-card">
+        {view === "tree" && nodeDetail && (
+          <aside aria-label="课程详情" className="cw-map-panel cw-card" inert={collapsed} aria-hidden={collapsed}>
             <header>
               <span>
                 {connections !== undefined ? "成果关系" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
               </span>
-              <button onClick={() => fold(true)} aria-label="收起详情">
+              <button ref={collapseButton} onClick={toggleDetails} aria-label="收起详情">
                 <ChevronDown size={17} />
               </button>
               <button onClick={close} aria-label="关闭面板">
                 <X size={17} />
               </button>
             </header>
-            <div key={selectedTask || selected} className="cw-panel-content">
+            <div key={selectedTask || anchor} className="cw-panel-content">
+              {connections === undefined && selected && next}
               {nodeDetail}
             </div>
           </aside>

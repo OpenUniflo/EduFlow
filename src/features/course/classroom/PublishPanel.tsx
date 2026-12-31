@@ -1,11 +1,17 @@
+import {submissionSummary} from "../practice/resultPresentation";
+import {usePracticePreview} from "./practicePreviewContext";
+import {PreviewBadge} from "@/shared/ui/PreviewBadge";
+import {candidates} from "../learningPoints/outputContract";
+import {PracticeInputRequirements} from "./PracticeInputRequirements";
 import {useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {completionLabel} from "@/shared/learning/assignmentCompletion";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
-import { classroomSubmissionLabel, pointLabel, taskChoiceTitles } from "./labels";
+import { pointLabel, taskChoiceTitles } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
+import {useActivationGuard} from "@/shared/ui/useActivationGuard";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
 import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
@@ -26,19 +32,20 @@ export function CaseInput({input,schema,example}:{example?:unknown;input:Practic
   })}</dl>;
 }
 export function TaskBrief({
-  task, showDescription = true, showSubmission = true,
+  task, sources, showDescription = true, showSubmission = true,
 }: {
+  sources?:readonly Pick<PracticeTask,"id"|"title"|"outputContract">[];
   showDescription?: boolean;
   showSubmission?: boolean;
   task: Pick<
     PracticeTask,
-    | "mode" | "description"
+    | "mode" | "description" | "outputContract"
     | "requirements"
     | "materials"
     | "expectedOutput"
     | "acceptanceCriteria"
     | "cases"
-    | "inputSchema" | "starter"
+    | "inputSchema" | "outputSchema" | "starter"
     | "minimumRuns" | "submissionMode" | "resultFields" | "includeDefinition" | "rubric" | "resource"
   >;
 }) {
@@ -46,15 +53,16 @@ export function TaskBrief({
   return (
     <>
       {showDescription && <p>{brief.description}</p>}
+      <PracticeInputRequirements contract={task.outputContract} mode={task.submissionMode} sources={sources}/>
       {!!brief.requirements.length && <><h3>任务要求</h3>
         <ul>{brief.requirements.map((v,i)=><li key={i}>{v}</li>)}</ul></>}
       {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}
       {brief.expectedOutput&&<><h3>预期输出</h3><p>{brief.expectedOutput}</p></>}
-      <h3>验收标准</h3>
-      {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:<p>由评估者依据任务要求评价</p>}
+      {(showSubmission || !!brief.criteria.length) && <h3>{showSubmission?"验收标准":"自查要点"}</h3>}
+      {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:showSubmission && <p>由评估者依据任务要求评价</p>}
       {task.mode==="instruction" ? showSubmission && <p>学生提交文字或链接，教师批阅。</p> : <>
-      <h3>提交内容</h3>
-      <p>{classroomSubmissionLabel(task)}</p>
+      {showSubmission && <><h3>提交内容</h3>
+      <p>{submissionSummary(task)}</p></>}
       {!!task.cases.length && <h3>测试案例 · {task.cases.length} 个</h3>}
       {task.cases.map((c) => (
         <details key={c.id}>
@@ -196,6 +204,22 @@ export function ClassReissuePanel({group,added,close}:{
   </ReleaseDialog>;
 }
 
+/** Publishing a downstream task alone may leave no allowed input.
+ * A past release is a candidate, never proof of a student's saved version. */
+export function publicationSources(tasks:readonly PracticeTask[], available:readonly PracticeTask[],
+  prior:readonly PracticeGroup[]|undefined, courseId:string, classId:string){
+  return tasks.flatMap(task=>(task.outputContract?.references??[]).flatMap(link=>{
+    if(!link.required || (link.allowSelf && link.input!=="workflow"))return [];
+    const links=candidates(link);
+    const known=links.map(source=>available.find(t=>t.id===source.taskId && t.outputContract?.outputs.some(o=>o.id===source.outputId)));
+    if(known.some(source=>source && tasks.some(task=>task.id===source.id)))return [];
+    const existing=prior?.some(group=>group.classId===classId && group.courseId===courseId &&
+      links.some(source=>source.taskId===group.taskId));
+    const missing=!!prior && !existing && known.length>0 && known.every(Boolean);
+    return [{missing,task:task.title,source:known.map(t=>t?.title??"来源实践").join(" 或 ")||"来源实践"}];
+  }));
+}
+
 export function PublishPanel({
   courseId,
   catalog, close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
@@ -205,6 +229,11 @@ export function PublishPanel({
   close(): void; onPublished?(scope:"platform"|"class"):void;
 }) {
   const authority=useAuthoringAccess();
+  const sample=usePracticePreview();
+  const [overrides,setOverrides]=useState<Record<string,boolean|"closed">>({});
+  const [failed,setFailed]=useState<{id:string;reason:string}>();
+  const [activeClass,setActiveClass]=useState("");
+  const sending=useRef(false);
   const [toPlatform,selectPlatform]=useState(false);
   const [digest,reviewCatalog]=useState("");
   const [copies,confirmCopies]=useState("");
@@ -226,6 +255,7 @@ export function PublishPanel({
   const [snapshot, confirm] = useState<{groups:PracticeGroup[];digest?:string}>();
   const [selection, selectTasks] = useState<string[]|null>(null);
   const review = !!snapshot;
+  const activate=useActivationGuard(review?"publish":"review");
   function groupFor(classId:string, id:string){
     return (snapshot?.groups ?? groups.data?.groups ?? []).filter(g => g.courseId===courseId && g.taskId===id && g.classId===classId)
       .sort((a,b)=>(b.roundNumber??0)-(a.roundNumber??0))[0];
@@ -266,6 +296,24 @@ export function PublishPanel({
   const title = publicTarget ? "发布课程到平台" : taskId ? "布置任务给班级" : "发布课程到班级";
   const audience = preview.data?.audience;
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
+  const submission=(classId:string,id:string)=>overrides[JSON.stringify([classId,id])]??sample?.requiresSubmission(courseId,id)??true;
+  const byClass=targets.map(target=>{
+    const selected=tasks.filter(t=>submission(target.id,t.id)!=="closed");
+    return {target,selected,checks:publicationSources(selected,preview.data?.tasks??[],snapshot?.groups??groups.data?.groups,courseId,target.id)};
+  });
+  const missingSource=byClass.some(row=>row.checks.some(check=>check.missing));
+  const emptyClass=!reading && byClass.find(row=>!row.selected.length);
+  const hasSubmissions=tasks.some(t=>targets.some(c=>submission(c.id,t.id)===true));
+  const settingLabel=(value:boolean|"closed")=>value==="closed"?"本次不发放":value?"需要提交":"自主练习（免交）";
+  const deliveryRows=review && <section aria-label="逐班投递结果" aria-live="polite" className="cw-release-overview">
+    {byClass.map(({target,checks})=><div key={target.id}>
+      <strong>{target.name} · {completed.includes(target.id)?"已发布":failed?.id===target.id?"未完成":activeClass===target.id?"发布中…":"待发布"}</strong>
+      {failed?.id===target.id && <p role="alert">{failed.reason}</p>}
+      {sample && tasks.map(t=><p key={t.id}>{taskName(t)} · {settingLabel(submission(target.id,t.id))}</p>)}
+      {checks.map((check,i)=><p key={i} role={check.missing?"alert":undefined}>「{check.task}」需要「{check.source}」的成果。
+        {check.missing?"本班未发放必需来源，请返回修改并一同选择。":"来源版本待核实，请确认该班已有可用版本。"}</p>)}
+    </div>)}
+  </section>;
   async function publish() {
     if(publicTarget){
       if(busy || pendingDraft || !publicTarget.revision || !digest || (publicTarget.copies.length && copies!==digest))return;
@@ -277,19 +325,26 @@ export function PublishPanel({
       finally{setBusy(false);}
       return;
     }
-    if (!review || !ready || pendingDraft || !targets.length || !preview.data || busy) return;
+    if (!review || !ready || emptyClass || missingSource || pendingDraft || !targets.length || !preview.data || busy || sending.current) return;
+    sending.current=true;
+    let current="";
+    setFailed(undefined);
     setBusy(true);
     setError("");
     try {
       const revision=preview.data.revision;
-      for (const target of targets.filter(c=>!completed.includes(c.id))) {
-      await authority.run(()=>classRequest(
+      for (const {target,selected} of byClass.filter(row=>!completed.includes(row.target.id))) {
+      current=target.id;
+      setActiveClass(current);
+      await authority.run(()=>{
+        sample?.publish(courseId,target.id,Object.fromEntries(selected.map(t=>[t.id,submission(target.id,t.id)===true])),requestId);
+        return classRequest(
         "publish",
         {},
         {
           course: courseId, taskId,
-          taskIds: tasks.map(t=>t.id),
-          expectedRounds: Object.fromEntries(tasks.map(t=>[t.id, groupFor(target.id,t.id)?.roundId??null])),
+          taskIds: selected.map(t=>t.id),
+          expectedRounds: Object.fromEntries(selected.map(t=>[t.id, groupFor(target.id,t.id)?.roundId??null])),
           revision,
           digest:snapshot.digest,
           classId: target.id,
@@ -297,13 +352,20 @@ export function PublishPanel({
           mode,
           requestId,
         },
-      ),"publish");
+      );},"publish");
       markCompleted(ids=>[...ids,target.id]);
       }
       setSent(true);onPublished?.("class");
+      dialogRef.current?.scrollTo?.({top:0});
     } catch (e) {
-      setError((e as Error).message);
+      const message=e instanceof Error?e.message:"";
+      const reason=/[一-龥]/.test(message)?message:"未收到发布确认，请检查网络后重试。";
+      setFailed({id:current,reason});
+      setError("本次发布尚未全部完成。重试时只处理未确认的班级。");
+      dialogRef.current?.scrollTo?.({top:0});
     } finally {
+      sending.current=false;
+      setActiveClass("");
       setBusy(false);
     }
   }
@@ -339,21 +401,25 @@ export function PublishPanel({
               (!!publicTarget.copies.length && copies!==digest)} onClick={()=>void publish()}>确认发布到平台</button></footer>
         </> : sent ? (
           <>
+            {deliveryRows}
             <p>{targets.map(c=>c.name).join("、")} 的学生可以从“我的课程”进入学习。</p>
             {tasks.some(t=>titles.has(t.id)) && <p>已发任务 · {tasks.map(taskName).join("、")}</p>}
-            {tasks.length > 0 && <Link
+            {hasSubmissions && <Link
               to={
                 "/teaching/submissions?" + new URLSearchParams({course:courseId,...(tasks.length===1 ? {task:tasks[0].id} : {})})
               }
             >
               查看班级提交
             </Link>}
+            <footer><button className="cw-primary" onClick={close}>完成</button></footer>
           </>
         ) : (
           <>
             {(preview.error || classes.error) && (
               <p role="alert">{preview.error || classes.error}</p>
             )}
+            {sample && <PreviewBadge description="只模拟发放到示例班级，不发送真实作业。"/>}
+            {deliveryRows}
             {outdated && <p role="alert">发布内容已有变化，请返回重新核对。</p>}
             {!!issues.length && <p role="alert">{releaseIssueMessage(issues,[...available,...(preview.data?.excluded??[])])??"请检查课程结构和学习要求。"}</p>}
             {!!emptyPoints.length && <p role="alert">以下学习点缺少学习内容，请补充正文或可发布的实践任务后再发布。{emptyPoints.join("、")}</p>}
@@ -384,6 +450,7 @@ export function PublishPanel({
                 value={mode}
                 onChange={(e) => {
                   setMode(e.target.value);
+                  setOverrides({});
                   selectTasks(e.target.value==="new-round" && !taskId ? [] : null);
                 }}
               >
@@ -393,7 +460,7 @@ export function PublishPanel({
               </select>
             </label></>}
                 {!review && groups.error && <p role="alert">{groups.error}</p>}
-                <h3>{reading && !tasks.length ? "仅发布课程内容" : `学生将收到 · ${tasks.length} 项实践任务`}</h3>
+                <h3>{reading && !tasks.length ? "仅发布课程内容" : sample ? "按班选择发放方式" : `学生将收到 · ${tasks.length} 项实践任务`}</h3>
                 {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史提交，原有补交和修改权限不变。</p>}
                 {!review && !taskId && available.length>1 && <button type="button" onClick={()=>selectTasks(tasks.length===available.length?[]:null)}>{tasks.length===available.length?"取消全选":"全选任务"}</button>}
                 {(review?tasks:available).map((t) => (
@@ -403,18 +470,35 @@ export function PublishPanel({
                       {taskName(t)}
                     </label>}
                     {(review || taskId) && <strong>{taskName(t)}</strong>}
-                    {preview.data?.issues && <small>{completionLabel(t.completionCriterion)}</small>}
+                    {sample && !review && tasks.includes(t) && <>
+                      {!targets.length && <small>选择接收班级后可分别设置是否提交。</small>}
+                      {targets.map(c=><label key={c.id}>{c.name}
+                        <select value={submission(c.id,t.id)==="closed"?"closed":submission(c.id,t.id)?"required":"private"} aria-label={c.name+" · "+taskName(t)+" · 提交方式"}
+                          onChange={e=>setOverrides(v=>({...v,[JSON.stringify([c.id,t.id])]:e.target.value==="closed"?"closed":e.target.value==="required"}))}>
+                          {!taskId && <option value="closed">本次不发放（保留已发记录）</option>}
+                          <option value="private">自主练习（免交）</option><option value="required">需要提交</option>
+                        </select></label>)}
+                    </>}
+                    {preview.data?.issues && (!sample || targets.some(c=>submission(c.id,t.id)===true)) && <small>{completionLabel(t.completionCriterion)}</small>}
                     {tasks.includes(t) && (snapshot||groups.data) && targets.map(target=>{
+                      if(submission(target.id,t.id)==="closed")return <small key={target.id}>{target.name} · 本次不发放，保留已发记录</small>;
                       const group=groupFor(target.id,t.id);
                       return <small key={target.id}>{target.name} · {group ?
                         <>第 {group.roundNumber} 轮{mode==="new-round"?" → 第 "+((group.roundNumber??0)+1)+" 轮":" · 沿用本轮"} · 已提交 {group.submitted} 人 · 已通过 {group.accepted} 人</>:
                         "首次发放 · 第 1 轮"}</small>;
                     })}
                     {t.starter&&<p>{t.starter.root.definition.name} · v{t.starter.root.definition.revision}　{resourceList(t.starter).length?"学生需绑定　"+resourceList(t.starter).join("、"):"无需绑定外部资源"}</p>}
-                    <details>
-                    <summary>预览学生题面</summary>
-                    <TaskBrief task={t} />
-                  </details></div>
+                    {sample && targets.length && tasks.includes(t) ? [true,false].map(required=>{
+                      const groups=targets.filter(c=>submission(c.id,t.id)===required);
+                      if(!groups.length)return null;
+                      return <details key={String(required)}>
+                        <summary>预览学生题面 · {settingLabel(required)} · {groups.map(c=>c.name).join("、")}</summary>
+                        <TaskBrief task={t} sources={preview.data?.tasks} showSubmission={required}/>
+                      </details>;
+                    }) : <details>
+                      <summary>预览学生题面</summary>
+                      <TaskBrief task={t} sources={preview.data?.tasks} showSubmission={sample?.requiresSubmission(courseId,t.id)??true}/>
+                    </details>}</div>
                 ))}
                 {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(taskName).join("、")}</p>}
                 {reading && !tasks.length && <p role="status">学生可先阅读学习内容，已布置的任务保持不变。</p>}
@@ -448,18 +532,18 @@ export function PublishPanel({
             )}
 </>}
             <p>
-              {mode === "new-round"
+              {emptyClass ? "请为"+emptyClass.target.name+"至少选择一项需发放的任务，或取消该班。" : sample && !hasSubmissions && tasks.length>0 ? "免交练习不会产生待批记录。" : mode === "new-round"
                 ? "每位班内学生都会收到所选任务的新待办。"
                 : "已开始的学生继续原题面，已交记录保留原版本。"}
             </p>
             {error && <p role="alert">{error}</p>}
             <footer>
-              {review&&!completed.length&&<button disabled={busy} onClick={()=>confirm(undefined)}>返回修改</button>}
+              {review&&!completed.length&&<button disabled={busy} onClick={event=>{if(!activate(event))return;confirm(undefined);setError("");setFailed(undefined);}}>返回修改</button>}
               <button
-                disabled={(!review && !groups.data) || pendingDraft || !ready || !targets.length || busy}
+                disabled={!!emptyClass || (!review && !groups.data) || (review && missingSource) || pendingDraft || !ready || !targets.length || busy}
                 className="cw-primary"
                 ref={reviewButton}
-                onClick={()=>{if(review) void publish(); else {
+                onClick={event=>{if(!activate(event))return;if(review) void publish(); else {
                   editScroll.current = dialogRef.current?.scrollTop;
                   confirm({groups:groups.data?.groups??[],digest:preview.data?.digest});
                 }}}

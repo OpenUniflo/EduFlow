@@ -1,70 +1,80 @@
-import { useState } from "react";
-import { ArrowLeft, CheckCircle2, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, NotebookPen, Save } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
-import { SegmentedControl } from "@/shared/ui/SegmentedControl";
-import { PracticeConfirmDialog, useSubmitConfirmation } from "../practice/PracticeConfirmDialog";
-import { buildPracticeResponse } from "../practice/practiceModel";
+import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
 import { AnswerFields } from "./AnswerFields";
 import { TaskBrief } from "./PublishPanel";
-import type { PracticeTask } from "./model";
+import { PracticeLocation } from "./TaskRound";
+import type { PrivatePractice } from "./practicePreviewContext";
 import "./classroom.css";
 
-const scenarios = [
-  { value: "self", label: "自学", hint: "写下自己的理解，对照标准自行检查。练习仅自己可见。" },
-  { value: "closed", label: "未开放", hint: "本班尚未开放练习。可以先阅读任务要求，稍后再来。" },
-  { value: "exempt", label: "开放免交", hint: "本班已开放练习，无需交给老师。写完后可对照标准自行检查。" },
-  { value: "required", label: "开放必交", hint: "本班要求提交。确认前可随时返回修改，确认后将显示模拟回执。" }
-] as const;
-type Scenario = typeof scenarios[number]["value"];
-type Answer = { note: string; link: string };
+/** Only for an explicit sample placement without a delivery. Formal work
+ * always goes through the existing assignment editor or StudentTask. */
+export default function PracticePreview({ practice, position, className, close, blocked, panel }: {
+  practice: PrivatePractice | Pick<PrivatePractice, "task">;
+  position?: string | string[];
+  className?: string;
+  blocked?: string;
+  close: () => void;
+  panel?: boolean;
+}) {
+  const { task } = practice;
+  const editor = "save" in practice ? practice : undefined;
+  const [saved, setSaved] = useState(() => editor?.read());
+  const [draft, setDraft] = useState(() => saved ?? { note: "", link: "" });
+  const changed = draft.note !== (saved?.note ?? "") || draft.link !== (saved?.link ?? "");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (panel) return;
+    function key(event: KeyboardEvent) {
+      if (!event.repeat && shouldHandleShellEscape(event)) {
+        event.preventDefault();
+        close();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [close, panel]);
 
-// Isolated presentation states. No delivery IDs, real learner state or write adapter.
-export default function PracticePreview({ task }: { task: PracticeTask }) {
-  const [mode, setMode] = useState<Scenario>("self");
-  const [answers, setAnswers] = useState<Partial<Record<Scenario, Answer>>>({});
-  const [receipt, setReceipt] = useState("");
-  const { confirming, setSubmitTrigger, cancelSubmit } = useSubmitConfirmation();
-  const draft = answers[mode] ?? { note: "", link: "" };
-  const response = buildPracticeResponse("unified", { ...draft, attachmentIds: [], attachmentNames: [] });
-  const answer = response?.kind === "answer" ? response.text : "";
-  const required = mode === "required";
-  const submitted = required && !!receipt;
-
-  return <main className="cw-page"><article className="cw-answer">
-    <header>
-      <Link to="/archive?focus=me"><ArrowLeft size={15} />返回地图</Link>
-      <PreviewBadge description="练习预览，输入和回执只在当前页面有效" />
-    </header>
-    <p>{task.courseTitle}</p>
-    <h1>{task.title}</h1>
-    <SegmentedControl label="练习场景" sliding options={scenarios} value={mode} onChange={setMode} />
-    <section className="cw-card">
-      <header><strong role="status">{submitted ? "已模拟提交，等待评阅" : scenarios.find(item => item.value === mode)?.hint}</strong></header>
-      <TaskBrief task={task} showSubmission={required && !submitted} />
-    </section>
-    {mode !== "closed" && (submitted ?
+  const Container = panel ? "section" : "main";
+  return <Container className="cw-page">
+    <article className="cw-answer">
+      <header>
+        <PracticeLocation delivery={{ task, className }} close={close} position={position} label={panel ? "关闭" : "返回课程"} />
+        <PreviewBadge description="预览 · 示例数据，练习仅保留在当前标签页" />
+      </header>
+      <h1>{task.title}</h1>
       <section className="cw-card">
-        <h2><CheckCircle2 size={17} /> 模拟回执</h2>
-        <p>{receipt}</p>
-        <Button icon={<RotateCcw size={15} />} onClick={() => setReceipt("")}>重置模拟提交</Button>
-      </section> :
-      <section key={mode} className="cw-card">
-        <h2>{required ? "我的回答" : "我的练习"}</h2>
-        <AnswerFields draft={draft} edit={value => setAnswers(previous => ({ ...previous, [mode]: value }))} />
-        {required && <Button variant="primary" disabled={!answer || answer.length > 12000}
-          onClick={event => setSubmitTrigger(event.currentTarget)}>查看提交</Button>}
-      </section>)}
-    <footer className="cw-row">
-      <small>刷新后清空，不计入学习进度。</small>
-      <small>模拟教师待批阅 · {submitted ? 1 : 0} 份</small>
-    </footer>
-    {confirming && required && <PracticeConfirmDialog native kicker="示例数据" title="确认模拟提交？"
-      description="只在当前预览中生成回执，老师不会收到你的回答。"
-      cancelLabel="返回修改" confirmLabel="确认模拟提交" onCancel={cancelSubmit}
-      onConfirm={() => { setSubmitTrigger(null); setReceipt(answer); }}>
-      <p>{answer}</p>
-    </PracticeConfirmDialog>}
-  </article></main>;
+        <h2>{className ? "自主练习" : "自学练习"} · 无需提交</h2>
+        <TaskBrief task={task} showSubmission={false} />
+      </section>
+      {!editor ? <p role="status">学生视角 · 只读模拟。学生可保存个人练习，教师看不到练习内容。</p> : blocked ? <p role="status">{blocked}</p> :
+        <form className="cw-card" onSubmit={event => {
+          event.preventDefault();
+          if (!changed) return;
+          try {
+            editor.save(draft);
+            setSaved(draft);
+            setFailed(false);
+          } catch { setFailed(true); }
+        }}>
+          <header>
+            <h2><NotebookPen size={17} aria-hidden /> 我的练习</h2>
+            <small>仅自己可见，保存不会改变学习进度。</small>
+          </header>
+          {task.mode === "workflow" && <p>在作品里调试工作流，回来记录观察结果。
+            <Link to="/works" target="_blank" rel="noopener" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32">在新标签页打开作品</Link>
+          </p>}
+          <AnswerFields draft={draft} edit={value => { setDraft(value); setFailed(false); }} />
+          <footer>
+            <small role="status">{failed ? "未能保存，输入已保留，请重试。" : changed ? "有未保存的修改" :
+              saved ? "已保存在当前标签页，可返回此处继续。" : "返回课程前可先保存练习。"}</small>
+            <Button variant="primary" icon={saved && !changed ? <Check size={16} /> : <Save size={16} />}
+              type="submit" disabled={!changed}>{saved && !changed ? "已保存" : "保存练习"}</Button>
+          </footer>
+        </form>}
+    </article>
+  </Container>;
 }

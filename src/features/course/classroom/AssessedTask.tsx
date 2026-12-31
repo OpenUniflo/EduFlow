@@ -1,7 +1,8 @@
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
-import { classroomSubmissionLabel, practiceLabel } from "./labels";
+import { practiceLabel } from "./labels";
+import {submissionSummary} from "../practice/resultPresentation";
 import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import {resumeWorkflowId} from "./studentWorkDraft";
@@ -9,15 +10,18 @@ import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
 import { WorkflowTransfer } from "@/features/workflow/editor/v2/WorkflowTransfer";
 import { type WorkflowPackage, packageNeeds } from "@/features/workflow/domain/v2/workflowPackage";
-import { TaskRound } from "./TaskRound";
+import { PracticeLocation, TaskRound } from "./TaskRound";
 import { WorkflowDialog } from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
 import {useCaseFiles,checkCase} from "./CaseFiles";
 import { CaseRunButton, WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
-import { latestCaseAttempts } from "./practicePresentation";
+import { caseProgress,presentCaseProofs } from "./caseProgress";
+import { ClassReadState } from "./ClassReadState";
+import { PracticeInputRequirements } from "./PracticeInputRequirements";
+import "./caseProgress.css";
 import { useEffect, useState, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { History, ArrowLeft, Play, Send, X } from "lucide-react";
+import { History, Play, Send, X } from "lucide-react";
 import { WorkflowV2Route } from "@/features/workflow/pages/WorkflowV2Entry";
 import { browserWorkflow } from "@/shared/browser/release";
 import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
@@ -27,7 +31,7 @@ import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { studentWorkMeta } from "./studentWorks";
 import { WorkChoices } from "../practice/WorkChoices";
-import { Modal } from "./RatingStudio";
+import { Modal,valueSummary } from "./RatingStudio";
 import { TaskLink, linkWork } from "./TaskLink";
 import {RunSummary} from "./FrozenRunViewer";
 import {AssessedBody} from "./AssessedBody";
@@ -62,6 +66,8 @@ export function AssessedTask({
     key = category(d);
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
+  const [proofs,setProofs]=useState<ReadonlySet<string>>(new Set());
+  const [opening, setOpening] = useState(true);
   const [progress, store] = useState<Progress>();
   const [setup,configure]=useState<WorkflowPackage>();
   const [work, setWork] = useState<Awaited<ReturnType<typeof inspectWork>>>();
@@ -86,11 +92,36 @@ export function AssessedTask({
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
   const historyRows = progress?.history ?? [];
-  const recent = latestCaseAttempts(historyRows, task.cases, d.releaseId, work).filter(row=>sameInput(row.input,task.cases.find(c=>c.id===row.caseId)?.input));
-  const current = recent.find((a) => a.caseId === selection);
+  const verifiedRows=historyRows.filter(row=>proofs.has(row.runId));
+  const evidence=caseProgress(task,work,verifiedRows,d.releaseId,linked.inputs);
+  const {recent,next}=evidence;
+  const progressLabel="案例 "+evidence.covered+"/"+evidence.total+(evidence.minimum>evidence.total?" · 运行 "+evidence.count+"/"+evidence.minimum:"");
+  const current = recent.find((a) => a.caseId === (queue[0]?.id??selection));
   const sample = queue[0] ?? task.cases.find((c) => c.id === selection);
   const selected = historyRows.find((a) => a.runId === detail);
   const wid = work?.definition.workflowId;
+  function previousVersion(id:string){
+    if(!work || current && current.caseId===id)return;
+    const old=historyRows.find(a=>a.caseId===id && a.document.definition.workflowId===wid &&
+      a.document.definition.revision!==work.definition.revision);
+    const failed=progress?.lastFailure;
+    if(failed && failed.workflowId===wid && failed.caseId===id && failed.revision && failed.revision!==work.definition.revision)
+      return failed.revision;
+    return old?.document.definition.revision;
+  }
+  function caseState(id:string){
+    if(pending && sample?.id===id)return "运行中";
+    const failed=progress?.lastFailure;
+    if(failed && failed.workflowId===wid && failed.revision===work?.definition.revision && failed.digest===work?.digest && failed.caseId===id){
+      return failed.status==="cancelled"?"已取消":"运行失败";
+    }
+    if(recent.some(a=>a.caseId===id))return;
+    const previous=historyRows.filter(a=>a.caseId===id && a.document.definition.workflowId===wid);
+    if(previous.some(a=>a.document.definition.revision===work?.definition.revision && a.digest===work?.digest && !proofs.has(a.runId)))return "缺少对应证明";
+    const prior=previousVersion(id);
+    if(prior)return "v"+prior+" 结果已过期";
+    if(previous.length)return "旧版本或不同输入";
+  }
   const ctx = launch?.context ?? {
     outputInputs: linked.inputs,
     deliveryId: d.id,
@@ -99,6 +130,10 @@ export function AssessedTask({
     assignmentId: task.id,
     workflowTemplateId: task.workflowTemplateId,
   };
+  async function proofIds(id:string,rows:readonly Attempt[]){
+    if(!rows.some(row=>row.document.definition.workflowId===id))return new Set<string>();
+    return presentCaseProofs(d,rows,(await browserApi().history(id)).items);
+  }
   function page(visible: boolean) {
     const next = new URLSearchParams(params);
     if (visible) next.set("canvas", "1");
@@ -133,7 +168,9 @@ export function AssessedTask({
       store(data ?? { history: [] });
       if (data?.workflowId) {
         const loaded = await inspectWork(task, data.workflowId);
+        const present=await proofIds(data.workflowId,data.history);
         if (alive) {
+          setProofs(present);
           setWork(loaded);
           if (canvas && !d.started) await startDelivery(d);
         }
@@ -143,7 +180,7 @@ export function AssessedTask({
         fail(e.message);
         store((p) => p ?? { history: [] });
       }
-    });
+    }).finally(()=>{if(alive)setOpening(false)});
     return () => {
       alive = false;
     };
@@ -172,7 +209,9 @@ export function AssessedTask({
       await browserApi().get(id);
       const next = await inspectWork(task, id,revision);
       await linkWork(owner, d, id);
-      store(await readAccountData<Progress>(owner, key));
+      const data=await readAccountData<Progress>(owner, key);
+      store(data);
+      setProofs(await proofIds(id,data?.history??[]));
       setWork(next);
       pick(undefined);
   }
@@ -230,13 +269,15 @@ export function AssessedTask({
       stopAfterCase.current = false;
       batch(cases.length);
       enqueue(run);
-      choose(cases[0].id);
+      if(cases.length===1)choose(cases[0].id);
       page(true);
       signal(crypto.randomUUID());
     });
   }
   function stop(message: string) {
-    fail(message);
+    // Keep the interruption in view so retry cannot run a different case.
+    if(queue[0])choose(queue[0].id);
+    fail(queue[0] && message?"「"+queue[0].name+"」"+message:message);
     signal(undefined);
     enqueue(undefined);
   }
@@ -245,7 +286,7 @@ export function AssessedTask({
     call.current = true;
     signal(undefined);
     if (status !== "success") {
-      if(wid && work)await save(p=>({...p,lastFailure:{workflowId:wid,digest:work.digest,caseId:sample.id,status}})).catch(()=>fail("保存运行状态失败"));
+      if(wid && work)await save(p=>({...p,lastFailure:{workflowId:wid,digest:work.digest,revision:work.definition.revision,caseId:sample.id,status}})).catch(()=>fail("保存运行状态失败"));
       stop(status === "failed" ? "运行失败，请检查节点后重试。" : "运行已取消。");
       call.current = false;
       return;
@@ -253,7 +294,7 @@ export function AssessedTask({
     await busy("保留运行结果", async () => {
       const raw = await browserApi().classRun(id, sample.id, ctx);
       await linked.verifyRun(launch);
-      if (raw.document.definition.workflowId!==launch.workflowId || !sameInput(raw.input, sample.input))
+      if (raw.runId!==id || raw.caseId!==sample.id || raw.document.definition.workflowId!==launch.workflowId || !sameInput(raw.input, sample.input))
         throw Error("作品或输入已变更，本次调试不计入任务。");
       const row: Attempt = {
         ...raw,
@@ -261,12 +302,15 @@ export function AssessedTask({
         digest: await digest(raw.document.definition, raw.references),
         releaseId:d.releaseId,
       };
+      const actual=await inspectWork(task,launch.workflowId);
+      setWork(actual);
+      if(actual.digest!==row.digest || actual.definition.revision!==raw.document.definition.revision)
+        throw Error("已切换作品版本，请用当前版本重新运行本例。");
       await remember(row);
-      setWork({ pending:false, definition: raw.document.definition, digest: row.digest });
+      setProofs(previous=>new Set([...previous,row.runId]));
       const rest = stopAfterCase.current ? [] : queue.slice(1);
       if (rest.length) {
         enqueue({...launch,cases:rest});
-        choose(rest[0].id);
         signal(crypto.randomUUID());
       } else {
         enqueue(undefined);
@@ -280,14 +324,15 @@ export function AssessedTask({
       if (confirm === "submit") {
         if (!wid || !artifact || artifact.workflowId!==wid || !linked.actions.canPrepareSubmit) return;
         const {inputs}=linked.submission;
-        await verifyPreview(task,artifact,{owner,runs:historyRows,inputs,deliveryId:d.id,releaseId:d.releaseId});
+        await verifyPreview(task,artifact,{owner,runs:verifiedRows,inputs,deliveryId:d.id,releaseId:d.releaseId});
         await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:
-          await submissionRun(artifact.caseResults ? historyRows : recent,artifact,inputs));
+          await submissionRun(artifact.caseResults ? verifiedRows : recent,artifact,inputs));
       } else await withdrawDelivery(d,confirm);
       confirming(undefined);
       refresh();
     });
   }
+  if(opening)return <ClassReadState title={task.title} loading="正在核对工作流和运行记录…" backLabel="返回课程" onBack={close}/>;
   const all = task.cases.length>0 && (
     <button className="rf-primary" disabled={blocked || !wid || !canRun} onClick={() => void prepare(task.cases)}>
       <Play />
@@ -358,7 +403,7 @@ export function AssessedTask({
       )}
       {selected && <Modal title="运行详情" close={()=>report(undefined)}>
         <RunSummary run={selected} source={task.cases.find(c=>c.id===selected.caseId)?.name}
-          locate={wid===selected.document.definition.workflowId && work?.digest===selected.digest && !d.blocked ? edit : undefined}/>
+          locate={wid===selected.document.definition.workflowId && work?.digest===selected.digest && work.definition.revision===selected.document.definition.revision && !d.blocked ? edit : undefined}/>
       </Modal>}
       {history && (
         <Modal title="本机运行历史" close={() => inspect(false)}>
@@ -374,7 +419,7 @@ export function AssessedTask({
               {task.cases.find((c) => c.id === a.caseId)?.name} · {a.document.definition.name} v
               {a.document.definition.revision}
               <small>{new Date(a.finishedAt).toLocaleString()}</small>
-              <span>{a.digest===work?.digest&&a.document.definition.workflowId===wid?"运行成功":"旧版本结果"}</span>
+              <span>{evidence.eligible.has(a.runId)?"本版有效运行":!proofs.has(a.runId) && a.document.definition.workflowId===wid?"缺少对应证明":"旧版本或不同输入"}</span>
             </button>
           ))}
           {!historyRows.length && <p>运行案例后可查看本机记录。</p>}
@@ -383,15 +428,15 @@ export function AssessedTask({
       {confirm && <PracticeConfirmDialog native busy={pending} onCancel={()=>confirming(undefined)} onConfirm={()=>void submit()}
         {...(confirm==="submit"?{
           title:"提交给老师",kicker:d.className+" · 题面 v"+d.revision+" · 第 "+(d.history.length+1)+" 次提交",
-          description:classroomSubmissionLabel(task),cancelLabel:"返回检查",confirmLabel:"确认提交",
+          description:task.submissionMode==="results"?"请核对每个案例的结果和作品版本。确认后教师会看到所选内容。":submissionSummary(task),cancelLabel:"返回检查",confirmLabel:"确认提交",
           confirmDisabled:!artifact || !linked.actions.canPrepareSubmit,
         }:{
           ...practiceWithdrawConfirmation(d.history.length-d.history.findIndex(row=>row.id===confirm)),
           cancelLabel:"保留提交",confirmLabel:"确认撤回",
         })}>
         {confirm==="submit" && <>
-          <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
-          {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:historyRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+          <SelectedInputs task={task} sources={d.outputSources} selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
+          {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:verifiedRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
         </>}
         {message}
       </PracticeConfirmDialog>}
@@ -404,6 +449,7 @@ export function AssessedTask({
   </main>;
   if (canvas && wid) {
     const saved = current && !dirty && sample ? current : undefined;
+    const stale=sample && !pending && !dirty && previousVersion(sample.id);
     const assessment = saved && {
       runId: saved.runId,
       snapshot: saved,
@@ -414,13 +460,29 @@ export function AssessedTask({
           back: `返回${practiceLabel}`,
           rerunCase: canRun && sample && !blocked ? () => void prepare([sample]) : undefined,
           caseName: sample?.name, pending, assessment,
+          courseStatus:<div className="wf-practice-summary">
+            <details>
+              <summary><span>{task.title} · {sample?.name??"自定义调试"}</span><strong>{stale && "v"+stale+" 已过期 · "}{progressLabel}</strong></summary>
+              <section>
+                <strong>{task.title} · v{work?.definition.revision}</strong>
+                <p>{dirty?"修改待保存，以下为已保存版本记录。":progressLabel}</p>
+                {stale && <p>v{stale} 的运行记录已保留，请使用当前 v{work?.definition.revision} 重新运行该案例。</p>}
+                {task.cases.map(c=>{
+                  const last=recent.find(run=>run.caseId===c.id);
+                  return <div key={c.id}><span>{c.name}{last && <small> · {valueSummary(last.output,task.outputSchema)}</small>}</span>
+                    <button disabled={!last} onClick={()=>last && report(last.runId)}>{last?"查看结果":caseState(c.id)??"暂无结果"}</button></div>;
+                })}
+                <button disabled={pending} onClick={exit}>返回任务核对</button>
+              </section>
+            </details>
+          </div>,
           link: disabled => <TaskLink id={wid} owner={owner} current={d.id} name={task.title} disabled={disabled || pending || dirty}/>,
-          badge: <span className="wf-context-caption" role="status">
+          badge: <span className="wf-context-caption" title={task.title} role="status">
             {pending ? (loading || "运行中") + (queue.length ? " " + (size - queue.length + 1) + "/" + size : "") :
-              !sample ? "自定义调试 · 不计入任务" : dirty ? "修改待保存" : "已运行 " + recent.length + "/" + task.cases.length + " 个案例"}
+              !sample ? "自定义调试 · 不计入任务" : dirty ? "修改待保存" : progressLabel}
           </span>,
           notice: message && <div className="rf wf-task-alert">{message}</div>,
-          picker: disabled => <select value={selection} aria-label="测试案例" className="wf-case-picker"
+          picker: disabled => <select value={sample?.id??selection} aria-label="测试案例" className="wf-case-picker"
             title={sample?.name ?? "自定义调试 · 不计入任务"} disabled={pending || disabled}
             onChange={e => { choose(e.target.value); fail(""); }}>
             {task.cases.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -428,7 +490,7 @@ export function AssessedTask({
           </select>,
           actions: sample && (pending ?
             <div className="wf-batch-actions" role="status">
-              <span>{loading || "运行中"}{queue.length > 0 && " " + (size - queue.length + 1) + "/" + size}</span>
+              <span>本次{loading || "运行中"}{queue.length > 0 && " " + (size - queue.length + 1) + "/" + size}</span>
               {queue.length > 1 && <button disabled={stopAfterCase.current} onClick={() => {
                 stopAfterCase.current = true;
                 enqueue(item=>item && {...item});
@@ -462,20 +524,9 @@ export function AssessedTask({
     );
   }
   return (
-    <main className="rf rf-task">
+    <main className="rf rf-task rf-case-task">
       <header className="rf-line">
-        <div className="rf-row">
-          <button aria-label="返回课程" onClick={close}>
-            <ArrowLeft />
-          </button>
-          <div>
-            <small>
-              {task.courseTitle} / {practiceLabel}
-            </small>
-            <h2>{task.title}</h2>
-            <TaskRound delivery={d}/>
-          </div>
-        </div>
+        <PracticeLocation delivery={d} close={close}/>
         <button onClick={() => inspect(true)}>
           <History />
           运行历史 · {historyRows.length}
@@ -483,6 +534,8 @@ export function AssessedTask({
       </header>
       <div className="rf-scroll">
         <div className="rf-content">
+          <h2>{task.title}</h2>
+          <TaskRound delivery={d}/>
           {message}
           <PracticeBlock className="rf-warn" delivery={d}/>
           <PracticeOutputs owner={owner} d={d} runs={recent} workflowId={wid} linked={linked} onSelect={async(input,item,body)=>{
@@ -494,11 +547,12 @@ export function AssessedTask({
           }}/>
          {!!linked.missing.length && <p role="status">运行前请选择必需的成果 · {linked.missing.map(link=>link.input).join("、")}</p>}
          {!browserWorkflow && task.cases.length > 0 && <p role="status">{cloudWorkflowDisabledMessage}</p>}
-         <AssessedBody canRun={canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
-           workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
+         <PracticeInputRequirements contract={task.outputContract} sources={d.outputSources} mode={task.submissionMode}/>
+         <AssessedBody canRun={canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id || (!wid && r.source==="preset")} hasWork={!!wid}
+           workName={work?work.definition.name+" v"+work.definition.revision:r.source==="preset"?"预设副本暂不可用，请重新选择":"请选择兼容的工作流"}
            onChoose={()=>void busy("读取作品", async () => pick(browserApi()))}
             edit={edit} all={all} run={c=>void prepare([c])} report={report}
-            stateFor={c=>pending&&sample?.id===c.id?"运行中":progress?.lastFailure?.workflowId===wid&&progress?.lastFailure?.digest===work?.digest&&progress?.lastFailure?.caseId===c.id?(progress.lastFailure.status==="cancelled"?"已取消":"运行失败"):!recent.some(a=>a.caseId===c.id)&&historyRows.some(a=>a.caseId===c.id&&a.document.definition.workflowId===wid)?"旧版本结果":undefined}/>
+            stateFor={c=>caseState(c.id)}/>
           {d.latest && (
             <div className="rf-call">
               <h3>教师反馈 · {statusText(d.latest.status, true)}</h3>
@@ -528,12 +582,19 @@ export function AssessedTask({
       <footer className="rf-line">
         <div>
           <b>{loading || (work ? "当前作品 · "+work.definition.name+" v"+work.definition.revision : "请选择工作流")}</b>
-          <p>{classroomSubmissionLabel(task)}</p>
+          <p role="status">{work ? (evidence.total ? progressLabel : "工作流定义") : "请选择要提交的作品"}
+            {wid && next && " · "+(evidence.missing.length ? "缺少 "+evidence.missing.map(c=>c.name).join("、") : "请补足运行次数")}</p>
         </div>
         {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
+        ) : !wid ? (
+          <button className="rf-primary" disabled={blocked} onClick={()=>pick(browserApi())}>选择作品</button>
+        ) : next && canRun ? (
+          <button className="rf-primary" disabled={blocked} onClick={()=>void prepare([next])}>
+            <Play/>{work?.pending?"配置资源":evidence.missing.length?"运行缺少的案例":"补充运行"}
+          </button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canPrepareSubmit} onClick={() => void busy("核对提交内容",async()=>{
+          <button className="rf-primary" disabled={blocked || !wid || !!next || !linked.actions.canPrepareSubmit} onClick={() => void busy("核对提交内容",async()=>{
             await linked.submission.verify(wid);
             setArtifact(undefined);confirming("submit");
           })}>

@@ -1,3 +1,5 @@
+import { ArrowLeft } from "lucide-react";
+import { Button } from "@/shared/ui/Button";
 import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
@@ -5,16 +7,18 @@ import {matchesOrigin,practiceOrigin} from "@/shared/learning/courseLocations";
 import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
 import {withdrawReceipt} from "./practiceCommands";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
-import { useContext, useState } from "react";
+import { useContext, useState, useRef, useLayoutEffect } from "react";
 import { RoundContext } from "./TaskRound";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { receiptUrl, teacherSubmissionUrl, receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
-import { SubmittedInputs, SubmittedWorkflow, type ClassReview } from "./SubmittedWorkflow";
+import { SubmittedInputs, SubmittedWorkflow, type ClassReview, type ClassSubmission } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
-import {ReviewFeedback} from "../review/ReviewControls";
+import { ClassReadState } from "./ClassReadState";
+import { reviewStatusLabel } from "../review/reviewQueue";
+import { ReviewFeedback, ReviewState } from "../review/ReviewControls";
 
 type Props = {
   owner: string;
@@ -36,10 +40,23 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const [busy,setBusy]=useState(false);
   const [problem,setProblem]=useState("");
   const [confirming,confirm]=useState(false);
-  const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId,...(!teacher && expectedDelivery?{delivery:expectedDelivery}:{})}, 0, true, owner);
-  const audit=result.data && "audit" in result.data ? result.data.audit : undefined;
-  const entry = result.data && !("audit" in result.data)
-    ? result.data : undefined;
+  const [saved,setSaved]=useState<{previous:ClassSubmission;next:ClassSubmission}>();
+  const notice=useRef<HTMLParagraphElement>(null);
+  const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId,...(!teacher && expectedDelivery?{delivery:expectedDelivery}:{})}, 0, true, owner, teacher);
+  // Only the acknowledgement of this exact authorized receipt may bridge
+  // its own refresh. A permission recheck or different selection starts blank.
+  const snapshot=result.data && saved?.previous===result.data ? saved.next :
+    result.checking && teacher ? undefined : result.data;
+  const audit=snapshot && "audit" in snapshot ? snapshot.audit : undefined;
+  const entry = snapshot && !("audit" in snapshot) ? snapshot : undefined;
+  const acknowledged=saved && entry && saved.next.submission.id===entry.submission.id &&
+    entry.submission.status===saved.next.submission.status;
+  useLayoutEffect(()=>{
+    if(acknowledged){
+      notice.current?.focus({preventScroll:true});
+      notice.current?.scrollIntoView?.({block:"nearest"});
+    }
+  },[acknowledged]);
   const receipts = useClassData<{receipts: ClassReceiptSummary[]}>("my-receipts", {}, 0, !teacher && !!entry, owner).data?.receipts;
   const current = receipts?.find(item => item.id === submissionId);
   const versions = current && receipts?.filter(item => receiptTaskKey(item) === receiptTaskKey(current));
@@ -103,6 +120,16 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     navigate(path, {replace:true, state:location.state});
   }
 
+  const grade=teacher && entry && !entry.submission.withdrawn_at ? <>
+    {acknowledged && <p ref={notice} tabIndex={-1} role="status" className="cw-grade-saved">
+      批阅已保存
+      <button type="button" onClick={back}>{backLabel}</button>
+    </p>}
+    <SubmissionGrade embedded={!!(entry.submission.response || entry.submission.selectedResults)}
+      key={owner+submissionId} actor={owner} entry={entry} onSaved={next=>{
+        setSaved({previous:entry,next:{...next,readOnly:true}});
+      }}/>
+  </> : undefined;
   const withdrawal=!teacher && entry && !entry.historyOnly && practiceLifecycle().canWithdraw(entry.submission) ?
     <div><button type="button" disabled={busy} onClick={()=>{setProblem("");confirm(true);}}>撤回提交</button>
       {confirming && <PracticeConfirmDialog native {...practiceWithdrawConfirmation()}
@@ -123,34 +150,33 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const requestedRun = query.getAll("run").length>1?"":query.get("run");
   const run = submittedRun(submittedRuns,requestedRun);
   if (audit || (entry && requestedRun!==null && !run))
-    return <main className="cw-page"><button onClick={back}>{backLabel}</button>
+    return <main className="cw-page"><Button icon={<ArrowLeft size={16} />} onClick={back}>{backLabel}</Button>
       {audit ? <p>提交于 {new Date(audit.createdAt).toLocaleString()} · 已于 {new Date(audit.withdrawnAt).toLocaleString()} 撤回</p>
         : <p role="alert">所选运行不存在或无权查看。</p>}</main>;
   const artifact=entry?.submission.artifact;
   if ((entry?.submission.response || entry?.submission.selectedResults) && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
     const {task,submission,student,revision} = entry;
-    return <main className="cw-page"><article className="cw-answer">
-      <button onClick={back}>{backLabel}</button>
+    return <main className="cw-page"><article className="cw-answer cw-work-receipt">
+      <Button icon={<ArrowLeft size={16} />} onClick={back}>{backLabel}</Button>
       {(versions ?? entry.versions).length > 1 &&
-        <SubmissionVersionSelect entry={entry} taskVersions={versions} onVersion={openVersion}/>}
+        <SubmissionVersionSelect teacher={teacher} entry={entry} taskVersions={versions} onVersion={openVersion}/>}
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
-      <h1>{task.title}</h1>{entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> : <TaskBrief task={task}/>}
-      <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
+      <h1>{task.title}</h1>
+      {entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> :
+        <details className="cw-brief"><summary>查看任务要求</summary><TaskBrief task={task}/></details>}
+      {teacher && !acknowledged && <ReviewState review={entry.review}/>}
+      <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : teacher ? reviewStatusLabel(submission.status,entry.review,statusText(submission.status)) : statusText(submission.status)}</h2>
       {withdrawal}
       <SubmittedInputs entry={entry}/>
-      {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<><p className="cw-answer-text">{submission.response?.text}</p><LinkedWorkDetails work={submission.response?.linkedWork}/></>}
+      {submission.selectedResults?<SelectedResults task={task} receipt={submission.selectedResults}/>:<><p className="cw-answer-text">{submission.response?.text}</p><LinkedWorkDetails work={submission.response?.linkedWork}/></>}
       {!teacher && <ReviewFeedback feedback={{criterionReview:submission.criterionReview}}/>}
-      {teacher && !submission.withdrawn_at
-        ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/>
-        : submission.feedback && <p>教师评语 · {submission.feedback}</p>}
+      {grade ?? (submission.feedback && <p>教师评语 · {submission.feedback}</p>)}
     </article></main>;
   }
   if (!entry || (!run && !artifact) || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
     const error = result.error ?? (entry ? "此提交不属于当前任务或缺少作品快照。" : "");
-    return <main className="wf-v2-loading"><section className="wf-loading-error">
-      <p role={error ? "alert" : "status"}>{error || "正在读取提交…"}</p>
-      {error && <button onClick={back}>{backLabel}</button>}
-    </section></main>;
+    return <ClassReadState title={teacher?"批阅详情":"提交回执"} loading="正在读取提交…" error={error}
+      backLabel={backLabel} onBack={back} onRetry={result.reload}/>;
   }
 
   const linkContext = new URLSearchParams(context);
@@ -179,5 +205,5 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
         {replace:true,state:location.state});
     }}
     onVersion={openVersion}
-    grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/> : undefined}/>;
+    grade={grade}/>;
 }

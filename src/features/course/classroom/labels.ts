@@ -2,6 +2,12 @@
 export const pointLabel="学习点";
 export const practiceLabel="实践任务";
 
+/** Adjacent chapter, lesson and point titles often coincide in authored courses. */
+export function coursePositionLabel(...parts: (string | undefined)[]) {
+  const titles = parts.filter((title): title is string => !!title);
+  return titles.filter((title, i) => title !== titles[i - 1]).join(" · ");
+}
+
 export function taskSummary(description:string) {
   return description.trim().replace(/\s+/g," ").slice(0,56);
 }

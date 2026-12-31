@@ -104,6 +104,15 @@ it("retains only the authorized editor across start, focus and reconnect, then c
     expect(host.textContent).toContain("此任务不属于当前班级课程");
     await act(async()=>outdated({deliveries:[first,second]}));
     expect(host.textContent).not.toContain("editing first");
+
+    // Forward navigation may have only the authorized map, without a click label.
+    await act(async()=>{await router.navigate("/classwork/second/course?point=point&task=second");});
+    expect(host.querySelector(".cw-course-loading strong")?.textContent).toBe("Sample");
+    expect(host.querySelector("button")?.textContent).toBe("返回课程");
+    expect(host.textContent).not.toContain("open second");
+    await act(async()=>finish({deliveries:[]}));
+    expect(host.textContent).toContain("已不可访问");
+    expect(host.textContent).not.toContain("Sample");
   }finally{
     await act(async()=>root.unmount());
     router.dispose();

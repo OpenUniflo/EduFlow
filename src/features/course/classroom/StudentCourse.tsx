@@ -1,3 +1,8 @@
+import { useAssistantRegistration } from "@/features/assistant/AssistantSurfaceContext";
+import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
+import { fallbackAssistantContext } from "@/features/assistant/presentationContext";
+import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { archiveHref } from "@/features/archive/model/atlasParams";
 import { ClassReadState } from "./ClassReadState";
 import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { courseSceneKey } from "../immersive/courseTransition";
@@ -6,6 +11,7 @@ import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextP
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
+import { learningOrigin } from "@/features/learning/progress/useLearningReturn";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
 import {
@@ -20,6 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Link,
   useLocation,
   useNavigate,
   useParams,
@@ -37,12 +44,15 @@ import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { RoundContext, TaskAccessCheck } from "./TaskRound";
+import { practiceHeading, practicePosition, RoundContext, TaskAccessCheck } from "./TaskRound";
+import { privatePracticeLabel, usePracticePreview, type PrivatePractice } from "./practicePreviewContext";
+import { coursePlacements } from "./coursePlacements";
 import { roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import "../pages/coursePage.css";
 import "./classroom.css";
 import "./classCourseExperience.css";
 
+const PracticePreview = lazy(() => import("./PracticePreview"));
 const ReceiptHistory = lazy(() =>
   import("./SubmittedWorkRoute").then(m=>({default:m.SubmittedWorkRoute})),
 );
@@ -106,6 +116,8 @@ function classroomEntry(state: unknown): ClassroomEntry {
 
 export function StudentCourse({ session }: { session: MockSession }) {
   const owner = session.userId;
+  const registerAssistant = useAssistantRegistration();
+  const preview = usePracticePreview();
   const { deliveryId = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -142,10 +154,19 @@ export function StudentCourse({ session }: { session: MockSession }) {
   },[owner,mine.data]);
   const here = rows.find((delivery) => delivery.id === deliveryId) ?? grants.find(grant => grant.id === deliveryId);
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
+  // A route change invalidates the roster before the task itself loads. Carry
+  // only the clicked label through that gap, never an old task or its actions.
+  const scope = JSON.stringify([owner, deliveryId, mapQuery.data?.revision]);
+  const [intent, setIntent] = useState<{scope: string; id: string; title: string}>();
+  useEffect(() => {
+    if (mine.data || mine.error || mapQuery.error) setIntent(undefined);
+  }, [mine.data, mine.error, mapQuery.error]);
   const openDelivery = useCallback(
     (id: string) => {
       if (id === activeId || id === opening.current) return;
       opening.current = id;
+      const target = mine.data?.deliveries.find(row => row.id === id);
+      if (target) setIntent({scope, id, title: practiceHeading(target)});
       setParams(
         (previous) => {
           const next = courseParams(previous);
@@ -159,7 +180,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
         { state: location.state },
       );
     },
-    [activeId, location.state, setParams],
+    [activeId, location.state, setParams, mine.data, scope],
   );
   const recorded=useCallback(()=>setParams(previous=>{
     const next=new URLSearchParams(previous);
@@ -204,7 +225,11 @@ export function StudentCourse({ session }: { session: MockSession }) {
       mapQuery.error || mine.error ||
       (mine.data && !here ? "这门班级课程已不可访问。" :
         editionChanged || here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
-    return <ClassReadState title={here?.courseTitle} loading="正在读取课程…" error={error}
+    if (taskRoute && !error && !receipt) {
+      const label = intent?.scope === scope && intent.id === taskRoute ? intent.title : data?.map?.title;
+      return <ClassReadState title={label} loading="正在读取任务…" backLabel="返回课程" onBack={closeTask}/>;
+    }
+    return <ClassReadState title={error ? undefined : here?.courseTitle ?? data?.map?.title} loading="正在读取课程…" error={error}
       backLabel={"返回"+entry.label} onBack={() => navigate(entry.returnTo)}
       onRetry={editionChanged ? undefined : ()=>{mine.reload();mapQuery.reload();}}/>;
   }
@@ -214,6 +239,19 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
   const taskStates=showPoints ? new Map([...practice.byId].map(([id,step]) => [id, step.stateLabel ?? "待完成"])) : undefined;
+  const independent = new Map<string, PrivatePractice>();
+  if (grant && preview) {
+    const { courseId, classId, revision, id: accessId } = grant;
+    for (const chapter of data.map.chapters) for (const node of chapter.nodes) for (const { id } of node.tasks) {
+      // An issued task always keeps its real round, history and operation.
+      if (byId.has(id) || independent.has(id)) continue;
+      const practice = preview.independent({ kind: "class", owner, classId, courseId, revision, accessId }, id);
+      if (practice && practice.task.id === id && practice.task.courseId === courseId) {
+        independent.set(id, practice);
+        taskStates?.set(id, privatePracticeLabel);
+      }
+    }
+  }
   const summary=mapQuery.checking?undefined:data.outputs;
   const relations=relationView(data.map,summary);
   const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
@@ -233,7 +271,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
   if(recommendation && recommendation.pointId===point?.id)
     taskStates?.set(recommendation.taskId,"下一步 · "+recommendation.action);
   if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
-  const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
+  // On older authorized maps a point can have pending work alongside a
+  // runnable step. Prefer the issued action decision whenever it is present.
+  const waits = data.waits ?? Object.fromEntries([
+    ...(data.courseStatus ? [] : [
+      ...(data.pending ?? []).map(id => [id, "issue"] as const),
+      ...(data.awaitingReview ?? []).map(id => [id, "review"] as const),
+    ]),
+    ...(data.blocked ?? []).map(id => [id, "prerequisite"] as const),
+  ]);
+  const prerequisiteBlocked=!!point && (waits[point.id]==="prerequisite" || data.blocked?.includes(point.id));
   const authorizedMap=data.map;
   function inspectPoint(id?: string,place?:ChapterLocation) {
     setParams(previous => {
@@ -272,7 +319,15 @@ export function StudentCourse({ session }: { session: MockSession }) {
       return;
     }
     const step = byId.get(taskId);
+    const personal = independent.get(taskId);
     if (step) openDelivery(step.deliveryId);
+    else if (personal && here && !opening.current) {
+      opening.current = taskId;
+      setIntent({scope, id: taskId, title: practiceHeading({...here, title: personal.task.title})});
+      const next = courseParams(params);
+      next.set("item", taskId);
+      setParams(next, { state: location.state });
+    }
   }
   function changeVersion(revision: number) {
     const target = versions.find((version) => version.revision === revision);
@@ -287,8 +342,38 @@ export function StudentCourse({ session }: { session: MockSession }) {
     setParams(courseParams(params),{replace:true,state:location.state});
   }
 
+  const item = params.get("item");
+  const selectedTask = active?.taskId ?? item;
+  const places = selectedTask && showPoints && (!active || active.revision === grant.revision)
+    ? coursePlacements(data.map).filter(place => place.node.tasks.some(task => task.id === selectedTask)) : [];
+  const place = places.find(place => place.viewId === selection.selected?.viewId) ?? (places.length === 1 ? places[0] : undefined);
+  const position = (place ? [place] : places).map(p => practicePosition(p, p.node.title));
+
+  const course = active ?? here;
+  const assistant = registerAssistant && <EduFlowAssistant
+    contextLabel={[course.className, "v" + course.revision, course.courseTitle].filter(Boolean).join(" · ")}
+    context={{ ...fallbackAssistantContext(location.pathname, coursePreviewEnabled ? location.search : undefined),
+      userRole: session.role, capabilities: session.capabilities }}
+  />;
+
+  if (preview && item !== null && !requested && !advice) {
+    const personal = independent.get(item);
+    if (!personal || !grant || !place || selection.missing || (point && point.id !== place.node.id) ||
+        params.getAll("item").length !== 1 || params.has("task") || receipt || originalReceipt)
+      return <ClassReadState loading="" error="此实践未开放，或所在学习点已变更。" onBack={closeTask} backLabel="返回课程" />;
+    return <Suspense fallback={<ClassReadState title={practiceHeading({...here, title: personal.task.title})} loading="正在读取任务…" backLabel="返回课程" onBack={closeTask}/>}>
+      {assistant}
+      <TaskAccessCheck checking={checking}>
+        <PracticePreview key={JSON.stringify([owner, grant.id, grant.revision, item])} practice={personal}
+          position={position} className={grant.className} close={closeTask}
+          blocked={waits[place.node.id]==="prerequisite" || data.blocked?.includes(place.node.id) ? "请先完成本学习点的前置要求。" : undefined} />
+      </TaskAccessCheck>
+    </Suspense>;
+  }
+
   return (
     <>
+      {assistant}
       {!requested && !advice && (
         <main className="cw-page cw-course cw-class-course" aria-busy={checking}
           onClickCapture={checking ? pauseCourseAction : undefined}
@@ -297,7 +382,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             courseId={here.courseId}
             sceneKey={showPoints ? courseSceneKey(owner,here.courseId,data.revision,deliveryId) : undefined}
             key={here.id}
-            studentView={showPoints} waits={data.waits??{}}
+            studentView={showPoints} waits={waits}
             receiptCounts={showPoints && practice.total ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.total,
             } : undefined}
@@ -313,11 +398,14 @@ export function StudentCourse({ session }: { session: MockSession }) {
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
               outputs={outputView?{relations,issue,inspect:inspectPoint,focus:relationLayer.focus}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
-              taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
+              independent={independent} taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
-              {prerequisiteBlocked && <p>{grant?.externalBlocks?.includes(point.id)
-                ? "请先在地图中完成本课程以外的必修前置学习。"
-                : "请先完成课程中要求的前置学习点。"}</p>}
+              {prerequisiteBlocked && (grant?.externalBlocks?.includes(point.id)
+                ? <><p>请先完成本课程以外的必修前置学习。</p>
+                  {atlasEnabled ? <Link className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
+                    to={archiveHref({focus:`knowledge:${point.id}`})}>在地图中查看关联知识</Link>
+                    : <p>请联系教师确认前置学习的位置。</p>}</>
+                : <p>请先完成课程中要求的前置学习点。</p>)}
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
@@ -328,7 +416,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
                   reason={!path.available?"课程固定的小练习版本暂不可用，请联系教师核对。":
                     prerequisiteBlocked?"请先完成前置要求。":undefined} onOpen={()=>{
                     const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:grant.courseId,classAccessId:grant.id,revision:path.revision,returnTo:location.pathname+location.search+location.hash});
-                    navigate(entry.to,{state:{...entry.state,returnState:location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
+                    navigate(entry.to,{state:{...entry.state,learningOrigin:learningOrigin(entry.state.returnTo),returnState:location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
                   }}/>;
               })}
               readingConfirmation={grant ? <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
@@ -391,8 +479,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
         advice={advice} same={same} current={current} receipt={active?.latest?.id} checking={checking}
         recorded={recorded} reselect={reselect}>
         {active ? (
-          <Suspense fallback={<ClassReadState loading="正在打开课程任务…" backLabel="返回课程" onBack={closeTask}/>}>
-            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack}}>
+          <Suspense fallback={<ClassReadState title={practiceHeading(active)} loading="正在读取任务…" backLabel="返回课程" onBack={closeTask}/>}>
+            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack, location:position}}>
             <TaskAccessCheck checking={checking}>
             <StudentTask
               key={JSON.stringify([owner,deliveryId,active.classId,active.courseId,active.taskId,active.id,active.roundId,active.revision])}

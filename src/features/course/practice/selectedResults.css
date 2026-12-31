@@ -1,0 +1,66 @@
+.cw-result-choices fieldset {
+  min-width: 0;
+  border-radius: var(--r-12);
+  border: 1px solid var(--line);
+  padding: var(--sp-12);
+  margin: var(--sp-12) 0;
+}
+.cw-result-choices fieldset label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-8);
+  cursor: pointer;
+  padding-block: var(--sp-8);
+}
+.cw-result-choices label strong {
+  color: var(--brand-ink);
+  max-width: min(180px, 30vw);
+  overflow-wrap: anywhere;
+}
+
+.cw-receipt-cases {
+  display: grid;
+  gap: var(--sp-8);
+  min-width: 0;
+  margin-block: var(--sp-16);
+  overflow-wrap: anywhere;
+}
+.cw-receipt-cases > :is(p,h4) { margin: 0; }
+.cw-receipt-cases > p, .cw-receipt-case details p {
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}
+.cw-receipt-case {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  padding-inline: var(--sp-16);
+}
+.cw-receipt-case summary {
+  padding-block: var(--sp-12);
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: var(--fw-600);
+}
+.cw-receipt-case summary span {
+  margin-inline-start: var(--sp-12);
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+}
+.cw-receipt-case dl { margin: 0; }
+.cw-receipt-case dl > div {
+  display: flex;
+  gap: var(--sp-12);
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding-block: var(--sp-12);
+  border-top: 1px solid var(--line);
+}
+.cw-receipt-case dt { color: var(--ink-2); }
+.cw-receipt-case dd {
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-600);
+}

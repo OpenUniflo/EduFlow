@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import {act} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {PracticeInputRequirements} from "./PracticeInputRequirements";
 import {createRoot} from "react-dom/client";
 import {MemoryRouter} from "react-router-dom";
 import {expect,it,vi} from "vitest";
-import {PublishPanel} from "./PublishPanel";
+import type {PracticeTask,PracticeGroup} from "./model";
+import {publicationSources,PublishPanel} from "./PublishPanel";
 import ClassesPage from "./ClassesPage";
 import {namesakeLabels,taskChoiceLabel} from "./labels";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
@@ -167,4 +170,32 @@ it("A53 starts private, clears confirmation on a scope change and publishes the 
     await act(async()=>confirm().click());
     expect(publish).toHaveBeenCalledExactlyOnceWith("next",true);
   }finally{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();}
+});
+
+it("checks sources within one class and only blocks a known missing mandatory input",()=>{
+  const source={id:"first",title:"作品一",outputContract:{outputs:[{id:"output",name:"结果"}]}} as unknown as PracticeTask;
+  const ref={taskId:"first",outputId:"output",input:"answer",required:true};
+  const target={id:"target",title:"作品二",outputContract:{outputs:[],references:[ref]}} as unknown as PracticeTask;
+  const available=[source,target];
+  const check=(groups?:PracticeGroup[])=>publicationSources([target],available,groups,"c","a");
+  expect(check([])).toEqual([{missing:true,source:"作品一",task:"作品二"}]);
+  expect(check([{taskId:"first",classId:"b",courseId:"c"} as PracticeGroup])[0].missing).toBe(true);
+  expect(check([{taskId:"first",classId:"a",courseId:"c"} as PracticeGroup])[0].missing).toBe(false);
+  expect(check()[0].missing).toBe(false);
+  expect(publicationSources([{...source},target],available,[],"c","a")).toEqual([]);
+  target.outputContract!.references=[{...ref,allowSelf:true}];
+  expect(check([])).toEqual([]);
+  target.outputContract!.references=[{...ref,alternatives:[{taskId:"unknown",outputId:"v"}]}];
+  expect(check([])[0].missing).toBe(false);
+});
+
+it("uses authorized task and output names even without namesakes, with explicit self-supply rules",()=>{
+  const sources=[{id:"a",title:"数据清洗",outputContract:{outputs:[{id:"x",name:"整理稿",type:"text" as const,field:"answer"}],references:[]}}];
+  const render=(allowSelf:boolean,visible=true)=>renderToStaticMarkup(<PracticeInputRequirements sources={visible?sources:[]}
+    contract={{outputs:[],references:[{taskId:"a",outputId:"x",input:"answer",required:true,allowSelf}]}}/>);
+  expect(render(false)).toContain("数据清洗 · 整理稿");
+  expect(render(false)).toContain("不可自行替代");
+  expect(render(true)).toContain("也可以自行提供");
+  expect(render(false,false)).not.toContain("整理稿");
+  expect(render(false,false)).toContain("名称待核对");
 });

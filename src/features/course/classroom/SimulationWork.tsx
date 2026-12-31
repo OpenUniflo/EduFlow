@@ -1,10 +1,11 @@
+import {submissionSummary} from "../practice/resultPresentation";
 import {useState} from "react";
 import {assertSubmissionSafe} from "@/shared/learning/submissionPrivacy";
 import {buildPracticeResponse} from "../practice/practiceModel";
 import {projectFields,projectedDelivery,requiredCases,validResultFields,validResultSettings} from "../practice/resultContract";
 import {ResultChoices} from "../practice/SelectedResults";
 import type {simulateCourse} from "./courseSimulation";
-import {classroomSubmissionLabel} from "./labels";
+
 import {caseSelectionComplete,minimumCaseProofs,type PracticeTask} from "./model";
 import {Modal} from "./RatingStudio";
 
@@ -93,7 +94,7 @@ function WorkConfirmation({task,simulation,examples,close,submit}:Pick<Scenario,
     <button disabled={!!reason} onClick={submit}>确认模拟提交</button>
   </>}>
     <p>只演示提交条件，不生成真实证明或回执。</p>
-    <p>{classroomSubmissionLabel(task)}</p>
+    <p>{submissionSummary(task)}</p>
     {requires && <p>指定案例已覆盖 {latest.size}/{cases.length}，本次选用 {proofs.length} 次独立模拟运行。</p>}
     {task.submissionMode==="results" && covered && <>
       {current.map(c=><label key={c.id}>{c.name} · 示例结果 JSON

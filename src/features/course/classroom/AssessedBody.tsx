@@ -1,5 +1,6 @@
+import {submissionSummary} from "../practice/resultPresentation";
 import {learnerPracticeBrief} from "../practice/practiceModel";
-import {classroomSubmissionLabel} from "./labels";
+
 import { resourceList } from "@/features/workflow/domain/v2/teachingPack";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronDown, Pencil, Workflow } from "lucide-react";
@@ -173,7 +174,7 @@ function TaskInstructions({task}:{task:PracticeTask}) {
       <section className="rf-card">
         <h3>任务说明</h3>
         <p>{brief.description}</p>
-        <p>{classroomSubmissionLabel(task)}</p>
+        <p>{submissionSummary(task)}</p>
         {brief.expectedOutput&&<><h4>预期输出</h4><p>{brief.expectedOutput}</p></>}
         {brief.requirements.map((x) => (
           <p key={x}>{x}</p>

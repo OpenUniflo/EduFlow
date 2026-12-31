@@ -1,6 +1,6 @@
 import {ReviewState,ReviewFeedback} from "../review/ReviewControls";
 import {SubmittedCases} from "../practice/SubmittedCases";
-import {inputOrigin} from "../learningPoints/outputContract";
+import {inputName,outputName,outputText} from "./outputPresentation";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { ArtifactTrial } from "./ArtifactTrial";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -43,8 +43,8 @@ export function SubmittedInputs({entry}:{entry:ClassSubmission}) {
   if(!entry.inputs?.length) return null;
   return <section><h3>随提交保留的引用</h3>
     {entry.inputs.map(item=><details key={item.input}>
-      <summary>{item.input} · {inputOrigin(item)} · v{item.version}</summary>
-      <pre className="cw-answer-text">{JSON.stringify(item.body.value,null,2)}</pre>
+      <summary>{inputName(item.input,entry.task)} · {outputName(item)} · v{item.version}</summary>
+      <pre className="cw-answer-text">{outputText(item.body.value)}</pre>
     </details>)}
   </section>;
 }
@@ -104,7 +104,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
     <div className="cw-work-fields">
       {withdrawal}
       {teacher && panel!=="grade" && <ReviewState review={entry.review}/>}
-      <SubmissionVersionSelect entry={entry} taskVersions={taskVersions} onVersion={onVersion}/>
+      <SubmissionVersionSelect teacher={teacher} entry={entry} taskVersions={taskVersions} onVersion={onVersion}/>
       {run&&<label>案例<select aria-label="提交的运行" value={run.runId} onChange={e => {
         setTrial(false); setTrialTrace(undefined); setPlayback(false); setPanel("result"); onRun(e.target.value);
       }}>{entry.submission.runs.map((r, i) => <option key={r.runId} value={r.runId}>{caseName(r)} · 运行 {i+1}</option>)}</select></label>}
@@ -117,7 +117,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
     {panel==="result" && artifact && <div className="cw-grade-form">
       <SubmittedInputs entry={entry}/>
       <h3>{document.definition.name} · v{artifact.revision}</h3>
-      <SubmittedCases rows={artifact.caseResults}/>
+      <SubmittedCases cases={entry.task.cases} rows={artifact.caseResults}/>
       <p>{document.definition.nodes.length} 个节点 · {artifact.pack.children.length} 个子流程</p>
       {entry.task.submissionMode==="definition" ? <>
         <p>仅提交工作流定义，无需运行。个人连接、运行输入、结果和日志未提交。</p>

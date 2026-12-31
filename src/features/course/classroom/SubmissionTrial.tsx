@@ -33,6 +33,7 @@ export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onT
   const [error, fail] = useState("");
   const [answerError, setAnswerError] = useState("");
   const [resuming, setResuming] = useState(false);
+  const [running,setRunning] = useState(true);
   const [steps, setSteps] = useState(0);
   const api = workflowApiV2;
   useEffect(() => {
@@ -43,7 +44,7 @@ export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onT
     let timer: number;
     let sequence = -1;
     onTrace({ ...source, runId:"trial-pending", output:null, steps:[] });
-    setRecord(undefined);
+    setRunning(true);
     setThread(undefined);
     setSteps(0);
     fail("");
@@ -57,6 +58,7 @@ export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onT
           if (active) {
             const result = { ...source, runId, output:state.output ?? null, steps:trace.items,
               startedAt:state.startedAt ?? state.createdAt, finishedAt:state.finishedAt! };
+            setRunning(false);
             setRecord(result);
             onTrace(result);
           }
@@ -80,13 +82,13 @@ export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onT
           onTrace({ ...source, runId, output:null, steps:trace.items, startedAt:state.startedAt ?? state.createdAt });
         }
         timer = window.setTimeout(observe, 450);
-      } catch (e) { if (active) fail((e as Error).message); }
+      } catch (e) { if (active) {setRunning(false);fail((e as Error).message);} }
     }
     void api.trialSnapshot(source.document, source.references, source.input).then(async started => {
       runId = started.runId;
       if (active) await observe();
       else await api.cancel(runId);
-    }).catch(e => { if (active) fail(e.message); });
+    }).catch(e => { if (active) {setRunning(false);fail(e.message);} });
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -107,12 +109,13 @@ export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onT
     finally { setResuming(false); }
   }
   return <section aria-label="试运行结果">
-    {record ? <RunSummary run={record} source="试运行"/> : error ? <p role="alert">{error}</p> : interrupt ?
+    {(record || error) && <button className="cw-trial-retry" disabled={running} onClick={() => {setRunning(true);restart(n => n + 1)}}>{running ? "试运行中…" : "重新试运行"}</button>}
+    {error ? <p role="alert">{error}</p> : interrupt ?
       <><SchemaForm key={thread!.checkpointId} schema={interrupt.schema} value={answer} onChange={setAnswer}
         label={interrupt.title} onInvalid={setAnswerError}/>
         {answerError && <p role="alert">{answerError}</p>}
         <button disabled={resuming} onClick={resume}>确认并继续</button></> :
-      <p role="status">正在执行当前案例 · 已完成 {steps} 个步骤</p>}
-    {(record || error) && <button onClick={() => restart(n => n + 1)}>重新试运行</button>}
+      running && <p role="status">正在执行当前案例 · 已完成 {steps} 个步骤</p>}
+    {record && <>{(running || error) && <strong>上次成功结果 · 非本次输出</strong>}<RunSummary run={record} source="试运行"/></>}
   </section>;
 }

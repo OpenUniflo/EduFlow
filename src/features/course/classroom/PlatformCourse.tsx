@@ -2,6 +2,7 @@ import { courseSceneKey } from "../immersive/courseTransition";
 import {pointTimeLabel} from "./courseRelease";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
+import { learningOrigin } from "@/features/learning/progress/useLearningReturn";
 import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
 import {applicationServices,refreshLearnerState} from "@/app/services/applicationServices";
 import {EduFlowAssistant} from "@/features/assistant/components/EduFlowAssistant";
@@ -20,6 +21,7 @@ import type {OutputSummary} from "../learningPoints/outputConnections";
 import {resolveCourseEntry} from "../pages/courseEntry";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset,selectAsset} from "../requiredMicro";
+import {independentPlatformPractice,usePracticePreview} from "./practicePreviewContext";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {taskChoiceTitles} from "./labels";
@@ -88,7 +90,16 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const [failure,setFailure]=useState<{id:string;message:string}>();
   const taskStates=new Map(progress.assignments.map(a=>[a.assignmentId,a.status==="accepted"?"已通过":
     a.status==="submitted"?"待评价":a.status==="needs_revision"?"需修改":a.eligibility.reason||a.eligibility.cta]));
-  const receiptCount=(criterion:"submitted"|"accepted")=>progress.assignments.filter(a=>
+  const preview=usePracticePreview();
+  const independent=new Set<string>();
+  if (preview) for (const row of progress.assignments) {
+    if (independentPlatformPractice(preview, owner, courseId, runtime.revision, row.assignmentId, row.status)) {
+      independent.add(row.assignmentId);
+      taskStates.set(row.assignmentId, row.eligibility.canStart ? "自学练习 · 无需提交" : row.eligibility.reason || "请先完成前置要求");
+    }
+  }
+  const formal=independent.size ? progress.assignments.filter(a=>!independent.has(a.assignmentId)) : progress.assignments;
+  const receiptCount=(criterion:"submitted"|"accepted")=>formal.filter(a=>
     satisfiesReceipt(a.status,false,criterion)).length;
   const returnTo=location.pathname+location.search+location.hash;
   const inspectNext=!!owner && !personal && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
@@ -99,7 +110,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const chapterNext=current && chapterId?platformNextPractice(runtime,current,practiceAdvice(current,{chapterId})):undefined;
   const next=chapterNext??recommendation;
   if(recommendation && point && current?.nextAction.nodeId===point.id && taskStates.has(recommendation.assignmentId))
-    taskStates.set(recommendation.assignmentId,"下一步 · "+recommendation.action);
+    taskStates.set(recommendation.assignmentId,"下一步 · "+(independent.has(recommendation.assignmentId)?"自主练习":recommendation.action));
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   const originalAttempt=params.get("attemptId");
   if(originalTask && originalAttempt!==null && taskStates.has(originalTask))taskStates.set(originalTask,"查看指定提交");
@@ -135,7 +146,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     const {segmentId}=target;
     setFailure(undefined);
     const to=buildMaterialDeepLink({courseId,materialId:id,segmentId,edition:runtime.revision});
-    const origin={returnTo,returnState:{courseEntry:entry}};
+    const origin={returnTo,learningOrigin:learningOrigin(returnTo),returnState:{courseEntry:entry}};
     if(state?.wait==="prerequisite") navigate(to,{state:origin});
     else await launch({courseId,materialId:id,nodeId:point.id,revision:runtime.revision,segmentId,to,...origin,
       onError:error=>setFailure({id:point.id,message:readingFailure(error, "open").message})});
@@ -154,7 +165,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       learning={new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id))}
       optional={new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id))}
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
-      receiptCounts={owner && progress.assignments.length?{total:progress.assignments.length,
+      receiptCounts={owner && formal.length?{total:formal.length,
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?relations.links:undefined} outputCounts={owner?relations.counts:undefined}
       nextPractice={next?<PracticeRouteNext next={next}
@@ -163,7 +174,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       relationControl={owner && <RelationSwitch layer={relationLayer} relations={relations} map={map}
         inspect={inspect} issue={issue} retry={!personal && output.error?output.reload:undefined}/>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
         outputs={showOutputs?{relations,issue,inspect,focus:relationLayer.focus}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
@@ -190,7 +201,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
             onOpen={()=>{
               if(login())return;
               const target=createMicroLearningNavigation(point.id,{courseId,pathId:path.id,revision:path.revision,returnTo});
-              navigate(target.to,{state:{...target.state,returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
+              navigate(target.to,{state:{...target.state,learningOrigin:learningOrigin(returnTo),returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
             }}/>;
         })}/>}/>
     {session && <EduFlowAssistant className="ef-imm-assistant" context={{...coursePresentationContext({

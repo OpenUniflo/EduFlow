@@ -1,0 +1,42 @@
+.cw-task-dialog .cw-output-settings,
+.cw-task-dialog .cw-preview-rule {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  padding: var(--sp-16);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.cw-task-scroll .cw-output-settings > summary {
+  font-size: var(--fs-16);
+  color: var(--brand-ink);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+.cw-task-dialog .cw-task-scroll label:has(> input[type=checkbox]) {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-height: 40px;
+  white-space: normal;
+  cursor: pointer;
+}
+.cw-task-dialog .cw-task-scroll label > input[type=checkbox] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.cw-task-dialog .cw-output-settings fieldset {
+  display: grid;
+  gap: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+  padding: var(--sp-12);
+  min-width: 0;
+}
+@media (max-width: 620px) {
+  .cw-course .cw-task-dialog > header { flex-wrap: wrap; gap: var(--sp-8); padding: var(--sp-12); }
+  .cw-task-dialog > header .rf-row { order: 3; width: 100%; flex-wrap: wrap; }
+  .cw-task-dialog .cw-task-scroll { padding: var(--sp-12); }
+}

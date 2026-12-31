@@ -17,7 +17,7 @@ export type Attempt = PracticeRun & { releaseId: string; digest: string };
 export type Progress = {
   history: Attempt[];
   workflowId?: string;
-  lastFailure?:{caseId:string; workflowId:string; digest:string; status:string};
+  lastFailure?:{caseId:string; workflowId:string; revision?:number; digest:string; status:string};
   requestId?: string;
 };
 export const category = (d: PracticeDelivery) => "practice-review:" + d.id + ":" + d.releaseId;

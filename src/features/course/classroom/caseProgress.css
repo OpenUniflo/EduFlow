@@ -1,0 +1,66 @@
+.wf-practice-summary {
+  flex: 1 1 auto;
+  min-width: 100px;
+  font-size: var(--fs-13);
+  color: var(--brand-ink);
+}
+.wf-practice-summary summary {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: center;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.wf-practice-summary summary::before {content: "▾ "; }
+.wf-practice-summary summary span {overflow:hidden;text-overflow:ellipsis}
+.wf-practice-summary summary strong {flex-shrink:0}
+.wf-unified .wf-practice-summary details,
+.wf-unified .wf-practice-summary summary {margin:0;padding:0;color:var(--brand-ink);font-size:var(--fs-13)}
+.wf-practice-summary section {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  width: min(360px, calc(100% - var(--sp-24)));
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--sp-8);
+  padding: var(--sp-16);
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.wf-practice-summary section div {
+  display: flex;
+  gap: var(--sp-8);
+  justify-content: space-between;
+  align-items: center;
+}
+.wf-practice-summary section button {flex-shrink: 0}
+.rf-case-task > footer.rf-line p {
+  white-space: normal;
+  max-height: 4.5em;
+  line-height: 1.45;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  .wf-unified .wf-compact-bar:has(.wf-practice-summary) {
+    padding-top: 28px;
+    height: 82px;
+    min-height: 82px;
+  }
+  .wf-compact-bar .wf-practice-summary {
+    position: absolute;
+    inset: var(--sp-4) var(--sp-12) auto;
+    line-height: 24px;
+  }
+  .wf-practice-summary section {top: 72px; left: 0; width: 100%}
+  .rf-case-task > footer.rf-line > button {flex-shrink: 0}
+}
