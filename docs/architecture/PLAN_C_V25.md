@@ -1,6 +1,6 @@
 # 方案 C v2.5 前端体验归一化与业务闭环完善
 
-**状态　已启动，按业务段实施与独立验收。** 先完成课程学习页和双图层。当前批次与验收依据见[实施记录](#v25-progress)。后续工作限隔离环境与 Preview，禁止连接或操作生产、改正式默认分支或执行生产部署。
+**状态　课程学习页、双图层、六条业务路径及两轮独立查漏已完成。** 20 项关闭，F03 原偶发故障原因有据延期。34 个检查点均已处置。详见[实施记录](#v25-progress)及[候选与验收记录](PLAN_C_V25_RC.md)。后续工作限隔离环境与 Preview，禁止连接或操作生产、改正式默认分支或执行生产部署。
 
 ## 1. 基线与边界
 
@@ -44,7 +44,7 @@ P1–P8 按业务归组，允许按依赖交错推进。开工后先核对当时
 
 ## 3. 问题清单
 
-F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源码，F10–F15 来自 #43 及关联检查，F17–F21 沿用 [v2.4 延期记录](PLAN_C_V24_REMAINING.md#延期维护)。初始建议分级为 S1 七项、S2 十一项、S3 三项。严重度与实现状态分别记录。F03 的根因和等级待复核。产品策略调整与实测故障分别描述。
+F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源码，F10–F15 来自 #43 及关联检查，F17–F21 沿用 [v2.4 延期记录](PLAN_C_V24_REMAINING.md#延期维护)。初始建议分级为 S1 七项、S2 十一项、S3 三项。严重度与实现状态分别记录。F03 的受控场景与缺现场日志的孤例分别登记，见第五、七批。产品策略调整与实测故障分别描述。
 
 | 编号 | 分级 | 阶段 | 已知问题及关闭条件 | 状态 |
 |---|---|---|---|---|
@@ -63,12 +63,12 @@ F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源
 | F13 | S1 | P2 | 已有非名册成员导致改班名失败。区分保留、新增、移除，服务端校验操作者、变更资格和并发冲突，禁止静默丢成员 | 已关闭 |
 | F14 | S1 | P2 | 我的、班课侧栏和地图按有效发放与授权读取，不能仅凭平台角色过滤。按 D3 验证默认不补发、明确选定后才补发，退班后按规则保留历史 | 已关闭 |
 | F15 | S2 | P2 | 搜索仅提示零人。明确支持的输入、已添加、未匹配及请求失败，拒绝时避免泄露账号或班级信息 | 已关闭 |
-| F16 | S2 | P4 | 依 D5 移除独立灰按钮，按第 4.1–4.2 节贯通学习点、任务和成果版本。路径 B 与 C、D 的相关步骤联验，不能只换连线或只验动画 | 待复验 |
-| F17 | S2 | P7 | 登录恢复时保留本人待发消息，恢复后不丢失、不重复、不跨账号发送 | 待联验 |
-| F18 | S3 | P7 | 模型摘要跟随用户语言，保留原文、专有名词及教师反馈 | 待联验 |
+| F16 | S2 | P4 | 依 D5 移除独立灰按钮，按第 4.1–4.2 节贯通学习点、任务和成果版本。路径 B 与 C、D 的相关步骤联验，不能只换连线或只验动画 | 已关闭 |
+| F17 | S2 | P7 | 登录恢复时保留本人待发消息，恢复后不丢失、不重复、不跨账号发送 | 已关闭 |
+| F18 | S3 | P7 | 模型摘要跟随用户语言，保留原文、专有名词及教师反馈 | 已关闭 |
 | F19 | S3 | P5 | 提交按钮在受影响宽度不竖排、不遮挡，可操作并收到正式回执 | 已关闭 |
 | F20 | S3 | P7 | 同轮失败只呈现一个有效提示和重试入口，复用原轮与操作身份 | 已关闭 |
-| F21 | S2 | P7 | 同班同版同轮同点的同名实践在点开前可区分。复用真实位置或题面摘要，按任务和发放身份打开原目标 | 已关闭 |
+| F21 | S2 | P4、P5、P6、P7 | 同班同版同轮同点的同名实践在点开前可区分。复用真实位置或题面摘要，按任务和发放身份打开原目标 | 已关闭 |
 
 ## 4. 前端复用检查与设计差距
 
@@ -79,24 +79,24 @@ F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源
 | UI01 | P1 | LearningPage 普通对象对照 HomeRoutePanel，关闭时收回原位置并恢复焦点 | 已修复 |
 | UI02 | P1 | GlobalObjectHost 共用面板关闭过程，避免提前卸载或重复关闭 | 已修复 |
 | UI03 | P1 | AssistantCardView 到浮窗宿主传递触发元素和来源位置，原卡片消失时安全回退 | 已修复 |
-| UI04 | P4 | 地图进入平台、班级和适用个人课程对照 courseTransition，保留来源和实际版本 | 待联验 |
+| UI04 | P4 | 地图进入平台、班级和适用个人课程对照 courseTransition，保留来源和实际版本 | 已修复 |
 | UI05 | P5 | RecordsPanel 与 RecordsPage 共用记录目标选择。多位置时让用户选择，保留历史身份与返回地址 | 已修复 |
 | UI06 | P5 | 从作品、教学比较和记录进入 SubmittedWorkRoute，核实刷新、前进后退与无历史深链的回退 | 已修复 |
-| UI07 | P4 | 平台和班级课程共享练习行，区分必修、选学、开始、继续、复习和禁用原因。关联 F04、F08 | 待联验 |
-| UI08 | P4 | 我的、地图、课程、助手显示同一指标时同源。区分学习点进度、掌握度、作业和阅读，未知不显示零 | 待联验 |
-| UI09 | P4 | 课程树复用分段控件、前后层过渡及选中语义。核对两层节点、连线、面板、返回和降级路径。关联 F16 | 待复验 |
-| UI10 | P4 | 追到授权任务、实际版本及使用依据。区分无任务、未产出、无引用、未能唯一定位、加载、无权和请求失败。禁止猜测连线 | 待复验 |
-| UI11 | P4 | 地图搜索和我的共享课程名称、来源、版本、进度和下一步语义，保留地图定位与进入课程的区别 | 待联验 |
+| UI07 | P4 | 平台和班级课程共享练习行，区分必修、选学、开始、继续、复习和禁用原因。关联 F04、F08 | 已修复 |
+| UI08 | P4 | 我的、地图、课程、助手显示同一指标时同源。区分学习点进度、掌握度、作业和阅读，未知不显示零 | 已修复 |
+| UI09 | P4 | 课程树复用分段控件、前后层过渡及选中语义。核对两层节点、连线、面板、返回和降级路径。关联 F16 | 已修复 |
+| UI10 | P4 | 追到授权任务、实际版本及使用依据。区分无任务、未产出、无引用、未能唯一定位、加载、无权和请求失败。禁止猜测连线 | 已修复 |
+| UI11 | P4 | 地图搜索和我的共享课程名称、来源、版本、进度和下一步语义，保留地图定位与进入课程的区别 | 已修复 |
 | UI12 | P8 | 追踪旧课程入口的开关、个人课程、编辑与只读分支，只退出已被替代的路径 | 无影响 |
 | UI13 | P4 | MicroUnitRail 与工作区使用同一保存回执。共用 F04 证据 | 已修复 |
-| UI14 | P4 | InlineMicro、MaterialOutline 和实践历史定位尊重减少动态效果，和 P5 共验 | 待联验 |
+| UI14 | P4 | InlineMicro、MaterialOutline 和实践历史定位尊重减少动态效果，和 P5 共验 | 已修复 |
 | UI15 | P4 | usePanelMaterial 和 MaterialPanel 区分读取失败、失权、空内容和版本失效，允许安全重试。按授权对照班课冻结分段与平台阅读器的呈现和回程 | 已修复 |
 | UI16 | P1 | 资料与记录面板共用标题、关闭、放大及状态基础，保留 MaterialPageView 和记录专用内容 | 已修复 |
-| UI17 | P5 | StudentWork 与 PracticeObject 复用确认交互，保留各自实际提交对象和后果 | 待联验 |
-| UI18 | P5 | 撤回、替换、删除对照统一确认流程，取消不写入，保留敏感操作的必要确认 | 待联验 |
-| UI19 | P5 | 对照 AnswerWorkPicker 复用作品选择，按授权、版本和可提交类型过滤 | 待联验 |
-| UI20 | P5 | 平台和班级运行窗口复用工作区容器，隔离真实运行、示例、教师预览和冻结回放 | 待联验 |
-| UI21 | P5 | 同一提交在作品、任务、教师批阅与历史中核对状态、版本、次数和反馈 | 待联验 |
+| UI17 | P5 | StudentWork 与 PracticeObject 复用确认交互，保留各自实际提交对象和后果 | 已修复 |
+| UI18 | P5 | 撤回、替换、删除对照统一确认流程，取消不写入，保留敏感操作的必要确认 | 已修复 |
+| UI19 | P5 | 对照 AnswerWorkPicker 复用作品选择，按授权、版本和可提交类型过滤 | 已修复 |
+| UI20 | P5 | 平台和班级运行窗口复用工作区容器，隔离真实运行、示例、教师预览和冻结回放 | 已修复 |
+| UI21 | P5 | 同一提交在作品、任务、教师批阅与历史中核对状态、版本、次数和反馈 | 已修复 |
 | UI22 | P5 | 工作流资源、节点和状态面板抽取相同标签行为，保留各自编辑状态及画布快捷键 | 已修复 |
 | UI23 | P6 | 班级、汇总、教学管理对齐页头、标题层级及窄屏工具栏 | 已修复 |
 | UI24 | P6 | 返回、批阅范围保持链接语义、选中态与原筛选。共用 F09 证据 | 已修复 |
@@ -104,12 +104,12 @@ F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源
 | UI26 | P6 | 课程管理手工拼接按钮样式处检查加载、禁用及键盘行为，优先复用 Button | 已修复 |
 | UI27 | P6 | 教学管理和批阅页统一术语，区分批阅与受邀范围。关联 F09 | 已修复 |
 | UI28 | P6 | 班级编辑、发放表单共用输入与反馈，按 D3 核对补发范围、实际人数、版本和轮次。关联 F14、F15 | 已修复 |
-| UI29 | P7 | 首页、浮窗共享单轮错误与重试判定，核对时间线顺序和消息保留。关联 F17、F20 | 待复验 |
-| UI30 | P1 | 课程、管理、工作流切换控件按真实用途区分导航、标签和单选，检查方向键、选中及焦点 | 待联验 |
+| UI29 | P7 | 首页、浮窗共享单轮错误与重试判定，核对时间线顺序和消息保留。关联 F17、F20 | 已修复 |
+| UI30 | P1 | 课程、管理、工作流切换控件按真实用途区分导航、标签和单选，检查方向键、选中及焦点 | 已修复 |
 | UI31 | P1 | 复用现有对话框与 Escape 管理。嵌套时只关闭最上层，焦点回到实际触发处 | 已修复 |
-| UI32 | P1 | 直接套用样式的普通操作核对交互缺口，保留原生链接与专用画布控件 | 待联验 |
-| UI33 | P1 | 复用加载、无数据、失败、失权和重试反馈，避免失败后显示空值或重复提示 | 待复验 |
-| UI34 | P8 | 核实历史样式、旧组件和写入路径是否仍生效，保留有真实消费者的路径，不凭文件名删改 | 实施中 |
+| UI32 | P1 | 直接套用样式的普通操作核对交互缺口，保留原生链接与专用画布控件 | 已修复 |
+| UI33 | P1 | 复用加载、无数据、失败、失权和重试反馈，避免失败后显示空值或重复提示 | 已修复 |
+| UI34 | P8 | 核实历史样式、旧组件和写入路径是否仍生效，保留有真实消费者的路径，不凭文件名删改 | 已修复 |
 
 ### 4.1 学习关系和成果关系的双图层设计
 
@@ -136,36 +136,38 @@ F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源
 
 **贯穿示例。** 学完 A“API 调用”即可进入 C“分析助手”。B“股价查询”的工作流 v3 是 C 运行所需输入。学习层有 A → C，缺少 B 时仍能学 C。仅选中 v3 不画线，C 实际使用并留下可核对的依据后，成果层才有 B v3 → C。C 的产出还能供其他任务使用。两种关系可以单独存在、同时存在或都没有。
 
-### 4.2 双图层与当前实现的差距
+### 4.2 开工基线 · 双图层与当时实现的差距
+
+本节和第 4.3 节的源码链接固定在开工前的 [prototype `d0b8cc79`](https://github.com/OpenUniflo/EduFlow/tree/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead)。表内描述用于回看当时缺口，当前结论见[实施记录](#v25-progress)。
 
 只读对照本地提交 `d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead` 与第 1 节的 v2.4 基线，两者之间的提交只改了文档。以下依据调用路径和迁移定义，未连接数据库或启动应用。旧证据见 [v2.4 A15–A21](PLAN_C_V24_REMAINING.md#业务) 和[原实施记录](PLAN_C_ROLLOUT.md)第 116、130 批。平台画面样本使用模拟返回，班级样本核了三项预设、两项实际使用、另一班零项。原位换线和真实版本的旧证据各有适用范围，不能代替本次双层交互验收。
 
 | 环节 | 已有实现和可复用依据 | 当前差距与处置 |
 |---|---|---|
-| 入口与切换 · P4 | [平台课](../../src/features/course/classroom/PlatformCourse.tsx#L69)和[班课](../../src/features/course/classroom/StudentCourse.tsx#L197)已共用画布和[地址参数](../../src/features/course/classroom/courseSurface.tsx#L66) | 学生端仍以独立按钮替换查询参数。[画布](../../src/features/course/classroom/ClassCourseCanvas.tsx#L115)的 `pointsOnly` 固定关闭实践层，[树](../../src/features/course/classroom/ClassCourseTree.tsx#L109)切换边集、隐藏路线，不生成第二层卡片。复用[分段控件](../../src/features/course/immersive/CourseImmersivePage.tsx#L1511)、[插值](../../src/features/course/immersive/courseTreeLayout.ts#L21)和[场景动画](../../src/features/course/immersive/TiltedCourseStage.tsx#L2665)，接入真实任务和成果 |
-| 学习层 · P3、P4 | [发布校验](../../src/features/course/classroom/courseRelease.ts#L108)区分完成、掌握、实践通过和软关系。[学习详情](../../src/features/course/classroom/CourseNodeReading.tsx#L113)已有前置跳转 | [绘图结构](../../src/features/course/classroom/classPlane.ts#L16)将关系简化为同类前置边，详情仅分必修、建议。补可读的条件、当前缺项与入口，按服务端结果解释锁定，关联 F01、F05 |
-| 成果读取 · P4、P5 | [范围](../../supabase/migrations/20261223105230_output_edition.sql#L3)与[有效引用](../../supabase/migrations/20261223105242_verified_output_links.sql#L3)约束本人、课程版次和班级轮次。[单版追溯](../../supabase/migrations/20261223145513_output_choices.sql#L239)已有上游版本和输入，另有[授权读取](../../api/_handlers/classwork.ts#L712) | [平台](../../api/_handlers/classwork.ts#L536)与[班课](../../api/_handlers/classwork.ts#L598)图查询只返回去重的来源、目标任务或发放及依据。无边的独立成果、同任务对的多份版本与字段无法只靠它还原。组合已有授权读接口，确有缺口再扩展最小摘要与按需明细。禁止从图批量下发私人正文、另存成果图或新增写端 |
-| 定位与统计 · P4 | [位置](../../src/features/course/classroom/coursePlacements.ts#L47)保留重复章节锚点。[引用映射](../../src/features/course/learningPoints/outputConnections.ts#L36)同点不画自环，跨点按点对合并 | 多点任务无法唯一映射时直接丢弃，重复位置的边只带点 ID。现有提示按映射结果计数，可能误报无引用。分开表示任务、版本、引用明细和画面线数，不能用去重线数推导使用数。保留待定位明细，同点和多位置不漏项 |
-| 成果详情与操作 · P4、P5 | [实践页](../../src/features/course/classroom/PracticeOutputs.tsx#L134)已有保存、重试、对比、撤销和追溯，[输入选择](../../src/features/course/classroom/usePracticeInputs.ts#L22)按本人和原发放恢复并复核 | [点内详情](../../src/features/course/classroom/courseSurface.tsx#L80)只追加任务标题与引用依据，仍是学习面板。缺版本及上下游操作，必需输入为空时[仅有文字引导](../../src/features/course/classroom/PracticeOutputs.tsx#L230)。复用原操作与回程，核实仅运行、已提交、已保留分别有何可追溯依据，不把未保存的本机结果当云端使用 |
-| 教师配置与预览 · P3、P6 | [学习前置](../../src/features/course/classroom/ClassCourseEditor.tsx#L810)与[保留输出](../../src/features/course/authoring/OutputContractEditor.tsx#L9)可分别配置，已支持多候选、必需或可选、允许自供及[操作可达性检查](../../src/features/course/learningPoints/dependencies.ts#L51) | [契约](../../src/features/course/learningPoints/outputContract.ts#L72)按类型推导结构版本，绑定字段或工作流，时机和范围有既定约束。未见编辑器直接表达独立资源、子流程目标或逐项时机。先核现有工作流绑定能否实际满足用途，固定规则可明示，不扩权或重复建模。[只读预览](../../src/features/course/classroom/TeacherCoursePreview.tsx#L82)尚未呈现对应双层，必须区分配置、模拟与真实使用 |
-| 适用入口与降级 · P4、P8 | [路由分流](../../src/features/course/pages/CourseGraphPage.tsx#L91)仍保留个人课、编辑和开关关闭入口。[旧场景](../../src/features/course/immersive/CourseImmersivePage.tsx#L237)另有学习点、实践任务和成果引用状态 | 按 UI12 核实实际可达分支。授权不变，同场景共用切换语义。旧实践镜像只提供渲染参考。相机、反向切换、窄屏与二维、刷新及返回待实际操作验证，不能凭旧控件存在判通过 |
+| 入口与切换 · P4 | [平台课](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/PlatformCourse.tsx#L69)和[班课](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/StudentCourse.tsx#L197)已共用画布和[地址参数](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/courseSurface.tsx#L66) | 学生端仍以独立按钮替换查询参数。[画布](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/ClassCourseCanvas.tsx#L115)的 `pointsOnly` 固定关闭实践层，[树](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/ClassCourseTree.tsx#L109)切换边集、隐藏路线，不生成第二层卡片。复用[分段控件](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/immersive/CourseImmersivePage.tsx#L1511)、[插值](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/immersive/courseTreeLayout.ts#L21)和[场景动画](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/immersive/TiltedCourseStage.tsx#L2665)，接入真实任务和成果 |
+| 学习层 · P3、P4 | [发布校验](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/courseRelease.ts#L108)区分完成、掌握、实践通过和软关系。[学习详情](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/CourseNodeReading.tsx#L113)已有前置跳转 | [绘图结构](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/classPlane.ts#L16)将关系简化为同类前置边，详情仅分必修、建议。补可读的条件、当前缺项与入口，按服务端结果解释锁定，关联 F01、F05 |
+| 成果读取 · P4、P5 | [范围](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261223105230_output_edition.sql#L3)与[有效引用](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261223105242_verified_output_links.sql#L3)约束本人、课程版次和班级轮次。[单版追溯](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261223145513_output_choices.sql#L239)已有上游版本和输入，另有[授权读取](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/api/_handlers/classwork.ts#L712) | [平台](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/api/_handlers/classwork.ts#L536)与[班课](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/api/_handlers/classwork.ts#L598)图查询只返回去重的来源、目标任务或发放及依据。无边的独立成果、同任务对的多份版本与字段无法只靠它还原。组合已有授权读接口，确有缺口再扩展最小摘要与按需明细。禁止从图批量下发私人正文、另存成果图或新增写端 |
+| 定位与统计 · P4 | [位置](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/coursePlacements.ts#L47)保留重复章节锚点。[引用映射](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/learningPoints/outputConnections.ts#L36)同点不画自环，跨点按点对合并 | 多点任务无法唯一映射时直接丢弃，重复位置的边只带点 ID。现有提示按映射结果计数，可能误报无引用。分开表示任务、版本、引用明细和画面线数，不能用去重线数推导使用数。保留待定位明细，同点和多位置不漏项 |
+| 成果详情与操作 · P4、P5 | [实践页](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/PracticeOutputs.tsx#L134)已有保存、重试、对比、撤销和追溯，[输入选择](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/usePracticeInputs.ts#L22)按本人和原发放恢复并复核 | [点内详情](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/courseSurface.tsx#L80)只追加任务标题与引用依据，仍是学习面板。缺版本及上下游操作，必需输入为空时[仅有文字引导](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/PracticeOutputs.tsx#L230)。复用原操作与回程，核实仅运行、已提交、已保留分别有何可追溯依据，不把未保存的本机结果当云端使用 |
+| 教师配置与预览 · P3、P6 | [学习前置](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/ClassCourseEditor.tsx#L810)与[保留输出](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/authoring/OutputContractEditor.tsx#L9)可分别配置，已支持多候选、必需或可选、允许自供及[操作可达性检查](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/learningPoints/dependencies.ts#L51) | [契约](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/learningPoints/outputContract.ts#L72)按类型推导结构版本，绑定字段或工作流，时机和范围有既定约束。未见编辑器直接表达独立资源、子流程目标或逐项时机。先核现有工作流绑定能否实际满足用途，固定规则可明示，不扩权或重复建模。[只读预览](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/TeacherCoursePreview.tsx#L82)尚未呈现对应双层，必须区分配置、模拟与真实使用 |
+| 适用入口与降级 · P4、P8 | [路由分流](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/pages/CourseGraphPage.tsx#L91)仍保留个人课、编辑和开关关闭入口。[旧场景](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/immersive/CourseImmersivePage.tsx#L237)另有学习点、实践任务和成果引用状态 | 按 UI12 核实实际可达分支。授权不变，同场景共用切换语义。旧实践镜像只提供渲染参考。相机、反向切换、窄屏与二维、刷新及返回待实际操作验证，不能凭旧控件存在判通过 |
 
 **风险边界。** F16 的 S2 指原按钮和展示差异。D5 的真实引用、授权、定位和版本一致性属于必验要求。发现读取越权、事实错误、重复写入或必测行为失败，按实际影响单独分级并关联原项，不能沿用按钮等级延期。先核读链，当前没有依据要求重建数据库或更改已验证的成果保存规则。
 
-### 4.3 对照原完整设计的其他差距
+### 4.3 开工基线 · 对照原完整设计的其他差距
 
 按[原方案第 2、3、4 节](../EduFlow-Plan-C.md)、[全项目归一化记录](PLAN_C_V24_NORMALIZATION.md)、[实页对照](PLAN_C_V24_UI.md)和 D1–D6 追查主路径。下表指出差距所在层及仍缺的证据，复用现有编号。D1–D3 是新产品决定，不能倒推旧版按名册执行就是数据损坏。
 
 | 设计预期与关联项 | 现状与判断 | 实施时的关闭依据 |
 |---|---|---|
-| 按账号入班，学习资格与管理权限分开 · D1、D2，F10–F15 | **前后端及数据库。** [查找、批量解析和保存](../../api/_handlers/classwork.ts#L328)仍依赖教师名册。[存储过程](../../supabase/migrations/20261210060806_class_workflow_assignments.sql#L58)对保留成员也检查名册和学生角色，能解释只改名也被拒。[我的](../../src/features/home/MyPanel.tsx#L89)、[侧栏](../../src/features/home/useClassRoute.ts#L79)、[地图](../../src/features/archive/model/useArchiveModel.ts#L41)另按学生角色过滤 | 复用原成员、授权和并发检查。精确添加、保留成员改名、教师兼学员、失权和他人数据拒绝按路径 A 联验 |
-| 指定学员、内容和轮次补发 · D3，F14、UI28 | **前后端及数据库。** [界面](../../src/features/course/classroom/PublishPanel.tsx#L166)传全班名单，[发放](../../supabase/migrations/20261210060806_class_workflow_assignments.sql#L90)同时用全班做并发比对和补发候选，按冲突去重。[课程授权](../../supabase/migrations/20261223105312_batch_edition_reuse.sql#L125)也按该名单写入。已有按任务选择，缺独立的目标学员范围 | 保留完整名单校验，把实发对象与校验名单分开。按选中与未选中者核对课程授权、任务发放和旧轮未开始件，不能只改人数文案或传名单子集 |
-| 发布后真实可学 · F01、F05 | **跨层。** [发布内容检查](../../src/features/course/classroom/courseRelease.ts#L20)允许仅有任务的点，[运行资格](../../src/features/course/classroom/issuedPractice.ts#L46)区分独立实践与须已学的关联知识。[阻断文案](../../src/shared/learning/assignmentEligibility.ts#L21)没有列全缺项。已有依赖校验仍需覆盖未学者取得事实的路径 | 用原发放和新草稿对照，区分有权外部先修、仅供实践的点和确实无路可达。预览、发布、学生和助手给出相符的原因与下一步 |
-| 地图、课程与练习互认 · D4，F04、F08、UI07–08、UI13 | **前端有差异，内容替代待核。** [班课](../../src/features/course/classroom/StudentCourse.tsx#L299)和[平台](../../src/features/course/classroom/PlatformCourse.tsx#L175)各写练习行，继续学习与禁用说明不同。[侧栏](../../src/features/learning/micro/MicroUnitRail.tsx#L34)固定提示已保存。两个同名路径本身不能证明重复入库 | 共用展示与回执，保留原版授权。按路径、修订、步骤和实际绑定判 ML-01。继续沿用地图独立学习与同版基础互认证据，不把班级要求、评价或成果扩散到其他课程 |
-| 同一资料的阅读体验 · UI14–16 | **前端及授权边界。** [发放快照](../../src/features/course/classroom/releaseMaterials.ts#L13)保留获权分段，[点内资料](../../src/features/course/classroom/CourseNodeReading.tsx#L70)显示平铺文本，平台另有阅读器入口，班课此处未传打开操作。[面板读取](../../src/features/home/usePanelMaterial.ts#L41)把异常转为空值 | 有分段时复用对应展示与定位，区分仅有旧文本、读取错误和失权。保持原授权，不能改读平台最新原件、未开放章节或整本文件 |
-| 实践交付、批阅和历史可追溯 · F07、F09、F19、UI05–06、UI17–28 | **前端为主。** [预期输出](../../src/features/course/classroom/RatingStudio.tsx#L397)沿用原必填标记，保存时允许不填。[批阅页](../../src/features/course/classroom/TeacherWork.tsx#L54)合并平台与邀请入口，切换链接未带原筛选。[记录面板](../../src/features/home/RecordsPanel.tsx#L46)取首个目标，[完整页](../../src/features/records/pages/RecordsPage.tsx#L473)允许选择 | 按同一任务、轮次、版本和授权往返。保留原三类交付、撤回、重交、历史及评审权限，缺口不等于成绩或快照已错 |
-| 页面、助手、检索和回程一致 · F02、F17–F18、F20–F21、UI01–04、UI11、UI29–33 | **上下文与前端。** [直连](../../src/features/assistant/browserAssistant.ts#L100)有明确班课上下文分支，普通目录摘要只带课程名和标识，无法单凭摘要回答个人进度。[卡片事件](../../src/features/assistant/components/AssistantConversation.tsx#L37)未传触发位置，[宿主](../../src/features/assistant/GlobalObjectHost.tsx#L52)关闭时直接清空面板 | 追到实际工具返回和本人下一步，按路径 E 核两通道。保留显式授权，不能把全班数据塞入提示词。按实际来源验证返回、焦点和消息恢复 |
-| 多标签和深链恢复 · F03、F06、UI34 | **前端分支已定位，偶发故障待复现。** [会话监听](../../src/app/App.tsx#L262)有旧身份时处理换号，恢复焦点时无原身份直接返回。旧版已登录换号证据不能覆盖访客标签变为登录。单次刷新失败尚无足够依据归因服务端 | 按路径 F 分开核访客转登录、已登录换号和深链失败。记录首个失败请求与目标，不能把暂时不可用当成空数据或默认跳首页 |
+| 按账号入班，学习资格与管理权限分开 · D1、D2，F10–F15 | **前后端及数据库。** [查找、批量解析和保存](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/api/_handlers/classwork.ts#L328)仍依赖教师名册。[存储过程](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261210060806_class_workflow_assignments.sql#L58)对保留成员也检查名册和学生角色，能解释只改名也被拒。[我的](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/home/MyPanel.tsx#L89)、[侧栏](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/home/useClassRoute.ts#L79)、[地图](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/archive/model/useArchiveModel.ts#L41)另按学生角色过滤 | 复用原成员、授权和并发检查。精确添加、保留成员改名、教师兼学员、失权和他人数据拒绝按路径 A 联验 |
+| 指定学员、内容和轮次补发 · D3，F14、UI28 | **前后端及数据库。** [界面](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/PublishPanel.tsx#L166)传全班名单，[发放](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261210060806_class_workflow_assignments.sql#L90)同时用全班做并发比对和补发候选，按冲突去重。[课程授权](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/supabase/migrations/20261223105312_batch_edition_reuse.sql#L125)也按该名单写入。已有按任务选择，缺独立的目标学员范围 | 保留完整名单校验，把实发对象与校验名单分开。按选中与未选中者核对课程授权、任务发放和旧轮未开始件，不能只改人数文案或传名单子集 |
+| 发布后真实可学 · F01、F05 | **跨层。** [发布内容检查](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/courseRelease.ts#L20)允许仅有任务的点，[运行资格](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/issuedPractice.ts#L46)区分独立实践与须已学的关联知识。[阻断文案](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/shared/learning/assignmentEligibility.ts#L21)没有列全缺项。已有依赖校验仍需覆盖未学者取得事实的路径 | 用原发放和新草稿对照，区分有权外部先修、仅供实践的点和确实无路可达。预览、发布、学生和助手给出相符的原因与下一步 |
+| 地图、课程与练习互认 · D4，F04、F08、UI07–08、UI13 | **前端有差异，内容替代待核。** [班课](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/StudentCourse.tsx#L299)和[平台](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/PlatformCourse.tsx#L175)各写练习行，继续学习与禁用说明不同。[侧栏](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/learning/micro/MicroUnitRail.tsx#L34)固定提示已保存。两个同名路径本身不能证明重复入库 | 共用展示与回执，保留原版授权。按路径、修订、步骤和实际绑定判 ML-01。继续沿用地图独立学习与同版基础互认证据，不把班级要求、评价或成果扩散到其他课程 |
+| 同一资料的阅读体验 · UI14–16 | **前端及授权边界。** [发放快照](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/releaseMaterials.ts#L13)保留获权分段，[点内资料](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/CourseNodeReading.tsx#L70)显示平铺文本，平台另有阅读器入口，班课此处未传打开操作。[面板读取](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/home/usePanelMaterial.ts#L41)把异常转为空值 | 有分段时复用对应展示与定位，区分仅有旧文本、读取错误和失权。保持原授权，不能改读平台最新原件、未开放章节或整本文件 |
+| 实践交付、批阅和历史可追溯 · F07、F09、F19、UI05–06、UI17–28 | **前端为主。** [预期输出](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/RatingStudio.tsx#L397)沿用原必填标记，保存时允许不填。[批阅页](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/course/classroom/TeacherWork.tsx#L54)合并平台与邀请入口，切换链接未带原筛选。[记录面板](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/home/RecordsPanel.tsx#L46)取首个目标，[完整页](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/records/pages/RecordsPage.tsx#L473)允许选择 | 按同一任务、轮次、版本和授权往返。保留原三类交付、撤回、重交、历史及评审权限，缺口不等于成绩或快照已错 |
+| 页面、助手、检索和回程一致 · F02、F17–F18、F20–F21、UI01–04、UI11、UI29–33 | **上下文与前端。** [直连](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/assistant/browserAssistant.ts#L100)有明确班课上下文分支，普通目录摘要只带课程名和标识，无法单凭摘要回答个人进度。[卡片事件](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/assistant/components/AssistantConversation.tsx#L37)未传触发位置，[宿主](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/features/assistant/GlobalObjectHost.tsx#L52)关闭时直接清空面板 | 追到实际工具返回和本人下一步，按路径 E 核两通道。保留显式授权，不能把全班数据塞入提示词。按实际来源验证返回、焦点和消息恢复 |
+| 多标签和深链恢复 · F03、F06、UI34 | **前端分支已定位，偶发故障待复现。** [会话监听](https://github.com/OpenUniflo/EduFlow/blob/d0b8cc798fe252a13a4b4dfd8cad43ac4bc35ead/src/app/App.tsx#L262)有旧身份时处理换号，恢复焦点时无原身份直接返回。旧版已登录换号证据不能覆盖访客标签变为登录。单次刷新失败尚无足够依据归因服务端 | 按路径 F 分开核访客转登录、已登录换号和深链失败。记录首个失败请求与目标，不能把暂时不可用当成空数据或默认跳首页 |
 
 **复用和限制。** “我的 → 课程侧栏”共用行和打开方式、学习点修订与引用副本、同版基础互认、课程授权隔离、冻结提交与评价、撤回重算、旧写端退出均有[既有记录](PLAN_C_V24_REMAINING.md)。此次未找到需要整体重建这些能力的依据。表内差异随原段处理，其他待核项和五项延期仍按第 3、4 节跟踪。未重新检查全部页面、实库内容、真实模型或生产配置，不能据此判定其余路径无缺陷。
 
@@ -306,3 +308,36 @@ F01–F07 来自本地师生浏览器验收，F08、F09、F16 来自截图和源
 | P8 · 迁移 335 | 教师在已配对的 Preview 登录并打开新建班级后取消。最后退出五参数保存与目录搜索。四条迁移按 Preview 分配的时间对齐至 `bebe6d2a`，原文摘要与隔离版逐条一致，335 条版本差异为零。新八参数保存、账号匹配、补发范围、补发、成果读取仅服务端可执行。331、334、335 的成员 1、授权 2、发布 10、发放及可见 7、提交 2 和对应内容摘要均相同 |
 
 **第五批计数。** 新关 F08，F03 的历史原因延期 1 项。累计关闭 17/21，待 F16、F17、F18。检查点处置 17/34。无新增 S0、S1 业务缺陷。首轮 CI 交付阻断 1 项待新运行复验。当前源 `bebe6d2a`，Preview `062c13a1` / 335。下一步核双形态运行、剩余 UI 和候选门禁。
+
+### 第六批 · 课程双层、同人同版与双配置
+
+| 范围 | 实测与复用边界 |
+|---|---|
+| P3–P5 · F16、UI07、UI09、UI10 | C 将同一发放的三预设、两次实际使用、一条合并线与两项明细逐一关联。切换只改变展示，闭环见前四批和 `joint/`。第一处重复位置改选第二章时，地址保留该章，选择本身不生成使用线。无合法位置给出“暂时无法定位”，0 线。切层中途可反向，减少动态的 WebGL 和平面树首帧即为目标层。读取中与授权范围为空分开。320、355、356 宽原生版本选项、单选焦点、Tab 返回均可用。新版练习行与原有班课/平台的继续、返回、选学和失效版本对照，详见 `joint/bebe/preview-check.md`。未把平台的 ML-01 当作两班实际发放 |
+| P1、P6 · UI23、UI25、UI30、UI32 | C 复核课程单选、管理范围链接、工作流标签与专用画布保留各自键盘语义。补验发现移除学员后按 Tab，保存班级按钮落在移动底栏下。原件 `joint/visual/class-tab-save*`。`dd2a0a9a` 只在班级表单复用已有窄屏滚动边距。390 宽同样本原按键，焦点纵向从 800–844 移至 636–680，中心命中保存按钮，取消无写入。见 `joint/dd2a0a9a/` |
+| P7 · F17、UI29、UI33 | B 复核 `bebe6d2a`。认证未决定时没有可发送输入，首页会话恢复期间不可编辑，浮窗等待读取时草稿保留。本人跨标签切回仍在，退出和换人不残留，放行不会自动补发。未强制令牌过期。原主动停止会话两处各一条提示，无多余报错和重试。超时重试成功的另一会话仍一问一答。延迟进度读显示加载，延迟导航不清掉已知值。见 `return/review.md`、`EF/review.md` |
+| P8 · 构建与配置 | 隔离 `ffcc01a5` 在 Preview 和隔离发布配置分别输出 178 件。两次均从真实优化页面登录、新建班级、精确核对并加入一名学员，重新载入后两库各一条师生关系，原发放 4、提交 2。缺版本 408、错配与旧修订写入 409、匿名 401、学生核对 404，错误写入 0。A 核对运行与库中结果，成员业务另由 C 签。见 `g08-review.md`、`build-status.log` 与两套 `*-guards.log`、`*-browser.log`。四个 SQL 更名不改顺序和正文。后续展示、聚焦、脚本变量和文档调整不改配对协议或写入契约，局部展示分开验。未将旧构建记为新 SHA |
+| P8 · CI | [#163](https://github.com/OpenUniflo/EduFlow/actions/runs/52934094921) 仅签 `413ea8f6`。8 项成功，含两个完整套件、集成及独立门禁。#162 的失败保留。后续提交仍须实际通过最终 CI |
+| P4 · UI04、UI08、UI11 | B 从同一版地图实测平台课 1/2、个人课 0/1，进入后返回原地址，窄屏还原搜索词和焦点。另见个人课路线目标和树章节误用 0/2。`c164a86f` 将既有页头进度传给路线目标，章节沿用学习点的选学标识，不改选学点、完成依据或导航决定。1440 及 390 回读，前后均一项选学、一项暂不可用，修后章卡、路线目标与页头同为 0/1。异人拒绝不变，四份只读对账同摘要 `04e7ace91e4ea679`。见 `return-fix/review.md`。地图冷载只确认起终点和方向，未据稀疏帧判定全过程流畅 |
+| P4、P5 · UI14、UI17–21 | C 核减少动态下 InlineMicro 的同步定位、实践历史立即居中，与第五批目录合签。平台 390 下实选作品、取消替换、提交确认按 Esc 还原焦点、备注和版本，解绑成功。没有正式提交，此次前端样本仅证明选择与取消。另以班级真实提交、退回、重交、运行、教师预览和学生回执核对权限与历史，保留此前已验冻结回放范围。见 `joint/bebe/`、`joint/dd2a0a9a/platform-*` 及 `joint/notes.md` |
+| P8 · 退出检查 | 运行路径已无旧名册搜索、五参数保存、单独的“查看成果关系”和混合评审入口。保留有调用者的个人路线、教师编辑、开关关闭展示和直链。新增的过渡钩子、确认框、缺项入口、标签与资源对话框均由多个实际入口共用。架构和权限的反向复核由 G09 第二轮单独签 |
+
+**第六批计数。** 新关 F16、F17，累计关闭 19/21。F03 原因有据延期，F18 中文与专名已实测，待实答补验。检查点处置 33/34，待 UI34 的独立反查。首轮 CI 阻断已关闭。本批补验打回的 UI08 和 UI23/25 两个必测问题均已修复并复验，未改业务写入和权限。无待修 S0/S1。另登记一项 S3，历史来源无可用标题时详细文本可能多一个分隔符，不补造标题或连线。产品候选 `c164a86f12658067bba4b1eb9e9704e7d82b5871`。接续独立查漏、最终 CI、托管配对与签收。
+
+### 第七批 · 两轮独立查漏与同名任务复验
+
+| 范围 | 独立观察和处置 |
+|---|---|
+| P8 · 候选 | `c164a86f` 在 [#164](https://github.com/OpenUniflo/EduFlow/actions/runs/52935655484) 8 项作业全过，预览站点、API 修订和 Git 树已核。两个独立的新上下文先按原产品规则各自封存预期，再操作不同课程与账号。封存观察后才提供历史结论。原件、差异及适用范围见[签收记录](PLAN_C_V25_RC.md) |
+| P7 · F18、F02 | 英语提问选中同名实践第 2 次提交，真实服务端流调用 getClasswork 和 suggestFollowUps。英文摘要报 2/3 和正确下一项，保留 TideLog-B、中文引文和教师原话。下一步按钮指向对应位置和轮次。另验浏览器直连 0/3，点进下一学习点，确认阅读后 1/3，返回原会话。直连此次未触发模型工具，真实工具证据来自服务端 |
+| P2、P4、P6、P7 · F21、D3、UI28、F09 | 两轮分别从产品和数据发现同一遗漏。此前 F21 的目录与助手签据有效，仅能覆盖这些入口。教师补发选择及确认、班级提交筛选缺少可识别说明。学员同点同轮次同状态的两个一般实践在两层都只显示相同标题与待完成。按 ID 定向补发正确，同号重发不增加记录。F21、UI28 重新打开，共同登记一项强制复验，保留原失败与 F09 的三组授权证据 |
+| P7 · F03、UI33 | 另发现真实退班和补发后的重试遗漏。旧 delivery 已恢复，course-map 拒绝时 mine 可能成功返回空列表。只刷新报错的请求仍显示不可访问，重新聚焦才恢复。要求主动重试同时重读课程与当前授权，恢复原入口和图层，旧 access 不得换绑新权限。此样本与第五批缺少原始网络记录的孤例分开处理 |
+| P8 · UI34 | 事实复核签署 `851f19a70f4b3a7a`。从已操作的 78 个持久化对象回溯读写、权限及调用者。旧名册搜索和五参数成员保存已退，两个旧只读成果函数无运行调用，保留有明确消费者的 12 份样式。未发现第二个有效业务写入口 |
+| P2、P7 · 修复与定向数据检查 | `53ac1ac9` 仅调整“重试”的重读对象。`3d8fe9bc` 从已授权的原发放与原有编排数据中取同名摘要和排序编号，补发确认沿用筛选前的候选标签，批阅按实际打开的轮次显示。组内原任务、轮次、授权、摘要来源保持不变。复用原补发测试覆盖勾选一项、失败重试及确认保留。独立复核 30 次读取，20 次 200、7 次 404、3 次 401。185 张非认证业务表前后无差异。原件 `G09-R2-F21.md` |
+| P4、P5、P7 · 双层、作品、侧栏与恢复 | 第一轮独立复验用同学员、同一点和原版本，验证教师勾选一人一项、返回和批阅筛选，学习与成果两层实点分别回到对应任务。确认再获权后一次重试取回列表和原图层，旧授权及他人仍被拒。作品页单独复现同名卡片，`3357faf9` 复用同一标题和摘要。`ed691b44` 让长行动按钮限宽换行。桌面与 412 宽实点均正确，10 项发放和授权前后一致。见 `retest.md`、`final-r1.md` |
+| P3、P6 · 编排与模拟 | 教师模拟仍有两项同名硬前置、每项各两轮时无法提前辨认的问题。`00381d43` 复用同名摘要，沿用当前教师与班课版本获准的原轮次，保留任务与发放标识。B 在原组件与模拟引擎中复核两组标题、选项、换轮、详情往返和重置，缺评阅资格或完成条件时不能模拟通过。另核编排、输入来源和发布确认。组件证据与真实站点、服务端拒绝分开签 |
+| P6 · 教师实际落点 | 初次加载被手工建课缺失章课的隔离样本阻挡。保留失败与备份，仅纠正该样本，18 项关联数据摘要不变。B 在配对 `00381d43` 的原站点重新登录。编排和已发 v1 第一轮预览分别打开原题面，核实两项发放各自身份。只选一项至确认，另一项保持不变，返回修改保留选择，关闭未发放。31 次 API 和认证响应均 2xx，仅登录 POST，无业务写入和页面错误 |
+
+**第七批计数。** 新关 F18，重开并再次关闭 F21。UI28、UI33 定向复验，UI34 完成反向检查。两类实际缺口均已关闭，未新增 S0、S1。累计 F 20 项已关、1 项有据延期，UI 33 项已修复、UI12 无影响。A–F 六条业务路径完成，剩余强制业务缺口 0。保留 F03 原始原因和两项非阻塞展示差异。G05 适用高阶 1,937/1,937、两两 13,224/13,224 的原证据逐段复用，受影响部分按路径补验。两轮独立查漏无需重新计轮。
+
+产品候选 `00381d4322a043d16797f58db44ee7a3935262fc`，Preview 数据库 335。产品和文档同批推送，按本次实际推送的完整 SHA 核对独立门禁、部署和发布标识。上一站 `c164a86f` 的 #164 只对应查漏起点。正式切换所需条件见[上线前置](PLAN_C_V25_RC.md#生产前置与限制)。
