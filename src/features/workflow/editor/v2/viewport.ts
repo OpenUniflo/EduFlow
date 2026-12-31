@@ -20,7 +20,7 @@ export function viewportShowsBounds(
     && right <= stage.right - padding && bottom <= stage.bottom - padding;
 }
 
-export const overviewFitOptions = { padding: 0.18, minZoom: 0.15, maxZoom: 1 } as const;
+export const overviewFitOptions = { padding: 0.18, minZoom: 0.02, maxZoom: 1 } as const;
 
 // Use a translation only. If a long flow cannot fit, favor its active step.
 export function clearRunOverlay(boxes: ScreenBox[], focus: ScreenBox, free: ScreenBox) {
@@ -40,4 +40,18 @@ export function clearRunOverlay(boxes: ScreenBox[], focus: ScreenBox, free: Scre
     return Math.max(free[start] - low, Math.min(0, free[end] - high));
   }
   return { dx: offset("left", "right"), dy: offset("top", "bottom") };
+}
+
+// Camera coordinates are relative to the stage. Only docked elements that
+// overlap it take space, so an inspector in normal flow is not counted twice.
+export function overviewRegion(stage:ScreenBox, side?:ScreenBox, bottom?:ScreenBox, toolbar?:ScreenBox, floating:readonly ScreenBox[]=[]){
+  let right=stage.right, end=stage.bottom;
+  if(side && side.left-stage.left>=200 && side.left<right && side.bottom>stage.top)right=side.left;
+  for(const item of [bottom,toolbar]){
+    if(item && item.top-stage.top>=120 && item.top<end && item.left<right)end=item.top;
+  }
+  // The add / data buttons can extend over both end nodes on a short screen.
+  const top=floating.reduce((limit,item)=>item.left<right && item.right>stage.left && item.bottom<end
+    ? Math.max(limit,item.bottom) : limit,stage.top);
+  return {width:right-stage.left,height:end-top,offset:top-stage.top};
 }

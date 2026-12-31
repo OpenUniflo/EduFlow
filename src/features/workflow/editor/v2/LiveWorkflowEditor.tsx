@@ -131,7 +131,7 @@ import { StatePanel } from "./StatePanel";
 import { nodeLabelIndex } from "./StateFields";
 import { EdgeAnchorContext, EdgeAnchorPreviewProvider, EdgeEditingContext, EdgeInsertionContext, WorkflowEdge, WorkflowNode, type CanvasNode } from "./WorkflowGraph";
 import { edgesWithMeasuredPorts } from "./portReadiness";
-import { overviewFitOptions, viewportShowsBounds, type CanvasViewport } from "./viewport";
+import { overviewFitOptions, overviewRegion, viewportShowsBounds, type CanvasViewport } from "./viewport";
 import { diagnosticTarget, diagnosticText, runFailureTarget } from "./diagnostics";
 import { readableAnswer, StructuredValue, presentRunResult, FinalRunResult, RunEffectNotice, RunToolActivity } from "./RunOutput";
 import {AdvicePanel} from "./AdvicePanel";
@@ -524,6 +524,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     };
   }, []);
   const [initializedView, setInitializedView] = useState("");
+  const [cameraReady,setCameraReady]=useState("");
   const settledViews = useRef(new Set<string>()); const pendingInitialView = useRef<string | null>(null); const panelViewport = useRef<{ key: string; viewport: CanvasViewport } | null>(null); const previousInspector = useRef(false);
   // Local navigation memory: one entry per path/context, never durable or global.
   const scopeMemory = useRef(createScopeMemoryStore());
@@ -1054,6 +1055,24 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   }), [detached, requiredConnections, missingModels, visibleSteps, displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeNodeIds, showRun, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, showExecution, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, frozenRefs, operations]);
   const hints=useMemo(()=>edgeHints(displayedDefinition),[displayedDefinition]);
   const edges = useMemo<Edge[]>(() => displayedTransitions.map(edge => ({ id: edge.id, reconnectable: readOnly ? false : edge.id===sendTargetEdgeId(edge.from)?"target":true, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(displayedDefinition.nodes.find(node => node.id === edge.from), edge.outlet)||hints.get(edge.id), type: "editable", markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, style: edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, selected: edge.id === edgeSelection, animated: showRun && activeNodeIds.has(edge.from), data: { routing: displayedEditor.edges[edge.id]?.routing, zoom: viewZoom, hovered: hoveredEdgeId === edge.id, insertable: edge.id !== sendTargetEdgeId(edge.from), sourceBounds: nodeBounds(displayedDefinition, displayedEditor, edge.from, measurements), targetBounds: nodeBounds(displayedDefinition, displayedEditor, edge.to, measurements) }, className: edge.id === edgeSelection ? "wf-v2-diagnostic-edge" : undefined })), [displayedDefinition, displayedTransitions, displayedEditor, measurements, readOnly, activeNodeIds, showRun, edgeSelection, viewZoom, hoveredEdgeId, controller.definitionDirty, run?.revision]);
+  function canvasRegion(stage:HTMLElement){
+    const box=(selector:string)=>editorRoot.current?.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+    return overviewRegion(stage.getBoundingClientRect(),
+      box(".wf-v2-inspector:not(.closed), [data-wf-side-panel]:not([hidden])"),
+      box(".wf-feedback"),box(".wf-canvas-toolbar"),
+      [...editorRoot.current?.querySelectorAll<HTMLElement>(".wf-floating-left,.wf-floating-tools")??[]]
+        .map(control=>control.getBoundingClientRect()));
+  }
+  function fitCanvas(){
+    const stage=editorRoot.current?.querySelector<HTMLElement>(".wf-v2-graph-stage");
+    const graph=graphRef.current;
+    if(!stage || !graph || !nodes.length)return;
+    manualCamera();
+    const {width,height,offset}=canvasRegion(stage);
+    const view=getViewportForBounds(graph.getNodesBounds(graph.getNodes()),width,height,
+      overviewFitOptions.minZoom,overviewFitOptions.maxZoom,overviewFitOptions.padding);
+    void graph.setViewport({...view,y:view.y+offset},{duration:window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:220});
+  }
   // Root canvases open in overview. An embedded graph can author a readable
   // starting view and still offer the full overview through the canvas toolbar.
   useEffect(() => {
@@ -1063,17 +1082,17 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     if (!key || key !== canvasViewKey || !instance || !stage || !nodes.length) return;
     if (nodes.some(node => !measurements[node.id])) return;
     const frame = requestAnimationFrame(() => {
-      const {width:stageWidth,height} = stage.getBoundingClientRect();
-      if (!stageWidth || !height || graphRef.current !== instance) return;
-      // The teacher opens a snapshot with its review panel already visible.
-      // Reserve that space on the initial fit; subsequent toggles only pan.
-      const panel=editorRoot.current?.querySelector<HTMLElement>("[data-wf-side-panel]:not([hidden])");
-      const width=panel&&stageWidth>820?Math.max(320,stageWidth-panel.offsetWidth-32):stageWidth;
+      const {width,height,offset}=canvasRegion(stage);
+      if (!width || !height || graphRef.current !== instance) return;
       pendingInitialView.current = null;
-      settledViews.current.add(key);
-      if (resolvedInitialFocus || safePath.length && editor.viewport) return;
+      const reveal=()=>{
+        if(graphRef.current!==instance)return;
+        settledViews.current.add(key);
+        setCameraReady(key);
+      };
+      if (resolvedInitialFocus || safePath.length && editor.viewport){reveal();return}
       const bounds = getNodesBounds(nodes);
-      let viewport = editor.viewport;
+      let viewport = editor.viewport && {...editor.viewport,y:editor.viewport.y-offset};
       if (width <= 600) {
         const entry = nodes.find(node => node.id === displayedDefinition.entryNodeId);
         const compact = getViewportForBounds(bounds, width, height, overviewFitOptions.minZoom, 1, overviewFitOptions.padding);
@@ -1081,7 +1100,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       } else if (!viewport || !viewportShowsBounds(viewport, bounds, {left:0,top:0,right:width,bottom:height})) {
         viewport = getViewportForBounds(bounds, width, height, overviewFitOptions.minZoom, overviewFitOptions.maxZoom, overviewFitOptions.padding);
       }
-      void instance.setViewport(viewport);
+      void instance.setViewport({...viewport,y:viewport.y+offset}).then(reveal);
     });
     return () => cancelAnimationFrame(frame);
   }, [canvasViewKey, initializedView, nodes, measurements, resolvedInitialFocus, displayedDefinition.entryNodeId, safePath.length, editor.viewport]);
@@ -2620,10 +2639,14 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     showTab("run");
   };
   const recoveredStep=controller.steps.find(step=>step.runId===record?.runId&&step.recovery);
-  const resultStatus = record?.status === "success" ? recoveredStep?.recovery
+  const previousResult=!!record && !executionView && (rootController.definitionDirty || record.revision!==rootController.definition.revision);
+  const unconfirmed=Boolean(caseKey && practice && !executionView && record?.status==="success" && record.runId!==savedRunId);
+  const resultStatus = previousResult ? "旧结果 · v"+record.revision+(record.status==="success"?" 已完成":" "+observationStatus)
+    : unconfirmed ? (tools.pending?"核对运行证明…":"本次未计入任务")
+    : record?.status === "success" ? recoveredStep?.recovery
     ? "已完成 · "+recoveredStep.recovery.message+(recoveredStep.recovery.mode==="failure"?"，已转失败分支":"，已记录不可用")
     : "运行成功" : observationStatus;
-  const resultSource = executionView ? "历史运行记录" : retained || (caseKey && controller.runOrigin === "history")
+  const resultSource = previousResult ? "工作流已修改，请重新运行" : executionView ? "历史运行记录" : retained || (caseKey && controller.runOrigin === "history")
     ? "上次运行结果" : controller.runOrigin === "history" ? "历史运行记录" : "本次执行";
   const resultPreview = presentedRunError?.title ||
     (resultLoading ? "正在读取运行结果…" : finalResult?.preview || "");
@@ -2686,7 +2709,8 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     <header className={"wf-v2-topbar" + (detached ? "" : " wf-compact-bar")}>
       <button className="wf-topbar-back" disabled={tools.pending} aria-label={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} title={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{detached && !rootController.definition.revision ? "模板" : (executionView ? "流程版本 " : "v") + (inspection?.definition.revision ?? rootController.definition.revision)}</span></div></div><div className="wf-bar-status">{frozenRefs || snapshotControls?.source==="submission" ? <span className="wf-save-state ready" role="status">{frozenRefs?.label ?? "提交版本"} · 只读</span> : snapshotRun ? <span className="wf-save-state ready" role="status">{snapshotControls?.source==="teaching"?"教学试运行":"运行版本 · 只读"}</span> : executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}</div>
       {!narrow && contextLink}
-      {!tools.pending && tools.badge}
+      {!tools.pending && !tools.courseStatus && tools.badge}
+      {tools.courseStatus}
       {narrow && tools.link && !tools.picker && !caseKey && <span className="wf-debug-mobile">调试不计入任务</span>}
       <div className="wf-v2-topbar-actions">
         {tools.picker?.(lockContext)}
@@ -2716,7 +2740,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       </div>
     </header>
     {!(feedback && viewOpen) && tools.notice}
-    {executionBlocked && !detached && <div className="wf-v2-notice wf-v2-env-notice" role="status"><span>{executionBlocked}</span></div>}
+    {executionBlocked && !detached && <div className="wf-v2-notice wf-v2-env-notice wf-resources-loading" role="status"><span>{executionBlocked}</span></div>}
     {browserWorkflow&&!executionView&&observedState.phase==='waiting'?<span className="wf-run-submitted-hint" role="status">等待回应 · 请在节点气泡中填写并提交</span>:!tools.notice && controller.notice === runSubmittedNotice ? <span className="wf-run-submitted-hint" role="status">{caseKey || onAssignmentRun ? "正在运行 · 作业尚未提交" : "正在运行 · 编辑只影响下次运行"}</span> : null}
     {reference ? <div className={`wf-reference-context${reference.pinnedReadOnly ? " read-only" : ""}`} role="region" aria-label="调用上下文">
       <button type="button" className="wf-reference-context-back" aria-label={`返回调用节点：${reference.caller.nodeLabel}`} onClick={requestBack}><ArrowLeft size={14}/>返回调用节点</button>
@@ -2733,7 +2757,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       </div>
     </div> : null}
     {visibleError ? <div className="wf-v2-alert" role="alert"><AlertTriangle size={18}/><span>{visibleError}</span>{controller.inputInvalid ? <button onClick={locateInputError}>定位外部调用数据</button> : pendingFields.length ? <button onClick={locatePendingEdit}>定位未完成编辑</button> : null}{controller.saveConflict ? <button onClick={() => setDialog("conflict")}>查看保存冲突</button> : null}<button onClick={() => { setPendingAction(null); controller.setError(""); }}>关闭</button></div> : null}{controller.notice && controller.notice !== runSubmittedNotice ? <div className={`wf-v2-notice ${controller.notice.includes("未通过") ? "warning" : ""}`} role="status">{controller.notice}</div> : null}
-    {!historyOpen && !readOnly && resourcesLoading ? <div className="wf-v2-notice wf-v2-env-notice" role="status"><Loader2 size={15} aria-hidden="true" className="spin"/><span>{browserWorkflow ? "正在加载资源与工具目录，完成后即可运行和测试节点。" : "正在加载资源与工具目录。"}</span>{controller.toolsError ? <button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button> : null}</div> : !readOnly && controller.toolsError ? <div className="wf-v2-notice wf-v2-env-notice warning" role="alert"><span>工具目录加载失败：{controller.toolsError}</span><button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button></div> : null}
+    {!historyOpen && !readOnly && resourcesLoading ? <div className="wf-v2-notice wf-v2-env-notice wf-resources-loading" role="status"><Loader2 size={15} aria-hidden="true" className="spin"/><span>{browserWorkflow ? "正在加载资源与工具目录，完成后即可运行和测试节点。" : "正在加载资源与工具目录。"}</span>{controller.toolsError ? <button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button> : null}</div> : !readOnly && controller.toolsError ? <div className="wf-v2-notice wf-v2-env-notice warning" role="alert"><span>工具目录加载失败：{controller.toolsError}</span><button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button></div> : null}
     {syncWarning && <div className="wf-v2-notice warning" role="status"><span>暂时无法检查云端更新，已打开本机版本。可在右上角「更多工作流操作 → 数据同步」重新读取。</span></div>}
     {referenceNotice ? <div className={`wf-v2-notice ${referenceNotice.includes("待修复") ? "warning" : ""}`} role="status"><span>{referenceNotice}</span><button type="button" onClick={() => setReferenceNotice("")}>关闭</button></div> : null}
     {referenceSaveBlocked && controller.dirty ? <div className="wf-v2-notice warning" role="status"><span>{referenceUnavailable ? "调用目标或固定版本无法读取，草稿会保留，但修复或更换目标后才能保存或运行。" : referenceLoading ? "正在读取调用目标与固定版本，草稿会保留；读取完成后会重新校验接口映射。" : "调用工作流的接口映射尚未完成，草稿会保留，但修复后才能保存或运行。"}</span><button type="button" disabled={referenceLoading && !referenceUnavailable} onClick={() => { const first = firstBlockingReferenceUsage(referenceValidation); if (first) locateReferenceUsage(first); }}>定位调用节点</button></div> : null}
@@ -2743,14 +2767,16 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       close={()=>setChanging(undefined)} create={section=>{setChanging(undefined);createNodeResource(section,changing.node)}}
       apply={next=>{controller.editDefinition(()=>next);setChanging(undefined);setNodeTab("config")}}/>}
     {localApi&&transfer&&<WorkflowTransfer api={localApi} request={transfer} close={()=>setTransfer(null)}/>}
-    {localApi&&!readOnly&&!detached&&!executionView&&blockedCount>0&&<div className="wf-v2-notice warning" role="status"><span>还有 {blockedCount} 项连接需要配置或验证</span><button onClick={()=>openSetup(true)}>立即配置</button></div>}
     {setupOpen&&<WorkflowSetup models={missingModels} selectModel={id => {
       openSetup(false);
       setSelection(id); setEdgeSelection(null); setNodeTab("config"); showTab("node");
       requestAnimationFrame(() => document.querySelector<HTMLSelectElement>('.wf-model-select select')?.focus());
     }} rows={requiredConnections} account={ownerId} close={()=>openSetup(false)} edit={item=>{openSetup(false);editToolResource(item.tools[0])}}/>}
-    {localApi&&!detached&&!readOnly&&pendingCount>0&&<div className="wf-v2-notice" role="status"><span>还有 {pendingCount} 项资源需要配置</span><button type="button" onClick={()=>void prepareTransfer("configure")}>配置我的资源</button></div>}
-    {!detached && !historyOpen && !executionView && unresolved.length ? <div className="wf-v2-notice" role="status"><span>该流程有 {unresolved.length} 项执行能力未绑定。</span><button type="button" onClick={()=>showTab("environment")}>去绑定</button></div> : null}
+    <div className="wf-setup-notices">
+      {localApi&&!readOnly&&!detached&&!executionView&&blockedCount>0&&<div className="wf-v2-notice warning" role="status"><span>还有 {blockedCount} 项连接需要配置或验证</span><button onClick={()=>openSetup(true)}>立即配置</button></div>}
+      {localApi&&!detached&&!readOnly&&pendingCount>0&&<div className="wf-v2-notice" role="status"><span>还有 {pendingCount} 项资源需要配置</span><button type="button" onClick={()=>void prepareTransfer("configure")}>配置我的资源</button></div>}
+      {!detached && !historyOpen && !executionView && unresolved.length ? <div className="wf-v2-notice" role="status"><span>该流程有 {unresolved.length} 项执行能力未绑定。</span><button type="button" onClick={()=>showTab("environment")}>去绑定</button></div> : null}
+    </div>
     {visibleDiagnostics.length ? <section className="wf-problems" aria-label="问题摘要"><strong data-config-field="问题摘要" tabIndex={-1}>{visibleDiagnostics.length} 个问题</strong>{visibleDiagnostics.map((item,index) => { const text = diagnosticText(item,definition); return <button key={`${item.code}-${index}`} onClick={() => locateDiagnostic(item)}>{text.location}：{text.title}</button>; })}</section> : null}
     <ReactFlowProvider>
     <div className="wf-v2-body">
@@ -2771,7 +2797,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       <button onClick={()=>openInsertion(definition.transitions[0].id)}>全部步骤</button>
     </div>}
     {paletteOpen ? <ComponentLibrary key={insertionEdgeId === null ? "standalone" : `edge:${insertionEdgeId}`} readOnly={readOnly} insertEdge={insertionEdgeLocation(definition, insertionEdgeId)} onAdd={addNode} onClose={closePalette} footer={<details><summary>工作流操作</summary><button disabled={controller.dirty||readOnly} onClick={()=>void controller.operation(async()=>{const result=await workflowApiV2.copy(rootController.definition.workflowId,rootController.definition.revision);onOpen(result.workflowId);})}><Copy size={16}/>复制已保存版本</button><button disabled={readOnly} onClick={()=>setDialog("archive")}><Trash2 size={16}/>归档工作流</button></details>}/> : null}
-    <section className={`wf-v2-canvas ${executionView&&!inspection?"loading-snapshot":""}`} aria-label="工作流画布">{executionView&&!inspection?<div className="wf-snapshot-loading" role={rootController.runSnapshotError ? "alert" : "status"}>{rootController.runSnapshotError ? <><p>无法读取本次运行的只读快照。</p><button type="button" onClick={rootController.retryRunSnapshot}>重新读取</button></> : "正在加载所选运行的只读快照…"}</div>:null}<EdgeInsertionContext.Provider value={readOnly ? null : openInsertion}><EdgeAnchorContext.Provider value={readOnly ? null : setEdgeAnchor}><EdgeAnchorPreviewProvider key={canvasIdentity}><EdgeEditingContext.Provider value={(id,point,index,phase) => { const current = editor.edges[id]?.routing; const points = [...(current?.points ?? [])]; points[index] = point; setRouting(id,{...current,version:1,mode:"manual",points},`route-${id}`); if (phase === "end") controller.endEditGroup(); }}><div className="wf-v2-graph-stage" onFocusCapture={revealKeyboardNode} onDragOver={event=>{if(event.dataTransfer.types.includes("application/x-eduflow-node"))event.preventDefault();}} onDrop={event=>{const type=event.dataTransfer.getData("application/x-eduflow-node");if(!type)return;event.preventDefault();const position=graphRef.current?.screenToFlowPosition({x:event.clientX,y:event.clientY});addNodeAt(type,position);}}>
+    <section className={`wf-v2-canvas ${executionView&&!inspection?"loading-snapshot":""}`} aria-label="工作流画布">{executionView&&!inspection?<div className="wf-snapshot-loading" role={rootController.runSnapshotError ? "alert" : "status"}>{rootController.runSnapshotError ? <><p>无法读取本次运行的只读快照。</p><button type="button" onClick={rootController.retryRunSnapshot}>重新读取</button></> : "正在加载所选运行的只读快照…"}</div>:null}<EdgeInsertionContext.Provider value={readOnly ? null : openInsertion}><EdgeAnchorContext.Provider value={readOnly ? null : setEdgeAnchor}><EdgeAnchorPreviewProvider key={canvasIdentity}><EdgeEditingContext.Provider value={(id,point,index,phase) => { const current = editor.edges[id]?.routing; const points = [...(current?.points ?? [])]; points[index] = point; setRouting(id,{...current,version:1,mode:"manual",points},`route-${id}`); if (phase === "end") controller.endEditGroup(); }}><div className="wf-v2-graph-stage" data-framing={!emptyCanvas && !!nodes.length && cameraReady!==canvasViewKey && !settledViews.current.has(canvasViewKey)} onFocusCapture={revealKeyboardNode} onDragOver={event=>{if(event.dataTransfer.types.includes("application/x-eduflow-node"))event.preventDefault();}} onDrop={event=>{const type=event.dataTransfer.getData("application/x-eduflow-node");if(!type)return;event.preventDefault();const position=graphRef.current?.screenToFlowPosition({x:event.clientX,y:event.clientY});addNodeAt(type,position);}}>
       {/* Drag-start selection would open the inspector through onNodesChange. */}
       <ReactFlow key={canvasIdentity} selectNodesOnDrag={false} autoPanOnNodeFocus={false} ariaLabelConfig={canvasAria} nodes={emptyCanvas ? [] : nodes} edges={emptyCanvas ? [] : edgesWithMeasuredPorts(edges,nodes,readyPorts)} nodeTypes={canvasTypes} edgeTypes={edgeTypes} onInit={instance => { graphRef.current = instance; setInitializedView(canvasViewKey); const restore = pendingScopeRestore.current; let initialView: Promise<boolean>; if (restore && restore.viewKey === canvasViewKey) { pendingScopeRestore.current = null; settledViews.current.add(canvasViewKey); pendingInitialView.current = null; setViewZoom(restore.viewport.zoom); initialView = instance.setViewport(restore.viewport); } else { if (!settledViews.current.has(canvasViewKey)) pendingInitialView.current = canvasViewKey; const saved = scopeViews.current.get(canvasIdentity) ?? scopeViews.current.get(canvasViewKey) ?? editor.viewport; initialView = saved ? instance.setViewport(saved) : instance.fitView({ ...overviewFitOptions }); } void initialView.then(()=>{if(graphRef.current===instance&&!executionView&&pendingInterrupt&&JSON.stringify(pendingInterrupt.graphPath??[])===JSON.stringify(safePath))locateResponse(pendingInterrupt.nodeId);}).then(()=>{if(graphRef.current===instance&&resolvedInitialFocus&&!restore)void instance.fitView({nodes:[{id:resolvedInitialFocus.nodeId}],minZoom:.9,maxZoom:1,duration:0});}); }} onConnect={connect} onReconnect={(edge,connection) => connect(connection,edge.id)} edgesReconnectable={!readOnly} reconnectRadius={18} onBeforeDelete={async ({nodes:removedNodes,edges:removedEdges}) => { if(removedNodes.length || removedEdges.length) deleteElements(removedNodes.map(node=>node.id),removedEdges.map(edge=>edge.id)); return false; }} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onNodeClick={(_,node) => {snapshotControls?.onInspect();setSpotlightNodeId(null);setSelection(node.id);setEdgeSelection(null);setNodeTab(showExecution ? "execution" : "config");showTab("node");revealNodeBesidePanel(node.id);}} onEdgeClick={(_,edge) => {snapshotControls?.onInspect();setEdgeSelection(edge.id);setSelection(null);showTab("node");}} onEdgeMouseEnter={(_,edge)=>setHoveredEdgeId(edge.id)} onEdgeMouseLeave={()=>setHoveredEdgeId(null)} onPaneClick={()=>{setSpotlightNodeId(null);setAssistantPreviewOpen(false);clearSelection();}} nodesDraggable={!readOnly} nodesConnectable={!readOnly} onMoveStart={event => { if (event) { manualCamera(); panelViewport.current = null; } }} onMoveEnd={(_,viewport) => { scopeViews.current.set(canvasIdentity,viewport); scopeViews.current.set(canvasViewKey,viewport); setViewZoom(viewport.zoom); }} minZoom={.02} maxZoom={1.7} deleteKeyCode={readOnly?null:["Backspace","Delete"]}><Background gap={20}/>{(waitingBubble || bubblesOpen && (snapshotRun || run && (executionView || run.revision===definition.revision&&!controller.definitionDirty))) ? <ExecutionBubbles definition={displayedDefinition} editor={displayedEditor} steps={visibleSteps} events={visibleEvents} sizes={measurements} onOpen={openExecution} waiting={waitingBubble} showCompleted={bubblesOpen}/> : null}{minimapOpen?<MiniMap style={{width:150,height:96}} pannable zoomable/>:null}</ReactFlow>
       {waitingBubble && waitingNode && waitingPoint && collapsedWaitingRun !== waitingBubble.runId ? <WaitingResponseBubble
@@ -2784,12 +2810,12 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       /> : null}
     </div></EdgeEditingContext.Provider></EdgeAnchorPreviewProvider></EdgeAnchorContext.Provider></EdgeInsertionContext.Provider>{assistantPreviewOpen && assistantProposal ? <AssistantProposalCard proposal={assistantProposal} position={assistantPreviewPosition} onClose={() => setAssistantPreviewOpen(false)} /> : null}{launchContext ? <WorkflowOverview definition={displayedDefinition} /> : null}<div className="wf-canvas-tools-bottom">
       {browserWorkflow && pendingThread && pendingInterrupt && observedState.phase === "waiting" && (executionView || collapsedWaitingRun === pendingThread.currentRunId) ? <button type="button" className="wf-waiting-entry" onClick={() => locateResponse(pendingInterrupt.nodeId, pendingInterrupt.graphPath, pendingInterrupt.id)}>处理待办 · {pendingInterrupt.title}</button> : null}
-      <div className="wf-canvas-toolbar" role="toolbar" aria-label="画布视图"><button type="button" aria-label="缩小" title="缩小" onClick={()=>{manualCamera();void graphRef.current?.zoomOut({duration:150});}}><ZoomOut size={14}/></button><button type="button" className="wf-zoom-value" aria-label={`缩放比例 ${Math.round(viewZoom*100)}%，点击重置为 100%`} title="重置为 100%" onClick={()=>{manualCamera();void graphRef.current?.zoomTo(1,{duration:180});}}>{Math.round(viewZoom*100)}%</button><button type="button" aria-label="放大" title="放大" onClick={()=>{manualCamera();void graphRef.current?.zoomIn({duration:150});}}><ZoomIn size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="适应画布" title="适应画布" onClick={()=>{manualCamera();void graphRef.current?.fitView({minZoom:.15,maxZoom:1,duration:220});}}><Maximize size={14}/></button><button type="button" aria-label="小地图" title="小地图" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(!minimapOpen)}><MapIcon size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="运行结果气泡" title="运行结果气泡" aria-pressed={bubblesOpen} onClick={()=>setBubblesOpen(!bubblesOpen)}><MessageSquareText size={14}/></button></div><button ref={historyTrigger} type="button" className="wf-history-button" aria-label="运行历史" title="运行历史" aria-expanded={snapshotControls?.panelOpen ?? historyOpen} onClick={snapshotControls?.onHistory ?? (historyOpen ? closeHistoryList : openHistoryList)}><History size={17} aria-hidden="true"/></button></div>{emptyCanvas ? <EmptyCanvasStart templates={starterTemplates} loading={starterLoading} error={starterError} hasModel={Boolean(activeEnvironment?.providers.length)} onPick={template=>void applyStarterTemplate(template)} onBlank={()=>{setStartCardsDismissed(true);setPendingNodeFocus({nodeId:definition.entryNodeId,graphPath:[]})}} onRetry={()=>setStarterRetry(value=>value+1)} onBrowse={browseStarters ? undefined : () => setBrowseStarters(true)}/> : null}{executionView && !snapshotRun?<div className={`wf-history-banner ${executionTone(observedState.phase)}`}><span>{historyRunBannerText(run, observationStatus, value => relativeRunTime(value) || new Date(value).toLocaleString("zh-CN"))}</span><button type="button" onClick={() => { returnToCanvas(); historyTrigger.current?.focus(); }}>返回画布</button>{run && ["success","failed","cancelled","continued"].includes(run.status) ? <button type="button" onClick={() => showTab("run")}>查看结果</button> : null}{assignmentRunAction}</div>:null}{dockVisible && (
+      <div className="wf-canvas-toolbar" role="toolbar" aria-label="画布视图"><button type="button" aria-label="缩小" title="缩小" onClick={()=>{manualCamera();void graphRef.current?.zoomOut({duration:150});}}><ZoomOut size={14}/></button><button type="button" className="wf-zoom-value" aria-label={`缩放比例 ${Math.round(viewZoom*100)}%，点击重置为 100%`} title="重置为 100%" onClick={()=>{manualCamera();void graphRef.current?.zoomTo(1,{duration:180});}}>{Math.round(viewZoom*100)}%</button><button type="button" aria-label="放大" title="放大" onClick={()=>{manualCamera();void graphRef.current?.zoomIn({duration:150});}}><ZoomIn size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="适应画布" title="适应画布" onClick={fitCanvas}><Maximize size={14}/></button><button type="button" aria-label="小地图" title="小地图" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(!minimapOpen)}><MapIcon size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="运行结果气泡" title="运行结果气泡" aria-pressed={bubblesOpen} onClick={()=>setBubblesOpen(!bubblesOpen)}><MessageSquareText size={14}/></button></div><button ref={historyTrigger} type="button" className="wf-history-button" aria-label="运行历史" title="运行历史" aria-expanded={snapshotControls?.panelOpen ?? historyOpen} onClick={snapshotControls?.onHistory ?? (historyOpen ? closeHistoryList : openHistoryList)}><History size={17} aria-hidden="true"/></button></div>{emptyCanvas ? <EmptyCanvasStart templates={starterTemplates} loading={starterLoading} error={starterError} hasModel={Boolean(activeEnvironment?.providers.length)} onPick={template=>void applyStarterTemplate(template)} onBlank={()=>{setStartCardsDismissed(true);setPendingNodeFocus({nodeId:definition.entryNodeId,graphPath:[]})}} onRetry={()=>setStarterRetry(value=>value+1)} onBrowse={browseStarters ? undefined : () => setBrowseStarters(true)}/> : null}{executionView && !snapshotRun?<div className={`wf-history-banner ${executionTone(observedState.phase)}`}><span>{historyRunBannerText(run, observationStatus, value => relativeRunTime(value) || new Date(value).toLocaleString("zh-CN"))}</span><button type="button" onClick={() => { returnToCanvas(); historyTrigger.current?.focus(); }}>返回画布</button>{run && ["success","failed","cancelled","continued"].includes(run.status) ? <button type="button" onClick={() => showTab("run")}>查看结果</button> : null}{assignmentRunAction}</div>:null}{dockVisible && (
         <RunDock key={resultId}
           status={resultStatus}
-          success={record?.status === "success"}
+          success={!previousResult && !unconfirmed && record?.status === "success"}
           preview={resultPreview === resultStatus ? "" : resultPreview.replace(/\s+/g, " ").trim().slice(0, 180)}
-          caption={record ? runTime(record) ?? undefined : undefined}
+          caption={record ? ["v"+record.revision,runTime(record)].filter(Boolean).join(" · ") : undefined}
           collapsed={!resultCardExpanded || inspectorVisible || resourcePanelOpen}
           toggle={() => {
             if (inspectorVisible || resourcePanelOpen) {

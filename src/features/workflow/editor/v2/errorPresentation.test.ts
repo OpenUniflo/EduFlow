@@ -85,3 +85,9 @@ it("renders a concrete write type mismatch with the fix-field action", () => {
   expect(card?.actions.map(action => action.label)).toEqual(["把字段改为对象", "定位字段"]);
   expect(card?.actions.map(action => action.hint)).toEqual(["fix-field-type", "field"]);
 });
+
+it("does not expose quoted input in browser JSON parse messages",()=>{
+  const card=presentExecutionError({code:"NODE_FAILED",message:'Unexpected token 第, "第二组示例" is not valid JSON'});
+  expect(card?.message).toContain("输入要求");
+  expect(card?.message).not.toContain("第二组");
+});

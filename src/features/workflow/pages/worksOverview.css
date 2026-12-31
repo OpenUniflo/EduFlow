@@ -1164,3 +1164,10 @@ button.ef-works-thumb {
     box-shadow: var(--sh-1);
   }
 }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .ef-works-pagination :is(button,select), .ef-works-card .ef-works-receipt {
+    min-height: 44px;
+    scroll-margin-block-end: var(--sp-16);
+  }
+}

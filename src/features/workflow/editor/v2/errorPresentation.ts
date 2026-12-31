@@ -113,6 +113,10 @@ function readableMessage(message: string | undefined): string | undefined {
   // Worker error messages are internal English prose. Only a genuinely Chinese
   // message may reach the card; everything else uses the bounded fallback.
   const text = message?.trim();
+  // Browser JSON errors can quote a fragment of the user's input in Chinese.
+  if(text && /^(?:Unexpected .*JSON|Expected .*JSON|JSON Parse error|JSON\.parse:)/i.test(text)){
+    return "无法解析输入内容，请检查数据格式与节点的输入要求。";
+  }
   return text && /[\u3400-\u9fff]/.test(text) ? text : undefined;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearRunOverlay, viewportShowsBounds } from "./viewport";
+import { overviewFitOptions, overviewRegion, clearRunOverlay, viewportShowsBounds } from "./viewport";
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 770 };
 
@@ -32,4 +32,17 @@ describe("run overlay clearance", () => {
   it("prioritizes the step on an oversized graph", () => {
     expect(clearRunOverlay([step, end, {...step,left:-100}], step, {...stage, right:500})).toEqual({dx:-60,dy:0});
   });
+});
+
+it("uses the free canvas area without subtracting a docked inspector twice",()=>{
+  const toolbar={left:60,right:450,top:712,bottom:754};
+  const side={left:1060,right:1440,top:0,bottom:770};
+  expect(overviewRegion(stage,side,undefined,toolbar)).toEqual({width:1060,height:712,offset:0});
+  expect(overviewRegion({...stage,right:1000},side,undefined,toolbar)).toEqual({width:1000,height:712,offset:0});
+  expect(overviewRegion(stage,side,{left:80,top:520,right:930,bottom:770},toolbar)).toEqual({width:1060,height:520,offset:0});
+  const short={left:0,right:844,top:102,bottom:390};
+  expect(overviewRegion(short,undefined,undefined,{...toolbar,top:262},
+    [{left:17,right:247,top:120,bottom:159},{left:720,right:832,top:116,bottom:177}]))
+    .toEqual({width:844,height:85,offset:75});
+  expect(overviewFitOptions.minZoom).toBeLessThanOrEqual(0.08);
 });

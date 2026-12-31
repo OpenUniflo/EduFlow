@@ -71,7 +71,7 @@ function errorMessage(error: unknown): string {
 }
 
 const ordinaryWorkPath = /^\/works\/[^/?#]+$/;
-type TimelinePosition = { owner:string; key:string; search:string; id:string; count:number; top:number; expanded:boolean; workPath?:string };
+type TimelinePosition = { owner:string; key:string; search:string; id:string; count:number; top:number; expanded:boolean; focusPath?:string };
 let lastPosition: TimelinePosition | undefined;
 
 export function RecordsPage({owner}:{owner?:string}) {
@@ -144,8 +144,8 @@ export function RecordsPage({owner}:{owner?:string}) {
       const row = Array.from(document.querySelectorAll<HTMLElement>(".ef-rec-event-block"))
         .find(item => item.dataset.eventId === anchor.id);
       if (row) window.scrollBy({top:row.getBoundingClientRect().top - anchor.top,behavior:"instant"});
-      if (row && anchor.workPath) {
-        Array.from(row.querySelectorAll("a")).find(link => link.getAttribute("href") === anchor.workPath)
+      if (row && anchor.focusPath) {
+        Array.from(row.querySelectorAll("a")).find(link => link.getAttribute("href") === anchor.focusPath)
           ?.focus({preventScroll:true});
       }
       restore.current = undefined;
@@ -178,7 +178,7 @@ export function RecordsPage({owner}:{owner?:string}) {
     const id = row?.dataset.eventId;
     if (row && id) lastPosition = {owner, key:location.key, search:location.search, id, count:data.events.length,
       top:row.getBoundingClientRect().top, expanded:expandedId === id,
-      workPath:href && ordinaryWorkPath.test(href) ? href : undefined};
+      focusPath:href ?? undefined};
   }
 
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
@@ -416,7 +416,7 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
       ? <div className="ef-rec-state">
           <History size={30} aria-hidden="true" />
           <h2>{!filtering && data.summary.totalActivities === 0 ? "还没有学习记录" : "没有匹配的记录"}</h2>
-          <p>{!filtering && data.summary.totalActivities === 0 ? "完成一次小练习、提交实践任务或调整个人路线后，记录会出现在这里。" : "换一个类型、课程或时间范围试试。"}</p>
+          <p>{!filtering && data.summary.totalActivities === 0 ? "学习记录包含阅读、小练习、交件和评价。单独保存或引用的成果可在原实践中查看。" : "换一个类型、课程或时间范围试试。"}</p>
           <div className="ef-rec-state-actions">
             {filtering
               ? <Button variant="secondary" onClick={onReset}>清除筛选</Button>
@@ -459,6 +459,12 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   const meta = recordMetaParts(event);
   const isEvaluation = event.type === "evaluation";
   const {primary,choose,positions}=recordTargets(event);
+  function targetLabel(link: RecordLink) {
+    if(link.state?.receiptOrigin==="records" || (link.kind==="practice" && /[?&]attemptId=/.test(link.to)))
+      return "打开回执";
+    if(link.kind==="workflow")return "查看作品";
+    return link.label;
+  }
   const expandId = `ef-rec-expand-${event.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   return <div className="ef-rec-event-block" data-event-id={event.id}>
     <div className={`ef-rec-event ef-rec-event--${event.type}`}>
@@ -473,10 +479,10 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       </div>
       {isEvaluation || choose
         ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>
-          {isEvaluation?"查看":"选择章节"}</button>
+          {isEvaluation?(expanded?"收起评价":"展开评价"):(expanded?"收起章节":"选择章节")}</button>
         : primary
-          ? <Link className="ef-rec-view" to={primary.to} state={linkState(primary)}>查看</Link>
-          : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true">查看</span>}
+          ? <Link className="ef-rec-view" to={primary.to} state={linkState(primary)}>{targetLabel(primary)}</Link>
+          : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true" title="这条记录没有可打开的关联内容">仅有记录</span>}
     </div>
     {!isEvaluation && positions.length>0 && (choose?expanded:!primary?.coursePosition) &&
       <div className="ef-rec-expand" id={expandId}>
@@ -492,10 +498,10 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       {event.feedback?.items.length ? <ul className="ef-rec-feedback-items">
         {event.feedback.items.map((item, index) => <li key={`${item.label}:${index}`}><span>{item.label}</span>{item.value ? <b>{item.value}</b> : null}</li>)}
       </ul> : null}
-      {!event.feedback?.summary && !event.feedback?.comment && !event.feedback?.items.length ? <p>本次评价没有附带文字依据，可打开实践任务查看完整结果。</p> : null}
+      {!event.feedback?.summary && !event.feedback?.comment && !event.feedback?.items.length ? <p>本次评价没有附带文字依据。{event.links.length ? "可打开关联内容查看更多信息。" : "当前没有可打开的关联内容。"}</p> : null}
       {event.links.length ? <div className="ef-rec-expand-actions">
         {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={linkState(link)}>
-          {isEvaluation && link.kind === "practice" ? "查看评价" : link.label}
+          {link.coursePosition?link.label:targetLabel(link)}
           <ChevronRight size={12} aria-hidden="true" />
         </Link>)}
       </div> : null}

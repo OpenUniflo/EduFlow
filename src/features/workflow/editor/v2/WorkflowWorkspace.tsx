@@ -10,6 +10,7 @@ export type WorkspaceContext = {
   pending?: boolean;
   notice?: ReactNode;
   badge?: ReactNode;
+  courseStatus?: ReactNode;
   picker?: (disabled: boolean) => ReactNode;
   actions?: ReactNode;
   caseName?: string;

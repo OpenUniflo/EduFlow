@@ -137,7 +137,7 @@ const statusTone: Record<PracticeSubmissionStatus, { label: string; tone: PillTo
   draft: { label: "草稿", tone: "quiet" },
   unverified: {label:"课程完成依据待核对",tone:"warn"},
   completed: {label:"历史完成记录",tone:"quiet"},
-  submitted: { label: "审核中", tone: "warn" },
+  submitted: { label: "待评价", tone: "warn" },
   needs_revision: { label: "需修改", tone: "warn" },
   accepted: { label: "已通过", tone: "ok" },
 };
@@ -187,17 +187,17 @@ function workflowSource(item: WorkflowSummaryV2) {
 function workflowStatus(item: WorkflowSummaryV2): { label: string; tone: PillTone } {
   if (item.group === "test") return { label: "测试", tone: "warn" };
   if (item.sourceTemplateId) return { label: "模板", tone: "brand" };
-  return { label: "草稿", tone: "quiet" };
+  return { label: item.revision ? "已保存 · v"+item.revision : "工作流", tone: "quiet" };
 }
 
 function practiceAttemptMeta(item: MyPracticeSubmission) {
-  if (item.attemptNumber === null) return item.status === "draft" ? "尚未提交" : "提交记录";
+  if (item.attemptNumber === null) return item.status === "draft" ? "任务草稿" : "任务历史";
   return `第 ${item.attemptNumber} 次`;
 }
 
 function practiceAttemptThumbnail(item: MyPracticeSubmission) {
-  if (item.attemptNumber === null) return item.status === "draft" ? "尚未提交" : "提交记录";
-  return `第 ${item.attemptNumber} 次提交`;
+  if (item.attemptNumber === null) return item.status === "draft" ? "任务草稿" : "任务历史";
+  return `回执 · 第 ${item.attemptNumber} 次`;
 }
 
 function practiceMetaParts(item: MyPracticeSubmission) {
@@ -440,7 +440,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     <header className="ef-works-head">
       <div className="ef-works-copy">
         <nav className="ef-works-crumb" aria-label="面包屑"><Link to="/">首页</Link><span aria-hidden="true">/</span><b>作品</b><span aria-hidden="true">/</span><span>总览</span></nav>
-        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${totalCount} 项作品`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !workflows ? "…" : `${workflowCount} 个工作流`}</span><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 项任务`}</span></>}</p></div>
+        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${classroomError ? "已读取 " : ""}${totalCount} 项作品`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !workflows ? "…" : `${workflowCount} 个工作流`}</span><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 项任务`}</span></>}</p></div>
       </div>
       <div className="ef-works-actions">
         <TextField className="ef-works-search" data-works-focus="search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder={gallery?"搜索模板名称或说明":"搜索作品、课程、状态或日期"} maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
@@ -453,7 +453,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
 
     <div className="ef-works-toolbar">
       <div className="ef-works-tabs" role="group" aria-label="作品类型">
-        {tabItems.map(item => <button key={item.id} type="button" className="ef-works-tab" aria-pressed={!gallery&&tab === item.id} onClick={() => chooseTab(item.id)}>{item.label} <b>{workflows === null || practice === null ? "…" : counts[item.id]}</b></button>)}
+        {tabItems.map(item => <button key={item.id} type="button" className="ef-works-tab" aria-pressed={!gallery&&tab === item.id} onClick={() => chooseTab(item.id)}>{item.label} <b>{error || workflows === null || practice === null ? "…" : counts[item.id]}</b></button>)}
         {browserWorkflow&&<button className="ef-works-tab" aria-pressed={gallery} onClick={()=>change("type","templates")}>模板库</button>}
       </div>
       <div className="ef-works-tools" style={gallery?{display:"none"}:undefined}>
@@ -467,7 +467,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     </div>
 
     {gallery?<TemplateGallery search={searchText} open={id=>onOpenWorkflow(id,returnTo)}/>:<>
-    {classroomError && !error && <div className="ef-works-notice" role="alert">班级任务和关联工作流读取失败。 <Button size="32" variant="secondary" onClick={() => setRetry(value => value + 1)}>重新读取</Button></div>}
+    {classroomError && !error && <div className="ef-works-notice" role="alert">班级任务或回执未读取完整，下方仅列出已确认的内容。 <Button size="32" variant="secondary" onClick={() => setRetry(value => value + 1)}>重新读取</Button></div>}
     {notice ? <p className="ef-works-notice" role="status">{notice}</p> : null}
     {error ? <section className="ef-works-state ef-works-state--error" role="alert"><AlertTriangle size={26} aria-hidden="true" /><h2>作品暂时无法加载</h2><p>{error}</p><Button variant="secondary" onClick={() => { setLoading(true); setRetry(value => value + 1); }}>重试</Button></section>
       : loading ? <div className="ef-works-grid" aria-busy="true" aria-label="正在加载作品">{Array.from({ length: 8 }, (_, index) => <div className="ef-works-skeleton" key={index}><span /><span /><span /><span /></div>)}</div>
@@ -482,10 +482,10 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
           <span>共 {filtered.length} 项 · 第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} 项</span>
           <div className="ef-works-pager"><Button size="32" variant="secondary" disabled={page <= 1} onClick={() => change("page", String(page - 1))}>上一页</Button><span>第 {page} / {pages} 页</span><Button size="32" variant="secondary" disabled={page >= pages} onClick={() => change("page", String(page + 1))}>下一页</Button></div>
         </nav>
-      </> : <section className="ef-works-state">
+      </> : classroomError && tab!=="workflow" ? null : <section className="ef-works-state">
         <FolderOpen size={30} aria-hidden="true" />
         <h2>{filtering ? "没有匹配的作品" : tab === "practice" ? "还没有任务作品" : tab === "workflow" ? "还没有工作流" : "还没有作品"}</h2>
-        <p>{filtering ? "调整搜索词或来源后再试。" : tab === "practice" ? "提交课程任务后，可以在这里重新打开任务。" : "从空白画布或起步模板开始搭建第一个工作流。"}</p>
+        <p>{filtering ? "调整搜索词或来源后再试。" : tab === "practice" ? "这里列出已开放的任务和历史回执。个人保存的成果可在原实践中查看。" : "从空白画布或起步模板开始搭建第一个工作流。"}</p>
         <div className="ef-works-state-actions">{filtering ? <Button variant="secondary" onClick={clearFilters}>清除筛选</Button> : null}{tab !== "practice" ? <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button> : null}</div>
       </section>}
     </>}
@@ -542,6 +542,29 @@ function WorkRuns({work,close,open}:{work:WorkflowSummaryV2;close:()=>void;open:
   </WorkflowDialog>;
 }
 
+function WorkRevisions({item}:{item:WorkflowSummaryV2}){
+  const [rows,setRows]=useState<Awaited<ReturnType<typeof workflowApiV2.revisions>>["items"]>();
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    void workflowApiV2.revisions(item.workflowId).then(
+      result=>{if(active)setRows(result.items)},
+      ()=>{if(active)setFailed(true)}
+    );
+    return ()=>{active=false};
+  },[item.workflowId]);
+  if(failed)return <p role="alert">暂时无法读取版本历史，请稍后重新打开。</p>;
+  if(!rows)return <p role="status">正在读取版本历史…</p>;
+  return <>
+    <p>当前作品 · {item.name} v{item.revision}。已提交的作品保持当时的版本。</p>
+    {!rows.some(row=>row.revision<item.revision) && <p role="status">没有可查询的早期版本。</p>}
+    <ol>{rows.map(row=><li key={row.revision}>
+      <span className="ef-works-version-label">v{row.revision}{row.revision===item.revision && " · 当前"}</span>
+      <span className="ef-works-version-summary">{row.name}</span>
+    </li>)}</ol>
+  </>;
+}
+
 function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelations, onMenu, onVersions, onCloseVersions, versionPreviews, onAction }: {
   item: WorkflowSummaryV2;
   onHistory:()=>void;
@@ -570,17 +593,17 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
       <button type="button" className="ef-works-menu-button" aria-label={`管理 ${item.name}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={onMenu}><MoreHorizontal size={18} /></button>
       {menuOpen ? <div className="ef-works-menu-pop" role="menu">
         <button type="button" role="menuitem" onClick={onHistory}><History size={14}/>运行记录</button>
-        <button type="button" role="menuitem" className="ef-works-menu-versions" aria-haspopup="dialog" onClick={onVersions}><History size={14} aria-hidden="true" />版本历史（预览）</button>
+        <button type="button" role="menuitem" className="ef-works-menu-versions" aria-haspopup="dialog" onClick={onVersions}><History size={14} aria-hidden="true" />版本历史</button>
         {(['rename', 'copy', 'delete'] as const).map(kind => <button key={kind} type="button" role="menuitem" className={kind === "delete" ? "is-danger" : ""} onClick={() => onAction(kind)}>{kind === "rename" ? "重命名" : kind === "copy" ? "复制" : "删除"}</button>)}
       </div> : null}
-      {versionsOpen ? <section className="ef-works-version-pop" role="dialog" aria-label="版本历史（预览）">
-        <header><div><strong>版本历史</strong><PreviewBadge /></div><button type="button" className="ef-works-version-close" aria-label="关闭版本历史预览" onClick={onCloseVersions}><X size={14} /></button></header>
-        <p>只读预览，使用示例数据；不代表真实修订，也不会保存。</p>
-        {versionPreviews.length ? <ol>{versionPreviews.map(version => <li key={version.id}>
+      {versionsOpen ? <section className="ef-works-version-pop" role="dialog" aria-label="版本历史">
+        <header><div><strong>版本历史</strong></div><button type="button" className="ef-works-version-close" aria-label="关闭版本历史" onClick={onCloseVersions}><X size={14} /></button></header>
+        <WorkRevisions key={item.workflowId} item={item}/>
+        {versionPreviews.length ? <details><summary><PreviewBadge /> 独立示例，不属于本作品</summary><ol>{versionPreviews.map(version => <li key={version.id}>
           <span className="ef-works-version-label">{version.label}</span>
           <span className="ef-works-version-summary">{version.summary}</span>
           <span className="ef-works-version-meta">{version.nodeCount} 个节点 · {formatTime(version.createdAt)}</span>
-        </li>)}</ol> : <p role="status">暂无版本预览。</p>}
+        </li>)}</ol></details> : null}
       </section> : null}
     </div>
     <button type="button" className="ef-works-card-main" data-works-focus={`flow-title:${item.workflowId}`} onClick={onOpen}>
@@ -628,17 +651,17 @@ function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;it
       .map(link=><Link className="ef-works-receipt" key={link.to} to={link.to} state={{returnTo}} onClick={onReceipt}>
         {link.label}</Link>)}
     {coursePreviewEnabled && <Link className="ef-works-receipt" to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
-      state={{returnTo}} onClick={onReceipt}>全部提交与反馈</Link>}
+      state={{returnTo}} onClick={onReceipt}>交件与评价记录</Link>}
     {!task && item.withdrawnAttemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId,attemptId:item.withdrawnAttemptId})}
-      state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 查看原件</Link>}
+      state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 打开回执</Link>}
     {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId})}
       state={{returnTo}} onClick={onReceipt}>进入当前任务</Link>}
     {task?.delivery && task.receiptId && (
       <Link className="ef-works-receipt" to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
-        aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}查看回执`}>
-        {task.withdrawnAt ? "上次提交已撤回 · " : ""}查看回执
+        aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}打开回执`}>
+        {task.withdrawnAt ? "上次提交已撤回 · " : ""}打开回执
       </Link>
     )}
   </article>;
