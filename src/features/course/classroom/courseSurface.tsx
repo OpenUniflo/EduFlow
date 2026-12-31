@@ -91,7 +91,10 @@ export function RelationSwitch({relations,issue,retry,simulation}:{
         if(open===(value==="output"))return;
         const next=new URLSearchParams(params);
         if(open)next.delete("connections");else next.set("connections","output");
-        set(next,{state:location.state,preventScrollReset:true});
+        // Commit the URL and the visible layer together. A deferred router
+        // transition can otherwise let the old animation finish before a
+        // quick reversal gets its starting frame.
+        set(next,{state:location.state,preventScrollReset:true,flushSync:true});
       }}/>
     {open && <small role="status">{status}{retry && <button type="button" onClick={retry}>重试</button>}</small>}
   </div>;
