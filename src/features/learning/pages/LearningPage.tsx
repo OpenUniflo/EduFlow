@@ -1037,7 +1037,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         } : {
           panel: rightPanel,
           issued: classroom.data,
-          error: rightPanel.kind === "class-route" ? classroom.error : "此课程版本已不可访问。"
+          error: rightPanel.kind === "class-route" ? classroom.error : "此课程版本已不可访问。",
+          onRetry: rightPanel.kind === "class-route" ? classroom.retry : undefined
         }),
         onModeChange: setRouteMode,
         originRect: panelOrigin,

@@ -192,7 +192,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
           返回{entry.label}
         </button>
         <p role={error ? "alert" : "status"}>{error || "正在读取课程…"}</p>
-        {(mine.error || mapQuery.error) && <button onClick={()=>{if(mine.error)mine.reload();if(mapQuery.error)mapQuery.reload();}}>重试</button>}
+        {/* A denied map can coincide with a successful but empty roster. */}
+        {error && !editionChanged && <button onClick={()=>{mine.reload();mapQuery.reload();}}>重试</button>}
       </main>
     );
   }

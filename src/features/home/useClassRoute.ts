@@ -83,5 +83,5 @@ export function useClassRoute(session: MockSession, panel: RightPanel) {
     ? issuedRoute(target, mine.data, map.data) : undefined, [target, mine.data, mine.checking, map.data, map.checking]);
   const error = mine.error || map.error || (target && (!enabled || (mine.data && !mine.checking && map.data && !map.checking && !data))
     ? "此班级或此课程版本已不可访问。" : undefined);
-  return { data, error };
+  return { data, error, retry: () => { mine.reload(); map.reload(); } };
 }

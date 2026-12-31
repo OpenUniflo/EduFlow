@@ -42,7 +42,7 @@ export type ObjectPanelRoute = {
   continueAction?: RouteContinuation;
   onGoalSaved?(decision: NavigationDecision): void;
   onStart(action: CourseRouteStepAction, courseId: string): void;
-} | { panel: CoursePanel; issued?: ClassRoute; error?: string });
+} | { panel: CoursePanel; issued?: ClassRoute; error?: string; onRetry?: () => void });
 
 export type ObjectPanelPractice = {
   onBack?(): void;
@@ -125,7 +125,7 @@ export function ObjectPanelSwitch({
           continueAction: route.continueAction,
           onGoalSaved: route.onGoalSaved,
           onStart: (action: CourseRouteStepAction) => route.onStart(action, route.panel.courseId)
-        } : { issued: route.issued, error: route.error, courseTitle: route.issued?.title ?? "课程路线" })}
+        } : { issued: route.issued, error: route.error, onRetry: route.onRetry, courseTitle: route.issued?.title ?? "课程路线" })}
         originRect={route.originRect}
         originElement={route.originElement}
         {...(route.onBack ? { onBack: route.onBack } : {})}

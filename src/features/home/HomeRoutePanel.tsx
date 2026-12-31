@@ -37,7 +37,7 @@ export type RouteContinuation = { title: string } & (
  * container that is moved between the side slot and a native modal dialog, so
  * switching 侧边 / 整页 never remounts the route or loses its scroll/selection.
  */
-export function HomeRoutePanel({ courseId, chapterId, edition, originRect, originElement, focusNodeId, courseTitle, projection, issued, error, decision, continueAction, onGoalSaved, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
+export function HomeRoutePanel({ courseId, chapterId, edition, originRect, originElement, focusNodeId, courseTitle, projection, issued, error, onRetry, decision, continueAction, onGoalSaved, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
   courseId: string;
   chapterId?: string;
   edition?: string;
@@ -48,6 +48,7 @@ export function HomeRoutePanel({ courseId, chapterId, edition, originRect, origi
   projection?: HomeCourseProjection;
   issued?: ClassRoute;
   error?: string;
+  onRetry?: () => void;
   decision?: NavigationDecision | null;
   continueAction?: RouteContinuation;
   onGoalSaved?(decision: NavigationDecision): void;
@@ -325,7 +326,9 @@ export function HomeRoutePanel({ courseId, chapterId, edition, originRect, origi
           focusNodeId={focusNodeId}
           showHeader={false}
           onStart={onStart}
-        /> : <p role={error ? "alert" : "status"}>{error ?? "正在读取课程…"}</p>}
+        /> : <p role={error ? "alert" : "status"}>{error ?? "正在读取课程…"}
+          {error && onRetry && <Button variant="ghost" size="32" onClick={onRetry}>重试</Button>}
+        </p>}
       </div>
       <footer className="ef-home-route-panel-foot">
         {decision?.adoptedStudyPlan && <span>个人路线 V{decision.adoptedStudyPlan.version}</span>}
