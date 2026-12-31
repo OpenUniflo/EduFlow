@@ -232,7 +232,7 @@
   .cw-course .cw-map .cw-class-actions .cw-class-old { grid-column: 1 / -1; }
 }
 @media (max-width: 355px) {
-  .cw-course .cw-map .cw-class-actions:has(.cw-relation-switch) label.cw-class-version { font-size: 0; gap: 0; }
+  .cw-course .cw-map .cw-class-actions:has(.cw-relation-switch) label.cw-class-version > span { display: none; }
   .cw-course .cw-map .cw-class-actions:has(.cw-relation-switch) label.cw-class-version select { font-size: var(--fs-12); }
 }
 .cw-course .cw-map .ct-inspector .cw-panel-content .course-reading p { font-weight: normal; }

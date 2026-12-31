@@ -1,9 +1,8 @@
 import { DocumentSegmentContent } from "@/features/material/reader/DocumentMaterialViewer";
 import { practiceLabel, pointLabel } from "./labels";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 import { BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
 import { TaskOutputs } from "./courseSurface";
-import type {ComponentProps} from "react";
 import "./courseReading.css";
 import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
 

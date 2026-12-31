@@ -330,7 +330,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               <div className="cw-header-actions cw-class-actions">
                 {showPoints && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
                 <label className="cw-class-version">
-                  课程版本{" "}
+                  <span>课程版本</span>
                   <select
                     value={here.revision}
                     onChange={(event) =>
