@@ -59,7 +59,7 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
 
   // The query shown above the result belongs to the same request as the result.
   const requestGoal = activeGoal || presentation.goalText || "";
-  const contextLabel = status === "idle" ? goal.trim() || "我的地图 · 全局星图" : requestGoal || "正在理解学习目标…";
+  const contextLabel = status === "idle" ? goal.trim() || "我的地图 · 全局视图" : requestGoal || "正在理解学习目标…";
 
   // Every state advance (search started, results shown, adjustments revealed,
   // brief locked) lands on the next step instead of below the scroll fold.

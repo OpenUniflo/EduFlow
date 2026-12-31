@@ -6,6 +6,7 @@ import "./taskRound.css";
 export const RoundContext = createContext<{
   items: StudentDelivery[];
   open(id: string): void;
+  acceptBack?(event?: React.MouseEvent): boolean;
 } | null>(null);
 const stamp = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit",

@@ -181,6 +181,10 @@ it.each([true,false])("refreshes authorized outputs without exposing or uploadin
     expect(list).toHaveBeenLastCalledWith("outputs",{id:"origin",releaseId:"edition",...(platform?{platform:"1"}:{})},1,true,"student");
     expect(request).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("原设备");
+    await click("撤销版本");
+    expect(host.querySelector("dialog")?.textContent).toContain("Note v1");
+    await click("取消");
+    expect(request).not.toHaveBeenCalled();
     await click("查看 v1");
     expect(host.textContent).toContain("Synced result");
     list.mockReturnValue({data:{outputs:[]}});

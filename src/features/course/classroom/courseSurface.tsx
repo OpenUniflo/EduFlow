@@ -1,7 +1,9 @@
 import {useLocation,useSearchParams} from "react-router-dom";
 import type {OutputConnection} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
-import {courseViewState} from "./editorView";
+import type { ReactNode } from "react";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { GitFork, Waypoints } from "lucide-react";
 
 /** A URL fixes the placement, never grants access. Only examine the authorized map. */
 export function courseLocation(map:ClassCourseMap,params:URLSearchParams,chapter?:string) {
@@ -45,18 +47,28 @@ export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:st
   if(matches.length===1)params.set("chapter",matches[0].id);
 }
 
-export function OutputViewButton({links,loading,error}:{links?:readonly OutputConnection[];loading?:boolean;error?:string}){
+const relationOptions = [
+  { value: "learning", label: "学习关系", icon: <Waypoints size={16} aria-hidden /> },
+  { value: "output", label: "成果关系", icon: <GitFork size={16} aria-hidden /> },
+] as const;
+
+export function OutputViewButton({links,loading,error,notice,children}:{
+  children?: ReactNode;
+  links?:readonly OutputConnection[]; loading?:boolean; error?:string; notice?:string;
+}){
   const [params,set]=useSearchParams();
   const location=useLocation();
-  if(courseViewState(params,"tree")!=="tree")return null;
   const open=params.get("connections")==="output";
-  return <><button type="button" aria-pressed={open} onClick={()=>{
-    const next=new URLSearchParams(params);
-    if(open)next.delete("connections");else next.set("connections","output");
-    set(next,{replace:true,state:location.state});
-  }}>{open?"返回学习关系":"查看成果关系"}</button>
-    {open && <small role="status">{error || (loading?"正在读取引用…":links?.length?links.length+" 项成果引用":"暂无已保存的成果引用")}</small>}
-  </>;
+  return <div className="cw-relations">
+    <SegmentedControl label="课程树关系" value={open ? "output" : "learning"} options={relationOptions}
+      onChange={value=>{
+        const next=new URLSearchParams(params);
+        if(value === "learning")next.delete("connections");else next.set("connections","output");
+        set(next,{replace:true,state:location.state,flushSync:true});
+      }}/>
+    {open && <div className="cw-output-caption"><small role="status">{notice || (error ? "成果引用读取失败，请重新切换查看" : loading ? "正在读取引用…"
+      : links?.length ? `${links.length} 项实际引用` : "尚无实际引用")}</small>{children}</div>}
+  </div>;
 }
 
 export function PointConnections({map,id,links}:{map:ClassCourseMap;id:string;links?:readonly OutputConnection[]}){

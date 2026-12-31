@@ -1,4 +1,5 @@
 
+import { Button } from "@/shared/ui/Button";
 import { useEffect, useRef, useState } from "react";
 import { Bot, ChevronRight, FilePlus2, GitBranch, Loader2, Search, Wrench } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -222,6 +223,6 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
       </section> : null}
       <label className="wf-dialog-name">工作流名称<input autoComplete="off" maxLength={120} value={name} onChange={e => { setName(e.target.value); creationId.current = crypto.randomUUID(); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}/></label>
     </fieldset></div>
-    <footer className="wf-dialog-actions"><button disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={!canCreate} onClick={() => void create()}>{busy ? "正在创建…" : "创建并打开画布"}</button></footer>
+    <footer className="wf-dialog-actions"><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" disabled={!canCreate} onClick={() => void create()}>{busy ? "正在创建…" : "创建并打开画布"}</Button></footer>
   </WorkflowDialog>;
 }

@@ -157,7 +157,7 @@ function ArchiveMiniMap({ model }: { model: ArchiveModel }) {
   const xs = nodes.map((node) => node.id.length).concat(1);
   const spread = Math.max(1, ...xs);
   return (
-    <div className="ef-archive-mini-map" aria-label="公开地图缩略星图" role="img">
+    <div className="ef-archive-mini-map" aria-label="公开地图缩略图" role="img">
       <span className="ef-archive-mini-badge"><i aria-hidden />公开子集</span>
       {nodes.map((node, index) => (
         <i key={node.id} className={node.isMine ? "is-mine" : ""} style={{ left: `${8 + ((index * 37 + node.id.charCodeAt(0)) % 84)}%`, top: `${12 + ((index * 23 + node.id.length) % 72)}%`, background: node.color, opacity: node.isMine ? 0.9 : 0.4 }} />

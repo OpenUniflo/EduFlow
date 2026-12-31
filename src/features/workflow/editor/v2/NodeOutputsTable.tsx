@@ -4,7 +4,7 @@ import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFiel
 import { readOutputPointer } from "../../domain/v2/runData";
 import { GRAPH_OUTPUT_NODE_ID } from "../../domain/v2/dataFlow";
 import { stateFieldNameIssue, stateTypeLabel, type StateFieldType } from "../../domain/v2/stateAuthoring";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import {
   OUTPUT_TYPE_LABELS, outputSchemaItems, outputTypeMismatch, outputValueItems,
   stateFieldOutputType, stateTypeForOutput, structuredOutputFields, writeOutputItem, writeOutputType,

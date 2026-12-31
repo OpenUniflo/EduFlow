@@ -1,5 +1,6 @@
 import {submissionRun} from "../learningPoints/runBinding";
-import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import { WithdrawalDialog } from "./WithdrawalDialog";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
@@ -68,12 +69,13 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
         <p role={result.error ? "alert" : "status"}>
           {result.error ?? "正在读取任务…"}
         </p>
+        {result.error && <button type="button" onClick={result.reload}>重新同步</button>}
       </main>
     );
   if (result.data.task.mode === "instruction") {
     const receipt = params.get("receipt");
     if (receipt) return <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
-    return <AnswerTask key={[owner,deliveryId,result.data.releaseId].join(":")} d={result.data} owner={owner} close={close}/>;
+    return <AnswerTask key={[owner,deliveryId,result.data.releaseId].join(":")} d={result.data} owner={owner} close={close} recheck={result.reload}/>;
   }
   if(!params.has("receipt")&&!params.has("canvas")&&result.data.latest&&deliveryActions(result.data).viewOnly)
     return <ResultTask key={result.data.latest.id} d={result.data} owner={owner} close={close} refresh={()=>reload(n=>n+1)}/>;
@@ -111,6 +113,7 @@ function TaskWorkspace({
     [active, setActive] = useState<Selection>(),
     [inspect, openRun] = useState<PracticeRun>(),
     [confirm, setConfirm] = useState(false),
+    [removeId, setRemoveId] = useState<string>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [workPicker, setWorkPicker] = useState(false),
@@ -128,6 +131,13 @@ function TaskWorkspace({
     [withdrawingId, setWithdrawingId] = useState<string>();
   const detailTrigger = useRef<HTMLElement | null>(null);
   const detailRef = useRef<HTMLElement>(null);
+  const submitTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    // Preparing the workflow disables the button before the dialog can capture focus.
+    if (confirm || !submitTrigger.current) return;
+    submitTrigger.current.focus({ preventScroll: true });
+    submitTrigger.current = null;
+  }, [confirm]);
   useEffect(() => {
     if (inspect) detailRef.current?.scrollIntoView({ block: "start" });
   }, [inspect]);
@@ -154,17 +164,15 @@ function TaskWorkspace({
     };
   }, [owner, category, d.releaseId]);
   useEffect(() => {
-    if (!confirm && !workPicker && !withdrawCandidateId) return;
+    if (!workPicker) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      if (workPicker) setWorkPicker(false);
-      else if (confirm) setConfirm(false);
-      else setWithdrawCandidateId(undefined);
+      setWorkPicker(false);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirm, workPicker, withdrawCandidateId]);
+  }, [workPicker]);
   useEffect(() => {
     if (!workPicker) return;
     let live = true;
@@ -226,6 +234,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
+  const removing = runs.find(r=>r.runId===removeId);
   const canSubmit = !uploading && !!draft && deliveryActions(d).canStart && !linked.missing.length;
   const mutable = !deliveryActions(d).viewOnly;
   const withdrawCandidate = history.find(
@@ -374,13 +383,14 @@ function TaskWorkspace({
       setError((e as Error).message);
     }
   }
-  async function previewWork() {
+  async function previewWork(trigger: HTMLButtonElement) {
     if (!canSubmit || busy) return;
     setBusy(true);
     setError("");
     try {
       await ensureWorkflowId();
       setArtifact(undefined);
+      submitTrigger.current = trigger;
       setConfirm(true);
     } catch (e) {
       setError((e as Error).message);
@@ -396,6 +406,7 @@ function TaskWorkspace({
       await linked.verify(artifact.workflowId);
       await verifyPreview(task,artifact,{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId});
       await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(runs,artifact,linked.inputs));
+      submitTrigger.current = null;
       setConfirm(false);
       refresh();
     } catch (e) {
@@ -578,22 +589,14 @@ function TaskWorkspace({
                     {task.cases.find((c) => c.id === r.caseId)?.name} · 运行{" "}
                     {i + 1}
                   </button>
-                  <button
-                    onClick={() =>
-                      void save((current) =>
-                        removePracticeRun(current, r.runId),
-                      ).catch((e) => setError(e.message))
-                    }
-                  >
-                    移除
-                  </button>
+                  <button type="button" onClick={()=>setRemoveId(r.runId)}>移除</button>
                 </div>
               ))}
             </>
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
           <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : classroomSubmissionLabel(task))}</strong>
-          <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>void previewWork()}>{history.length?"重新提交":"提交作业"}</button></div> :
+          <button className="cw-primary" disabled={!canSubmit||busy} onClick={event=>void previewWork(event.currentTarget)}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
       {inspect && mutable && (
@@ -612,27 +615,24 @@ function TaskWorkspace({
           <FrozenRunViewer run={inspect} context={task.title+" · "+(task.cases.find(c=>c.id===inspect.caseId)?.name??"选中的运行")} />
         </article>
       )}
-      {confirm && (
-        <div className="cw-overlay">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="确认提交作业"
-            className="cw-card cw-dialog"
-          >
-            <h2>确认提交作业</h2>
-            <SelectedInputs selected={linked.selected}/>
-            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
-            {error && <p role="alert">{error}</p>}
-            <footer>
-              <button onClick={() => setConfirm(false)}>返回检查</button>
-              <button className="cw-primary" disabled={busy||!artifact} onClick={submit}>
-                确认提交
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      {removing && <ConfirmDialog title="移除练习记录" confirmLabel="确认移除" danger
+        onCancel={()=>setRemoveId(undefined)} onConfirm={()=>{
+          setRemoveId(undefined);
+          void save(current=>removePracticeRun(current,removing.runId))
+            .then(()=>{if (inspect?.runId === removing.runId) openRun(undefined);})
+            .catch(e=>setError(e.message));
+        }}>
+        <p>{task.title} · {task.cases.find(c=>c.id===removing.caseId)?.name} · 运行 {runs.indexOf(removing)+1}</p>
+        <p>{removing.document.definition.name} v{removing.document.definition.revision}</p>
+        <p>移除后无法再从本机查看这次运行。已提交的作品和已保存的成果不受影响。</p>
+      </ConfirmDialog>}
+      {confirm && <ConfirmDialog title="确认提交作业" confirmLabel="确认提交" cancelLabel="返回修改"
+        busy={busy} disabled={!artifact || !canSubmit} error={error}
+        onCancel={()=>setConfirm(false)} onConfirm={submit}>
+        <p>{d.className} · {task.title} · 第 {d.roundNumber ?? 1} 轮 · 题面 v{d.revision}</p>
+        <SelectedInputs selected={linked.selected}/>
+        {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+      </ConfirmDialog>}
       {workPicker && (
         <div className="cw-overlay">
           <section role="dialog" aria-modal="true" aria-label="更换工作流" className="cw-card cw-dialog cw-work-picker">
@@ -712,21 +712,9 @@ function TaskWorkspace({
           </section>
         </div>
       )}
-      {withdrawCandidate && (
-        <div className="cw-overlay">
-          <section role="dialog" aria-modal="true" aria-label="确认撤回提交" className="cw-card cw-dialog">
-            <h2>{practiceWithdrawConfirmation().title}</h2>
-            <p>第 {history.length-history.indexOf(withdrawCandidate)} 次 · {practiceWithdrawConfirmation().description}</p>
-            {error && <p role="alert">{error}</p>}
-            <footer>
-              <button onClick={() => setWithdrawCandidateId(undefined)}>保留提交</button>
-              <button className="cw-danger" disabled={Boolean(withdrawingId)} onClick={() => void withdraw(withdrawCandidate.id)}>
-                {withdrawingId === withdrawCandidate.id ? "撤回中…" : "确认撤回"}
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      {withdrawCandidate && <WithdrawalDialog title={task.title} revision={d.revision}
+        createdAt={withdrawCandidate.created_at} busy={!!withdrawingId} error={error}
+        onCancel={()=>setWithdrawCandidateId(undefined)} onConfirm={()=>void withdraw(withdrawCandidate.id)}/>}
     </main>
   );
 }

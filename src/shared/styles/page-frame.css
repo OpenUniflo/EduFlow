@@ -68,7 +68,7 @@ body.workflow-live-active {
   :root {
     --ef-global-nav-rail: 0px;
     --ef-global-nav-gap: 0px;
-    --ef-mobile-nav-clearance: calc(64px + var(--sp-24));
+    --ef-mobile-nav-clearance: calc(64px + var(--sp-24) + env(safe-area-inset-bottom, 0px));
     --ef-course-header-top: var(--sp-16);
     --ef-course-header-left: var(--sp-16);
     --ef-course-header-right: var(--sp-16);
@@ -285,5 +285,50 @@ body.workflow-live-active {
 
   .ef-app-main .creator-stepper svg:last-child {
     display: none;
+  }
+}
+
+.ef-sync-notice {
+  right: var(--sp-16);
+  bottom: calc(var(--ef-mobile-nav-clearance) + 84px);
+  max-width: min(28rem, calc(100% - var(--sp-32)));
+  max-height: 28dvh;
+  overflow: auto;
+}
+
+@media (max-width: 900px) {
+  .ef-sync-notice {
+    top: var(--sp-12);
+    bottom: auto;
+    max-height: min(104px, 25dvh);
+  }
+  .ef-app-main .material-reader-current .atlas-lesson-scroll {
+    bottom: var(--ef-mobile-nav-clearance);
+    scroll-padding-bottom: 64px;
+  }
+  .ef-app-main .material-reader-current .atlas-lesson-controls {
+    left: 50%;
+    bottom: var(--ef-mobile-nav-clearance);
+  }
+}
+
+@media (max-width: 900px) {
+  html { scroll-padding-bottom: calc(var(--ef-mobile-nav-clearance) + var(--ef-assistant-safe-bottom)); }
+  body:has(.material-reader-current) .eduflow-assistant.lesson-design-assistant {
+    right: var(--sp-12);
+    bottom: var(--ef-mobile-nav-clearance);
+  }
+  .ef-app-main .material-reader-current :is(.atlas-lesson-outline, .atlas-lesson-knowledge) {
+    bottom: var(--ef-mobile-nav-clearance);
+  }
+  .ef-app-main .material-reader-current .atlas-lesson-knowledge { padding-bottom: var(--ef-assistant-safe-bottom); }
+}
+@media (max-width: 440px) {
+  .ef-app-main .material-reader-current .atlas-lesson-controls {
+    left: var(--sp-8);
+    max-width: calc(100% - var(--ef-assistant-safe-right));
+    transform: none;
+    gap: var(--sp-4);
+    justify-content: space-between;
   }
 }

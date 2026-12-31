@@ -28,12 +28,12 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
   return <>
       {courses.map((course) => (
         <div key={course.id} className="ef-archive-course-mini-row">
-          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={course.classroom ? `进入 ${course.title} · ${course.classroom.className}` : `在星图中查看 ${course.title}`}>
+          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={course.classroom ? `定位 ${course.title} · ${course.classroom.className} · v${course.classroom.revision}` : `在地图中查看 ${course.title}`}>
             <b>{course.title}</b>
             <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextLabel}`}</small>
           </button>
           <em>{course.progress}%</em>
-          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
+          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}${course.classroom ? " · "+course.classroom.className+" · v"+course.classroom.revision : ""}`}>进入<ArrowRight size={12} aria-hidden /></button>
         </div>
       ))}
       {!courses.length ? <p className="ef-archive-muted">还没有可进入的课程。</p> : null}
@@ -102,7 +102,7 @@ export function ArchiveCourseFocusBar({ course, chapters, learned, leftInset = 0
           <summary>章节</summary>
           <ol>{chapters.map((chapter, index) => <li key={index}>{chapter.title}</li>)}</ol>
         </details>
-        <span><b>{course.title}</b><small>点空白处返回星图 · 右键平移 · 适配全图看全部</small></span>
+        <span><b title={course.title}>{course.title}</b><small>{course.classroom ? `${course.classroom.className} · v${course.classroom.revision}` : "点空白处返回地图 · 右键平移"}</small></span>
       </div>
       <div className="ef-atlas-coursebar-progress">
         <span className="ef-atlas-progress-track" aria-hidden><i style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></span>
@@ -129,7 +129,7 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
         <span>学习点范围 <b>{knowledgeCount}</b></span>
         <span>预计 <b>{weeks}</b> 周</span>
       </div>
-      <span className="ef-atlas-draft-hint">点空白处返回星图</span>
+      <span className="ef-atlas-draft-hint">点空白处返回地图</span>
     </div>
   );
 }

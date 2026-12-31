@@ -17,6 +17,6 @@ it("renders a product confirm dialog with a danger action and affected downstrea
   expect(html).toContain("工作流输出");
   expect(html).toContain("取消");
   expect(html).toContain("仍要删除");
-  expect(html).toContain('class="danger"');
+  expect(html).toContain("ef-confirm-danger");
   expect(html).toContain("<dialog");
 });

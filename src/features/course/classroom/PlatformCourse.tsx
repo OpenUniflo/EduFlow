@@ -1,3 +1,4 @@
+import { OutputLookup } from "./OutputLookup";
 import {pointTimeLabel} from "./courseRelease";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
@@ -58,10 +59,11 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         ?[{id:e.id,source:e.source,target:e.target,strength:e.strength==="soft"?"soft" as const:"hard" as const}]:[]));
     return {progress,map};
   },[owner,runtime,courseState,micro,knowledge,generation,courseId]);
+  const personal = runtime.course.courseType === "personal";
   const tree=courseViewState(params,"tree")==="tree";
   const showOutputs=tree && !!owner && params.get("connections")==="output";
   const output=useClassData<{uses:PlatformUse[]}>("platform-connections",{course:courseId,
-    revision:runtime.revision??""},0,showOutputs,owner);
+    revision:runtime.revision??""},0,showOutputs && !personal,owner);
   const links=useMemo(()=>platformConnections(map.chapters.flatMap(c=>c.nodes.map(n=>({
     id:n.id,assignmentIds:n.tasks.map(t=>t.id)}))),output.data?.uses??[]),[map,output.data]);
   const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
@@ -116,7 +118,9 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       receiptCounts={owner && progress.assignments.length?{total:progress.assignments.length,
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?links:undefined}
-      tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
+      relationControl={owner && <OutputViewButton notice={personal ? "个人课暂未提供成果版本与引用记录" : undefined} links={links} loading={!output.data} error={output.error}>
+        {!personal && <OutputLookup map={map} declarations={runtime.assignments} links={output.data ? links : undefined} inspect={inspect}/>}
+      </OutputViewButton>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}

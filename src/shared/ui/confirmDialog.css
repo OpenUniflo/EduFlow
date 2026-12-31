@@ -1,0 +1,64 @@
+.ef-confirm {
+  width: min(32rem, calc(100vw - var(--sp-32)));
+  max-height: calc(100dvh - var(--sp-32));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  box-sizing: border-box;
+  background: var(--surface);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: var(--lh-14);
+  overflow-wrap: anywhere;
+}
+.ef-confirm[open] {
+  display: flex;
+  flex-direction: column;
+  animation: ef-confirm-in var(--dur-base) var(--ease-out);
+}
+.ef-confirm::backdrop { background: color-mix(in srgb, var(--ink) 36%, transparent); }
+.ef-confirm > .ef-confirm-head,
+.ef-confirm > .ef-confirm-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  padding: var(--sp-16) var(--sp-20);
+}
+.ef-confirm-head > h2 { margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
+.ef-confirm > .ef-confirm-actions {
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+.ef-confirm-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink-2);
+  padding: 0 var(--sp-20) var(--sp-20);
+}
+.ef-confirm-body > * { margin-block: 0; }
+.ef-confirm-body > * + * { margin-top: var(--sp-12); }
+.ef-confirm-body > blockquote {
+  margin-inline: 0;
+  padding: var(--sp-12);
+  background: var(--page);
+  border-radius: var(--r-12);
+  color: var(--ink);
+}
+.ef-confirm > [role="alert"] {
+  margin: 0;
+  padding: var(--sp-12) var(--sp-20);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.ef-confirm-actions > .ef-confirm-danger { background: var(--danger); border-color: var(--danger); }
+@keyframes ef-confirm-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-confirm[open] { animation: none; }
+}

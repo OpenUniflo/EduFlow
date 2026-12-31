@@ -1,5 +1,5 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
-import { ArrowRight, BookOpen, ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
+import { ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArchiveCourse, ArchiveModel, ArchiveNode } from "../model/atlasModel";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
@@ -45,14 +45,15 @@ function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: s
       <span className="ef-atlas-panel-course-mark" aria-hidden>{course.title.slice(0, 1)}</span>
       <span className="ef-atlas-panel-course-copy">
         <b>{course.title}</b>
-        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : `${course.progress}% · ${course.nextLabel}`}</small>
+        {course.classroom && <small>{course.classroom.className} · v{course.classroom.revision}</small>}
+        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : `${course.progress}% · ${course.classroom ? course.nextLabel.replace("班级课程 · " + course.classroom.className + " · ", "") : course.nextLabel}`}</small>
       </span>
       <ChevronRight size={14} aria-hidden />
     </button>
   );
 }
 
-export function ArchivePersonPanel({ model, people, view, sessionName, collapsed, onCollapse, onExpandStrip, onFocusCourse, onCompare, onOpenPeople, onOpenCourse }: {
+export function ArchivePersonPanel({ model, people, view, sessionName, collapsed, onCollapse, onExpandStrip, onFocusCourse, onCompare, onOpenPeople }: {
   model: ArchiveModel;
   people: readonly PanelPerson[];
   view: "me" | "person" | "compare";
@@ -63,7 +64,6 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   onFocusCourse: (courseId: string) => void;
   onCompare: (personId: string) => void;
   onOpenPeople: () => void;
-  onOpenCourse: (courseId: string) => void;
 }) {
   const coverage = useMemo(() => domainCoverage(model, people), [model, people]);
   const courses = useMemo(() => personCourses(model, people), [model, people]);
@@ -71,6 +71,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   // "正在学习" list used every related Course while the count used only active
   // ones, so the same panel disagreed with itself.
   const activeCourses = useMemo(() => model.courses.filter((course) => course.state === "active"), [model.courses]);
+  const [expanded, expand] = useState(false);
   const listedCourses = view === "me" ? activeCourses : courses;
   const mine = model.nodes.filter((node) => node.isMine);
   const learning = mine.filter((node) => node.status === "learning" || node.status === "practicing");
@@ -135,9 +136,11 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
 
       <section className="ef-atlas-panel-section">
         <h3>{view === "me" ? "正在学习" : "相关课程"}</h3>
-        {listedCourses.slice(0, 4).map((course) => <CourseRow key={course.id} course={course} onFocus={onFocusCourse} />)}
+        {(expanded ? listedCourses : listedCourses.slice(0, 4)).map((course) => <CourseRow key={course.id} course={course} onFocus={onFocusCourse} />)}
         {!listedCourses.length ? <p className="ef-atlas-panel-empty">{view === "me" ? "还没有在学课程。" : "还没有关联课程。"}</p> : null}
-        {view === "me" && listedCourses.length ? <button type="button" className="ef-atlas-panel-more" onClick={() => onFocusCourse(listedCourses[0].id)}>在星图中查看第一门课 <ArrowRight size={12} aria-hidden /></button> : null}
+        {listedCourses.length > 4 && <button type="button" className="ef-atlas-panel-more" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          {expanded ? "收起课程" : `展开全部 ${listedCourses.length} 门课程`}
+        </button>}
       </section>
 
       <section className="ef-atlas-panel-section">
@@ -168,7 +171,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
 
       <footer className="ef-atlas-panel-foot">
         {view === "me" ? (
-          <>{showSocialPreview() && <button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button>}<button type="button" className="ef-atlas-panel-cta" onClick={() => onOpenCourse(model.courses.find((course) => course.state === "active")?.id ?? "")} disabled={!model.courses.some((course) => course.state === "active")}><BookOpen size={13} aria-hidden />进入课程</button></>
+          showSocialPreview() && <button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button>
         ) : view === "person" && single ? (
           <><button type="button" className="ef-atlas-panel-cta" onClick={() => onCompare(single.id)}>与我对比</button><button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button></>
         ) : (

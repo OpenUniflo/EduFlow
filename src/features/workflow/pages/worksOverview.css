@@ -1146,3 +1146,16 @@ button.ef-works-thumb {
   font-size: var(--fs-12);
   line-height: 1.6;
 }
+
+@media (max-width: 900px) {
+  .ef-works-page { padding-bottom: var(--ef-assistant-safe-bottom); }
+  .ef-works-pagination {
+    position: sticky;
+    bottom: var(--ef-mobile-nav-clearance);
+    z-index: 3;
+    padding: var(--sp-8) var(--ef-assistant-safe-right) var(--sp-8) var(--sp-12);
+    border-radius: var(--r-16);
+    background: var(--surface);
+    box-shadow: var(--sh-1);
+  }
+}

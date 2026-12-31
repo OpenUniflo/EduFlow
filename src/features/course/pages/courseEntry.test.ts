@@ -11,7 +11,7 @@ import {
 
 describe("Course entry return target", () => {
   const fallback = atlasEnabled
-    ? { source: "archive", label: "档案", returnTo: "/archive?focus=course%3Acourse-a" }
+    ? { source: "archive", label: "地图", returnTo: "/archive?focus=course%3Acourse-a" }
     : { source: "home", label: "首页", returnTo: "/" };
   it("falls back to Home when no source is known", () => {
     const entry = resolveCourseEntry(null, "course-a");

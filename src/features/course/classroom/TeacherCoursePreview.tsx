@@ -1,3 +1,4 @@
+import { OutputLookup } from "./OutputLookup";
 import {useState,type ReactNode} from "react";
 import {useSearchParams} from "react-router-dom";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
@@ -8,7 +9,7 @@ import type {ClassCourseMap} from "./courseMap";
 import {classPointLabel} from "./courseRelease";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
-import {courseLocation,PlacementChoice,selectPlacement} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,OutputViewButton} from "./courseSurface";
 import {panelParams,type EditorView} from "./editorView";
 import {draftTask,inputExamples,simulateCourse,type SimulationFacts} from "./courseSimulation";
 import type {PracticeTask} from "./model";
@@ -56,10 +57,25 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
       map={map} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} inspect={inspect} close={()=>inspect()}
       receiptCounts={{submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length}}
+      relationControl={<OutputViewButton notice="教师预设 · 只读模拟">
+        <OutputLookup map={map} declarations={tasks} inspect={inspect} preview/>
+      </OutputViewButton>}
+      connections={params.get("connections")==="output" ? [] : undefined}
       tools={<><strong>学生视角 · 只读模拟</strong>{tools}<button onClick={()=>set({})}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={classPointLabel(progress,key)}
         notices={<>
+          {params.get("connections")==="output" && <section>
+            <h3>预期成果 · 教师预设</h3>
+            {choices.flatMap(task=>task.outputContract?.outputs??[]).length === 0 && <p>本学习点没有预设成果。</p>}
+            {choices.map(source=>source.outputContract?.outputs.map(output=>{
+              const uses=tasks.filter(t=>t.outputContract?.references.some(r=>
+                r.taskId===source.id && r.outputId===output.id));
+              return <p key={JSON.stringify([source.id,output.id])}>
+                {output.name} · {source.title} · {uses.length ? "预计供 "+uses.map(t=>t.title).join("、")+" 使用" : "尚未指定用途"}
+              </p>;
+            }))}
+          </section>}
           {progress.pending.includes(key) && <p>本学习点还有必修任务待发放。</p>}
           {progress.blocked?.includes(key) && <p>请先完成课程中要求的前置学习点。</p>}
           {progress.awaitingReview.includes(key) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}

@@ -5,7 +5,7 @@ import type { AssistantSession } from "@/features/assistant/assistantContract";
 import { assistantSessionSourceLabel } from "@/features/assistant/assistantSessionScope";
 import type { SessionActionResult } from "@/features/assistant/AssistantRuntimeContext";
 import { formatConversationDay, formatConversationUpdatedAt, conversationDayKey } from "@/shared/ui/conversationDates";
-import { ConfirmDialog } from "@/features/workflow/editor/v2/ConfirmDialog";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import "./conversationHistory.css";
 
 const TITLE_MAX = 80;

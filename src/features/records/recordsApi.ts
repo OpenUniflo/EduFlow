@@ -53,11 +53,11 @@ export async function fetchRecordWindow(input: RecordsRequest, anchor: {id:strin
   const cursors=new Set<string>();
   let cursor:string|undefined;
   while (true) {
-    const limit=Math.min(50,remaining);
+    const limit=Math.min(50,remaining,events.size < anchor.count ? anchor.count - events.size : 10);
     const page=await fetchRecords({...input,cursor,limit});
     remaining-=limit;
     for (const event of page.events) events.set(event.id,event);
-    if (!active() || events.has(anchor.id) || !page.hasMore || !page.nextCursor ||
+    if (!active() || (events.has(anchor.id) && events.size >= anchor.count) || !page.hasMore || !page.nextCursor ||
         cursors.has(page.nextCursor) || !remaining) return {...page,events:[...events.values()]};
     cursor=page.nextCursor;
     cursors.add(cursor);

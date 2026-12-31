@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Button } from "@/shared/ui/Button";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, Plus, Search, Users, X } from "lucide-react";
 import { classRequest, useClassData } from "./client";
@@ -76,12 +77,12 @@ function ClassForm({
     }
   }
   return (
-    <section className="cw-card cw-form">
+    <section className="cw-card cw-form" onKeyDown={event => { if (event.key === "Escape" && !busy && !event.defaultPrevented) close(); }}>
       <header>
         <h2>{initial.id ? "编辑班级" : "新建班级"}</h2>
-        <button className="cw-icon" aria-label="关闭班级编辑" onClick={close}>
+        <Button className="ef-create-close" variant="ghost" size="32" disabled={busy} aria-label="关闭班级编辑" onClick={close}>
           <X size={18} />
-        </button>
+        </Button>
       </header>
       <label>
         班级名称
@@ -166,14 +167,14 @@ function ClassForm({
       </ul>
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button onClick={close}>取消</button>
-        <button
-          className="cw-primary"
+        <Button disabled={busy} onClick={close}>取消</Button>
+        <Button
+          variant="primary"
           disabled={!name.trim() || busy}
           onClick={save}
         >
           {busy ? "正在处理…" : "保存班级"}
-        </button>
+        </Button>
       </footer>
     </section>
   );
@@ -181,6 +182,22 @@ function ClassForm({
 export default function ClassesPage() {
   const [editing, edit] = useState<PracticeClass | null>(null),
     [generation, refresh] = useState(0);
+  const origin = useRef<HTMLButtonElement | null>(null);
+  const restoreY = useRef(0);
+  const beginEdit = (target: HTMLButtonElement, value: PracticeClass) => {
+    origin.current = target;
+    restoreY.current = window.scrollY;
+    edit(value);
+  };
+  useLayoutEffect(() => {
+    if (editing) {
+      document.querySelector<HTMLElement>(".ct-classes .cw-form input")?.focus();
+    } else if (origin.current) {
+      window.scrollTo({ top: restoreY.current, behavior: "instant" });
+      origin.current.focus({ preventScroll: true });
+      origin.current = null;
+    }
+  }, [editing]);
   const { data, error } = useClassData<{ classes: PracticeClass[] }>(
     "classes",
     {},
@@ -195,17 +212,16 @@ export default function ClassesPage() {
       </Link>
       <header>
         <h1>班级管理</h1>
-        {!editing && (
-          <button
-            className="cw-primary"
-            onClick={() => edit({ id: "", name: "", students: [] })}
-          >
-            <Plus size={17} />
-            新建班级
-          </button>
-        )}
+        <button
+          className="cw-primary"
+          disabled={!!editing}
+          onClick={(event) => beginEdit(event.currentTarget, { id: "", name: "", students: [] })}
+        >
+          <Plus size={17} />
+          新建班级
+        </button>
       </header>
-      {editing ? (
+      {editing && (
         <ClassForm
           key={editing.id}
           initial={editing}
@@ -215,17 +231,19 @@ export default function ClassesPage() {
             refresh((n) => n + 1);
           }}
         />
-      ) : error ? (
+      )}
+      {error ? (
         <p role="alert">{error}</p>
       ) : !data ? (
         <p role="status">正在读取班级…</p>
       ) : data.classes.length ? (
-        <div className="cw-grid">
+        <div className="cw-grid" inert={!!editing}>
           {data.classes.map((c) => (
             <button
               key={c.id}
               className="cw-card cw-class"
-              onClick={() => edit(c)}
+              aria-expanded={editing?.id === c.id}
+              onClick={(event) => beginEdit(event.currentTarget, c)}
             >
               <Users size={22} />
               <strong>{c.name}</strong>

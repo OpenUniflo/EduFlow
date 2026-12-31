@@ -24,7 +24,8 @@ import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
-import { apiRequest } from "@/shared/api/apiClient";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
 import {
   addDraftChapter, addDraftDependency, removeDraftDependency, validateDependencyAddition,
   updateDraftChapter,
@@ -43,7 +44,7 @@ import { courseMap,teachingOrder, type ClassCourseMap } from "./courseMap";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import {draftTask} from "./courseSimulation";
 import type { PracticeTask } from "./model";
-import {classRequest,useClassData} from "./client";
+import {classReadProblem,classRequest,observeClasswork,useClassData} from "./client";
 
 import { PublishPanel } from "./PublishPanel";
 import "./classroom.css";
@@ -271,8 +272,38 @@ function Editor({
   },[memory,viewKey,unsaved,busy,preview])
   function exit(){rememberView(viewKey,memory);navigate(backTo)}
   const writing=useRef(false);
+  const [accessProblem, setAccessProblem] = useState("");
+  const [check, retry] = useState(0);
+  useEffect(() => {
+    if (preview) return;
+    let epoch = 0;
+    async function recheck() {
+      const current = ++epoch;
+      try {
+        const response = await repo.getDraft(base.course.id);
+        if (current !== epoch || writing.current) return;
+        // A recheck must not replace an in-progress form with a fresh projection.
+        setAccessProblem((response.draft?.revision ?? 0) === revision
+          ? "" : "课程草稿已在其他窗口更新。请保留当前修改，再打开最新版本。");
+      } catch (reason) {
+        if (current === epoch) setAccessProblem(classReadProblem(reason, true));
+      }
+    }
+    // Visibility, pageshow and focus can all announce the same restoration.
+    let frame: number | undefined;
+    const stop = observeClasswork(() => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => { frame = undefined; void recheck(); });
+    });
+    if (check) void recheck();
+    return () => {
+      epoch++;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      stop();
+    };
+  }, [base.course.id, revision, check, preview]);
   async function commit(next: CourseAuthoringDraftState, undoing = false) {
-    if (busy || writing.current || preview) return;
+    if (busy || writing.current || preview || accessProblem) return;
     writing.current=true;
     setBusy(true);
     fail("");
@@ -283,7 +314,8 @@ function Editor({
       setDraft(next);
       return true;
     } catch (e) {
-      fail((e as Error).message);
+      if (e instanceof ApiRequestError && [401, 403, 404, 409].includes(e.status)) setAccessProblem(classReadProblem(e,true));
+      else fail((e as Error).message);
       return false;
     } finally {
       writing.current=false;
@@ -917,6 +949,16 @@ function Editor({
           close={() => setPublish(false)} onPublished={target=>{if(target==="platform")window.location.assign("/courses/"+encodeURIComponent(base.course.id)+"?experience=design&published=1");else setEdition(revision);}}
         />
       )}
+      {accessProblem && <ConfirmDialog title="暂时无法保存课程" confirmLabel={unsaved ? "放弃修改并退出" : "返回教学管理"}
+        cancelLabel="重新同步" danger={unsaved} onCancel={()=>retry(n=>n+1)} onConfirm={exit}>
+        <p role="alert">{accessProblem}</p>
+        <p>未保存的修改仍保留在当前页面，离开后将丢失。</p>
+        {(info || Object.keys(buffers).length > 0) && <details>
+          <summary>查看并复制未保存的文字</summary>
+          {info && <p>{info.title} · {info.targetOutcome}</p>}
+          {Object.entries(buffers).map(([id,text])=><p className="cw-answer-text" key={id}>{text}</p>)}
+        </details>}
+      </ConfirmDialog>}
     </main>
   );
 }

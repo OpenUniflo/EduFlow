@@ -43,3 +43,10 @@ it("bounds missing-anchor reads and stops when leaving the account",async()=>{
   await fetchRecordWindow(filter,undefined,()=>true);
   expect(request.mock.calls[3][0]).toContain("limit=10");
 });
+
+it("restores all loaded rows even when the first visible event is on an earlier page", async () => {
+  request.mockResolvedValueOnce(first).mockResolvedValueOnce({resultTotal:2,events:[{id:"second"}],hasMore:false});
+  const page = await fetchRecordWindow(filter, {id:"first",count:2}, ()=>true);
+  expect(page.events.map(row=>row.id)).toEqual(["first", "second"]);
+  expect(request.mock.calls[0][0]).toContain("limit=2");
+});

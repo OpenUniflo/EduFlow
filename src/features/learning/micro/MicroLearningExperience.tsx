@@ -1,3 +1,4 @@
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import {MicroPendingError,onMicroResolution} from "./microOutbox";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "./MicroCompletionOffer";
@@ -35,6 +36,7 @@ const microKindLabel: Record<MicroStep["kind"], string> = {
 };
 
 export function MicroLearningExperience({session,onLogout,repository}:{session:MockSession|null;onLogout():void;repository:MicroLearningRepository}) {
+  const acceptStepAction = useActivationGuard();
   const navigate=useNavigate(),location=useLocation(),{knowledgeId=""}=useParams(),[searchParams]=useSearchParams();
   const courseId=searchParams.get("courseId")??undefined;
   const standalone=!courseId && searchParams.get("standalone")==="1";
@@ -180,8 +182,8 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
           { state: { returnTo: location.pathname + location.search, returnState: { returnTo: returnTarget, microPathId: path.id, activityChoice:choice,recommendationDecisionId } } }
         )}><BookOpen size={15} />阅读《{entry.materialTitle}》</button>)}
       </nav>}
-      {!formalCompleted || pinned ? <div hidden={Boolean(reviewCursor)} className="micro-step-slot"><MicroStepPanel choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`${actionRunId ?? "learning"}:${path.id}:${formalStep.id}`} path={path} unitId={formalUnit.id} step={formalStep} repository={repository} session={session} review={false} active={!reviewCursor} busy={busy} previous={previousMicroReviewStep(path, { unitId: formalUnit.id, stepId: formalStep.id })} onBack={(cursor) => setReviewCursor(cursor)} onNext={() => setPinned(null)} onReturn={() => setReviewCursor(null)} onComplete={(submission, duration,visit) => complete(formalUnit.id, formalStep.id, submission, duration,visit)} /></div> : null}
-      {reviewCursor ? <MicroStepPanel choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`review:${path.id}:${step.id}`} path={path} unitId={unit.id} step={step} repository={repository} session={session} review active busy={busy} previous={previous} onBack={setReviewCursor} onNext={nextReview} onReturn={() => setReviewCursor(null)} /> : null}
+      {!formalCompleted || pinned ? <div hidden={Boolean(reviewCursor)} className="micro-step-slot"><MicroStepPanel acceptStepAction={acceptStepAction} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`${actionRunId ?? "learning"}:${path.id}:${formalStep.id}`} path={path} unitId={formalUnit.id} step={formalStep} repository={repository} session={session} review={false} active={!reviewCursor} busy={busy} previous={previousMicroReviewStep(path, { unitId: formalUnit.id, stepId: formalStep.id })} onBack={(cursor) => setReviewCursor(cursor)} onNext={() => setPinned(null)} onReturn={() => setReviewCursor(null)} onComplete={(submission, duration,visit) => complete(formalUnit.id, formalStep.id, submission, duration,visit)} /></div> : null}
+      {reviewCursor ? <MicroStepPanel acceptStepAction={acceptStepAction} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`review:${path.id}:${step.id}`} path={path} unitId={unit.id} step={step} repository={repository} session={session} review active busy={busy} previous={previous} onBack={setReviewCursor} onNext={nextReview} onReturn={() => setReviewCursor(null)} /> : null}
     </> : null}
     </div>
   </div>;
@@ -191,7 +193,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   </main>;
 }
 
-export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,repository,session,review,active,busy,previous,onBack,onNext,onReturn,onComplete,variant="card",footerMount=null,footerMeta,progressLabel,inlineFormActions,onFeedbackShown}:{choiceId?:string;contextCourseId?:string;path:MicroLearningPath;unitId:string;step:MicroStep;repository:MicroLearningRepository;session:MockSession|null;review:boolean;active:boolean;busy:boolean;previous:MicroReviewCursor|null;onBack(cursor:MicroReviewCursor):void;onNext():void;onReturn():void;onComplete?(submission?:Parameters<MicroLearningRepository["completeStep"]>[3],durationMs?:number,visit?:{visitId:string;hintSeen:boolean}):Promise<boolean>;variant?:"card"|"immersive";footerMount?:HTMLElement|null;footerMeta?:ReactNode;progressLabel?:ReactNode;inlineFormActions?:ReactNode;onFeedbackShown?():void}) {
+export function MicroStepPanel({acceptStepAction,choiceId,contextCourseId,path,unitId,step,repository,session,review,active,busy,previous,onBack,onNext,onReturn,onComplete,variant="card",footerMount=null,footerMeta,progressLabel,inlineFormActions,onFeedbackShown}:{acceptStepAction?:ReturnType<typeof useActivationGuard>;choiceId?:string;contextCourseId?:string;path:MicroLearningPath;unitId:string;step:MicroStep;repository:MicroLearningRepository;session:MockSession|null;review:boolean;active:boolean;busy:boolean;previous:MicroReviewCursor|null;onBack(cursor:MicroReviewCursor):void;onNext():void;onReturn():void;onComplete?(submission?:Parameters<MicroLearningRepository["completeStep"]>[3],durationMs?:number,visit?:{visitId:string;hintSeen:boolean}):Promise<boolean>;variant?:"card"|"immersive";footerMount?:HTMLElement|null;footerMeta?:ReactNode;progressLabel?:ReactNode;inlineFormActions?:ReactNode;onFeedbackShown?():void}) {
   const [answer,setAnswer]=useState<MicroLearningAnswer>(()=>initialAnswer(step.interaction)),[touched,setTouched]=useState(false),[grading,setGrading]=useState<"success"|"retry"|"error"|"pending"|"conflict"|null>(null),[whyOpen,setWhyOpen]=useState(false);
   const [pendingKey,setPendingKey]=useState<string>();
   useEffect(()=>{
@@ -239,7 +241,16 @@ export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,reposi
   const previousButton=immersive||!previous?null:<button className="atlas-secondary" disabled={busy} onClick={()=>previous&&onBack(previous)}><ArrowLeft size={15}/>上一步</button>;
   const primaryActions=grading==="pending"?<button className="atlas-primary" disabled>待同步</button>:review?<>{interaction&&!lab&&!demonstration&&interaction.type!=="h5p"?<button className="atlas-secondary" disabled={!hasAnswer(answer)} onClick={()=>void completeCurrent()}>检查答案</button>:null}<button className="atlas-primary" onClick={onNext}>下一步<ArrowRight size={15}/></button></>:grading==="success"?<button className="atlas-primary" disabled={busy} onClick={onNext}>下一步<ArrowRight size={15}/></button>:interaction?.type==="h5p"?<button className="atlas-primary" disabled>完成互动后继续<ArrowRight size={15}/></button>:lab?<button className="atlas-primary" disabled={busy||!labReady} onClick={()=>void completeCurrent()}>{busy?"保存中…":"记录观察"}<ArrowRight size={15}/></button>:<button className="atlas-primary" disabled={busy||Boolean(interaction&&(!hasAnswer(answer)||((interaction.type==="parameter-lab"||interaction.type==="matrix-tensor")&&!touched)))} onClick={()=>void completeCurrent()}>{busy?"保存中…":interaction&&!demonstration?"检查答案":"标记已读"}<ArrowRight size={15}/></button>;
   // Left: persisted progress. Right: secondary controls first, primary last.
-  const footerContent=<><div className="ef-micro-foot-left">{immersive?footerMeta:<span className="ef-micro-foot-progress-text">{progressLabel}</span>}{inlineFormActions}</div><span className="ef-micro-foot-actions">{previousButton}{whyButton}{primaryActions}</span></>;
+  const footerContent=<><div className="ef-micro-foot-left">{immersive?footerMeta:<span className="ef-micro-foot-progress-text">{progressLabel}</span>}{inlineFormActions}</div><span className="ef-micro-foot-actions"
+    onKeyDownCapture={event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    }}
+    onClickCapture={event => {
+      if (acceptStepAction && !acceptStepAction(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }}>{previousButton}{whyButton}{primaryActions}</span></>;
   return <article className={immersive?`micro-step micro-step--immersive micro-step-${grading??"active"}`:`micro-card micro-step-${grading??"active"}`}><span className="atlas-kicker">{review?"复习 · ":""}{position?microStepPositionDetailLabel(position):`第 ${(path.units.find((unit)=>unit.id===unitId)?.position??0)+1} 单元`} · {microKindLabel[step.kind]}</span><h1>{step.title}</h1><MicroBody body={step.body}/>
     {review?<div className="micro-review-banner"><span>回看中 · 正式进度保持不变</span><button type="button" onClick={onReturn}>返回当前进度</button></div>:null}
     {interaction?.type==="h5p"?<H5PStep repository={repository} pathId={path.id} unitId={unitId} stepId={step.id} interaction={interaction} onResult={(eventId,result,loaded)=>void completeCurrent({kind:"h5p-result",contentRef:interaction.contentRef,eventId,result,

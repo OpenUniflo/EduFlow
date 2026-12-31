@@ -64,7 +64,7 @@ import type { Binding, EditorDocumentV2, JsonSchema, JsonValue, LlmConfigV2, Var
 import { bindingSchema, executionPolicySchema, formatSchemaError, stateSchemaV2 } from "../../domain/v2/schema";
 import { z } from "zod";
 import { WorkflowDialog } from "./WorkflowDialog";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { JsonField, JsonDraftProvider, type JsonDraftStore } from "./JsonField";
 import { putValue } from "./SchemaForm";
 import { RunPreparationDialog } from "./RunPreparationDialog";

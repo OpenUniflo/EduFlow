@@ -72,7 +72,7 @@ export function ArchiveCoursePanel({ model, focusedCourseId, guest, listMode, er
 
       {error ? (
         <div className="ef-archive-view-toggle" role="group" aria-label="查看方式">
-          <button type="button" className={listMode ? "" : "is-on"} onClick={() => listMode && onToggleList()} aria-pressed={!listMode}><Map size={13} aria-hidden />星图</button>
+          <button type="button" className={listMode ? "" : "is-on"} onClick={() => listMode && onToggleList()} aria-pressed={!listMode}><Map size={13} aria-hidden />地图</button>
           <button type="button" className={listMode ? "is-on" : ""} onClick={() => !listMode && onToggleList()} aria-pressed={listMode}><List size={13} aria-hidden />列表查看</button>
         </div>
       ) : (
@@ -85,7 +85,7 @@ export function ArchiveCoursePanel({ model, focusedCourseId, guest, listMode, er
 
       {error ? (
         <>
-          <p className="ef-archive-cached-note"><span aria-hidden>●</span>{listMode ? "星图暂时不可用，已改用列表查看。" : "星图缓存已保留；切到列表可查看缓存知识。"}</p>
+          <p className="ef-archive-cached-note"><span aria-hidden>●</span>{listMode ? "地图暂时不可用，已改用列表查看。" : "地图缓存已保留；切到列表可查看缓存知识。"}</p>
           {listMode ? <div className="ef-archive-cached-list">
             <div className="ef-archive-cached-head"><b>已缓存的学习点</b><span>{cached.length || list.length} / {model.nodes.length}</span></div>
             {list.map((node) => (

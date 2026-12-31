@@ -40,10 +40,12 @@ export function ClassCourseTree(props: TreeProps) {
     : classStructure(props.map);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof classPlane>>>();
+  const [attempt, retry] = useState(0);
   const [error, fail] = useState(false);
   useEffect(() => {
     let live = true;
     fail(false);
+    setResult(undefined);
     classPlane(props.courseId, structure).then(
       (next) => {
         if (live) setResult(next);
@@ -55,8 +57,11 @@ export function ClassCourseTree(props: TreeProps) {
     return () => {
       live = false;
     };
-  }, [structure, props.courseId]);
-  if (error) return <p role="alert">课程布局读取失败，请刷新重试。</p>;
+  }, [structure, props.courseId, attempt]);
+  if (error) return <div className="course-layout-status" role="alert">
+    章节排版失败，课程内容仍保留。
+    <button type="button" onClick={() => retry(n => n + 1)}>重新排版</button>
+  </div>;
   if (!result)
     return (
       <p className="course-layout-status" role="status">
@@ -155,6 +160,18 @@ function TreeScene({
     [zoom, Z] = useState(100);
   const stage = useRef<CourseImmersiveStageHandle>(null),
     flat = useRef<HTMLDivElement>(null);
+  const fitFlat = () => {
+    const viewport = flat.current;
+    const content = viewport?.firstElementChild;
+    if (!viewport || !(content instanceof HTMLElement)) return;
+    const padding = getComputedStyle(viewport);
+    const footer = host.current?.querySelector<HTMLElement>(".st-canvas-footer");
+    const available = (footer?.offsetTop ?? viewport.clientHeight) - viewport.offsetTop;
+    const width = viewport.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+    const height = available - parseFloat(padding.paddingTop) - 12;
+    Z(Math.max(1, Math.floor(100 * Math.min(1, width / content.offsetWidth, height / content.offsetHeight))));
+    viewport.scrollTo(0, 0);
+  };
   const [inset, adjust] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -505,7 +522,7 @@ function TreeScene({
               </button>
             ))}
           </div>}
-          <button
+          {!connections && <button
             type="button"
             aria-pressed={route}
             onClick={() => {
@@ -514,8 +531,8 @@ function TreeScene({
             }}
           >
             <span className="ef-imm-switch" aria-hidden="true" />
-            显示学习路线
-          </button>
+            显示学习顺序线
+          </button>}
           <label className="st-locate">
             {"定位" + (practicePlan ? "任务" : "节点")}{" "}
             <select
@@ -550,15 +567,15 @@ function TreeScene({
             onZoomOut={() =>
               stage.current
                 ? stage.current.zoomOut()
-                : Z(Math.max(40, zoom - 15))
+                : Z(Math.max(1, zoom - 15))
             }
             onZoomIn={() =>
               stage.current
                 ? stage.current.zoomIn()
                 : Z(Math.min(200, zoom + 15))
             }
-            onFit={() => (stage.current ? stage.current.fit() : Z(100))}
-            onFront={() => stage.current?.front()}
+            onFit={() => (stage.current ? stage.current.fit() : fitFlat())}
+            onFront={hasGraphics() ? () => stage.current?.front() : undefined}
           />
         )}
       </div>

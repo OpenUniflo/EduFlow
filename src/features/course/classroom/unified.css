@@ -204,3 +204,122 @@
   .cw-course .cw-map .cw-class-actions { width: 100%; }
   .cw-course .cw-map .cw-header-actions .cw-dock-group:has(.cw-class-actions) { width: 100%; }
 }
+
+/* Course view navigation remains in the header. Switching the relationship
+   changes the overlay only, never the scene bounds or camera. */
+.cw-map .cw-relations {
+  position: absolute;
+  inset: var(--sp-12) 0 auto;
+  z-index: 5;
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-4);
+  pointer-events: none;
+}
+.cw-relations > .ef-ui-seg { pointer-events: auto; }
+.cw-relations > .cw-output-caption {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  pointer-events: auto;
+  padding: var(--sp-4) var(--sp-12);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: var(--r-full);
+  font-size: var(--fs-12);
+  box-shadow: var(--sh-1);
+}
+.cw-course .cw-map .cw-map-stage { min-height: 0; }
+.cw-map-stage:has(.cw-relations) .st-tree.ef-imm-page {
+  top: 96px;
+  height: auto;
+}
+.cw-map-stage:has(.cw-relations) .st-flat { padding: var(--sp-16) var(--sp-16) 88px; }
+.cw-course-loading {
+  min-height: calc(100dvh - var(--ef-mobile-nav-clearance));
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(90% 72% at 18% 8%, color-mix(in srgb, var(--brand) 18%, transparent), transparent 70%),
+    radial-gradient(86% 66% at 82% 16%, color-mix(in srgb, var(--acquired) 15%, transparent), transparent 72%),
+    linear-gradient(145deg, var(--page), color-mix(in srgb, var(--p-cyan) 12%, var(--page)));
+}
+.cw-course-loading section {
+  display: grid;
+  justify-items: center;
+  max-width: min(100%, 32rem);
+  padding: var(--sp-24);
+  gap: var(--sp-8);
+  text-align: center;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.cw-course-loading strong { font-size: var(--fs-20); color: var(--ink); }
+.cw-course-loading section > div { display: flex; gap: var(--sp-8); }
+
+@media (max-width: 1199px) and (min-width: 901px) {
+  .cw-class-course .cw-map.ef-course-page .ef-course-page-header-region .ef-course-page-header:has(.cw-class-actions) {
+    grid-template-columns: auto minmax(0,1fr) auto;
+    gap: var(--sp-8) var(--sp-16);
+    padding: var(--sp-12) var(--sp-16);
+  }
+  .cw-class-course .ef-course-page-header:has(.cw-class-actions) .ef-course-page-title { grid-column: 2 / -1; }
+  .cw-class-course .ef-course-page-header:has(.cw-class-actions) .ef-course-page-tabs { grid-column: 1 / 3; justify-self: start; }
+  .cw-class-course .ef-course-page-header:has(.cw-class-actions) > .cw-header-actions { grid-column: 3; }
+}
+@media (max-width: 900px) {
+  .cw-class-course .cw-map .cw-header-actions .cw-class-actions { flex-wrap: wrap; gap: var(--sp-8); }
+  .cw-class-course .cw-map .cw-header-actions label.cw-class-version { gap: var(--sp-4); }
+  .cw-class-course .cw-map .cw-header-actions .cw-class-version select { max-width: 36vw; }
+  .cw-class-course .cw-class-actions > small { overflow-wrap: anywhere; }
+  .cw-class-course .ef-course-page-title h1 { font-size: var(--fs-16); line-height: var(--lh-16); }
+  .cw-class-course .cw-map-stage .st-canvas-footer { inset-inline: var(--sp-8); }
+}
+@media (max-height: 500px) and (max-width: 900px) {
+  .cw-class-course .cw-map.ef-course-page .ef-course-page-header-region .ef-course-page-header { padding-block: var(--sp-4); }
+  .cw-class-course .cw-map .cw-relations { top: var(--sp-4); }
+  .cw-class-course .cw-relations .ef-ui-seg .ef-ui-seg-option { min-height: var(--ctl-32); }
+  .cw-map-stage:has(.cw-relations) .st-tree.ef-imm-page { top: 48px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cw-class-course .cw-map-stage > :is(.ct-trail, .st-tree),
+  .cw-course-loading section {
+    animation: course-scene-in var(--dur-base) var(--ease-out);
+  }
+  @keyframes course-scene-in {
+    from { opacity: .68; transform: scale(.992); }
+    to { opacity: 1; transform: none; }
+  }
+}
+.cw-relations .cw-output-caption .ef-ui-btn { color: var(--brand-ink); }
+.cw-output-lookup {
+  width: min(460px, 94vw);
+  max-height: 80dvh;
+  padding: var(--sp-20);
+  margin: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-24);
+  box-shadow: var(--sh-3);
+}
+.cw-output-lookup::backdrop { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.cw-output-lookup[open] { display: flex; flex-direction: column; gap: var(--sp-12); }
+.cw-output-lookup h2 { margin: 0; font-size: var(--fs-20); }
+.cw-output-lookup p { margin: 0; color: var(--ink-2); font-size: var(--fs-13); }
+.cw-output-lookup input { padding: var(--sp-12); border: 1px solid var(--line-strong); border-radius: var(--r-12); }
+.cw-output-lookup > div { overflow: auto; display: grid; gap: var(--sp-8); }
+.cw-page .cw-output-lookup > div button {
+  display: grid;
+  gap: var(--sp-4);
+  justify-items: start;
+  justify-content: stretch;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: var(--sp-12);
+  color: var(--ink);
+  background: var(--page);
+}
+.cw-output-lookup > div button span { color: var(--brand-ink); }
+.cw-output-lookup > div button small { color: var(--muted); font-size: var(--fs-12); }

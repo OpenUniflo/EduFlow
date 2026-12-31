@@ -195,6 +195,7 @@
   text-align: center;
 }
 
+.ef-auth-check button,
 .ef-auth-alt button {
   padding: 0 var(--sp-4);
   border: 0;

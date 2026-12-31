@@ -1,5 +1,6 @@
+import { RequestErrorDetails } from "@/shared/ui/RequestErrorDetails";
 import { atlasEnabled,coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
@@ -67,12 +68,14 @@ function errorMessage(error: unknown): string {
   return "记录暂时无法加载，请稍后重试。";
 }
 
-type TimelinePosition = { owner:string; key:string; id:string; count:number; top:number; expanded:boolean };
+type TimelinePosition = { owner:string; key:string; search:string; id:string; count:number; top:number; expandedId:string | null };
 let lastPosition: TimelinePosition | undefined;
 
 export function RecordsPage({owner}:{owner?:string}) {
+  const page = useRef<HTMLElement>(null);
   const restore = useRef<TimelinePosition | undefined>(undefined);
   const location = useLocation();
+  const resumeRecords = location.state?.resumeRecords === true;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = typeof requestedReturn === "string" && /^\/(?!\/)/.test(requestedReturn) ? requestedReturn : null;
   const [params, setParams] = useSearchParams();
@@ -107,13 +110,18 @@ export function RecordsPage({owner}:{owner?:string}) {
     setData(null);
     setExpandedId(null);
     setMoreError("");
-    const anchor = lastPosition?.key === location.key && lastPosition.owner === owner ? lastPosition : undefined;
+    const anchor = lastPosition && lastPosition.owner === owner && (lastPosition.key === location.key || resumeRecords)
+      ? lastPosition : undefined;
+    if (resumeRecords && anchor && anchor.search !== location.search) {
+      setParams(anchor.search, { replace: true, state: { resumeRecords: true } });
+      return;
+    }
     restore.current = undefined;
     fetchRecordWindow(request, anchor, () => active).then((result) => {
       if (!active) return;
       if (anchor && result.events.some(event => event.id === anchor.id)) {
         restore.current = anchor;
-        if (anchor.expanded) setExpandedId(anchor.id);
+        setExpandedId(anchor.expandedId);
       }
       setData(result);
       setLoading(false);
@@ -123,7 +131,7 @@ export function RecordsPage({owner}:{owner?:string}) {
       setLoading(false);
     });
     return () => { generation.current++;active = false; };
-  }, [request, retry, owner, location.key]);
+  }, [request, retry, owner, location.key, location.search, resumeRecords, setParams]);
 
   useEffect(() => {
     const anchor = restore.current;
@@ -137,13 +145,20 @@ export function RecordsPage({owner}:{owner?:string}) {
     return () => cancelAnimationFrame(frame);
   }, [loading, data]);
 
-  function rememberPosition(event: ReactMouseEvent<HTMLElement>) {
-    if (!owner || !data || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const row = event.target.closest("a")?.closest<HTMLElement>(".ef-rec-event-block");
-    const id = row?.dataset.eventId;
-    if (row && id) lastPosition = {owner, key:location.key, id, count:data.events.length,
-      top:row.getBoundingClientRect().top, expanded:expandedId === id};
-  }
+  // A sidebar link and the browser's Back button both bypass timeline clicks.
+  // Store only viewport metadata for the current history entry, never row data.
+  useLayoutEffect(() => {
+    const root = page.current;
+    if (!root || !owner || !data?.events.length || loading) return;
+    return () => {
+      const rows = Array.from(root.querySelectorAll<HTMLElement>(".ef-rec-event-block"));
+      const row = rows.find(item => item.getBoundingClientRect().bottom > 0) ?? rows[rows.length - 1];
+      const id = row?.dataset.eventId;
+      if (row && id) lastPosition = {
+        owner, key: location.key, search: location.search, id, count: data.events.length, top: row.getBoundingClientRect().top, expandedId
+      };
+    };
+  }, [owner, location.key, location.search, data, loading, expandedId]);
 
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
   const summary = data?.summary;
@@ -209,7 +224,7 @@ export function RecordsPage({owner}:{owner?:string}) {
     }
   }
 
-  return <main className="ef-rec-page" onClickCapture={rememberPosition}>
+  return <main className="ef-rec-page" ref={page}>
     <header className="ef-rec-head">
       <div className="ef-rec-copy">
         <nav className="ef-rec-crumb" aria-label="面包屑"><Link to={returnTo ?? "/"}>{returnTo ? (returnTo.startsWith("/works")?"返回作品":"返回对话") : "首页"}</Link><span aria-hidden="true">/</span><b>记录</b></nav>
@@ -223,7 +238,7 @@ export function RecordsPage({owner}:{owner?:string}) {
         </p>
       </div>
       <div className="ef-rec-actions">
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} loading={exporting} onClick={() => void exportRecords()}>导出记录</Button>
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} loading={exporting} disabled={loading || !data || Boolean(error)} onClick={() => void exportRecords()}>导出记录</Button>
         {exportStatus ? <span className="ef-rec-export-status" role="status">{exportStatus}</span> : null}
       </div>
     </header>
@@ -231,10 +246,10 @@ export function RecordsPage({owner}:{owner?:string}) {
     <div className="ef-rec-layout">
       <section className="ef-rec-main" aria-busy={loading || undefined}>
         {error
-          ? <section className="ef-rec-state ef-rec-state--error" role="alert">
+          ? <section className="ef-rec-state ef-rec-state--error">
               <AlertTriangle size={28} aria-hidden="true" />
               <h2>记录暂时无法加载</h2>
-              <p>{error}</p>
+              <RequestErrorDetails message="暂时无法读取记录和统计，导出已暂停。请检查网络后重试，当前筛选会保留。" detail={error} />
               <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
             </section>
           : loading || !data

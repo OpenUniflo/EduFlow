@@ -48,19 +48,19 @@ import type { PersonLayout } from "../model/personLayout";
 import { buildCoursePlane, buildDraftPlane, type CoursePlaneLayout } from "../model/coursePlaneLayout";
 import { selectCurrentChapterId } from "../model/courseCurrentChapter";
 import { deriveAssistantPresentation, type ArchiveAssistantPresentation } from "../model/assistantPresentation";
-import { archiveHref, parseArchiveSearch, type ArchivePanel } from "../model/atlasParams";
+import { parseArchiveSearch, type ArchivePanel } from "../model/atlasParams";
 import "./archive.css";
 import "./archive3d.css";
 
 const ArchiveAtlasScene = lazy(() => import("../components/ArchiveAtlasScene"));
 
-// The learner course page is route-lazy. Warm the exact same chunk while the
-// course plane is focused, then hold the Archive card snapshot on screen until
-// it has loaded so navigation never shows an empty route fallback.
-let courseImmersiveChunk: Promise<unknown> | null = null;
-function preloadCourseImmersive() {
-  courseImmersiveChunk ??= import("@/features/course/immersive/CourseImmersivePage");
-  return courseImmersiveChunk;
+// Warm the route and shared tree while the learner examines a course plane.
+// No pending import can change history or overwrite a later selection.
+function preloadCourse(classroom: boolean) {
+  return Promise.all([
+    classroom ? import("@/features/course/classroom/StudentCourse") : import("@/features/course/pages/CourseGraphPage"),
+    import("@/features/course/classroom/ClassCourseTree"),
+  ]);
 }
 
 const EMPTY_PRESENTATION: ArchiveAssistantPresentation = {
@@ -240,7 +240,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [personPanelCollapsed, setPersonPanelCollapsed] = useState(false);
   const [assistant, setAssistant] = useState<ArchiveAssistantPresentation>(EMPTY_PRESENTATION);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [leavingForCourse, setLeavingForCourse] = useState(false);
+  const [failedPlane, setFailedPlane] = useState<string | null>(null);
+  const [layoutAttempt, retryLayout] = useState(0);
   const [seedGoal, setSeedGoal] = useState<{ key: string; goal: string } | null>(null);
   const [personLayout, setPersonLayout] = useState<PersonLayout | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
@@ -368,10 +369,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   useEffect(() => {
     if (!model || initialisedRef.current) return;
     initialisedRef.current = true;
-    if (urlState.focus.type === "course") {
-
-      setPersonPanelCollapsed(false);
-    } else if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
+    if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
       setSelectedId(urlState.focus.id);
       sceneRef.current?.shiftForDetail(true);
     } else if (urlState.focus.type === "me") {
@@ -379,13 +377,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     }
     if ((urlState.panel === "search" || urlState.panel === "courses")) setSearchOpen(true);
     if (urlState.panel === "people" || urlState.panel === "share") setSocialOpen(true);
-    if (urlState.comparePersonIds.length) setSelectedPeopleIds(urlState.comparePersonIds);
   }, [model, urlState]);
 
   // React to navigation, not background updates to the atlas.
   useEffect(() => {
     const search = urlState.panel === "search" || urlState.panel === "courses";
     setSearchOpen(search);
+    if (urlState.comparePersonIds.length) setSelectedPeopleIds(urlState.comparePersonIds);
     if (search && urlState.search) setQuery(urlState.search);
     setSelectedId(urlState.focus.type === "knowledge" ? urlState.focus.id : null);
   }, [urlState]);
@@ -421,16 +419,17 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   // Course plane uses the existing ELK course projection.
   useEffect(() => {
     courseFramedRef.current = false;
+    setFailedPlane(null);
     if (!planeKey || !focusedGraphData) { setResolvedPlane(null); return; }
     let live = true;
     void buildCoursePlane(focusedGraphData).then((plane) => {
       if (live) setResolvedPlane({ key: planeKey, plane });
-    }).catch((planeError) => {
-      if (live) console.error("Course plane layout failed", planeError);
+    }).catch(() => {
+      if (live) setFailedPlane(planeKey);
     });
     return () => { live = false; };
     // A status-only refresh must not restart ELK or move the camera.
-  }, [planeKey]);
+  }, [planeKey, layoutAttempt]);
 
   // N08 brief: the draft Knowledge set is laid out by the same ELK projection.
   useEffect(() => {
@@ -596,40 +595,29 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setPanelParam(null);
   }, [setPanelParam]);
 
-  const openClassroomCourse = useCallback((course: ArchiveCourse, knowledge?:string) => {
-    if (!course.classroom || leavingForCourse) return;
-    const returnTo = archiveHref({ focus: `course:${course.id}` });
-    setLeavingForCourse(true);
-    navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`+(knowledge?"?focus="+encodeURIComponent(knowledge):""), {
-      state: courseEntryState("archive", returnTo)
-    });
-  }, [leavingForCourse, navigate]);
-
+  // Commit the destination in the click itself. A preload or a scene animation
+  // must never own navigation after the learner has already gone back.
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
-    if (!courseId || leavingForCourse) return;
-    const classroom = classroomCourseById.get(courseId);
-    if (classroom) { openClassroomCourse(classroom,focusKnowledgeId); return; }
-    // Capture the exact course-plane cards and camera before the Archive panels
-    // fade. The entry overlay replays those rectangles, and returning restores
-    // the same camera instead of refitting a clipped plane.
+    if (!courseId) return;
+    const classroom = classroomCourseById.get(courseId)?.classroom;
+    const focused = focusedCourseId === courseId;
+    if (focused) rememberArchiveCourseView(courseId, sceneRef.current?.getCourseView());
+    const entry = courseEntryState("archive", location.pathname + location.search);
+    if (classroom) {
+      const query = focusKnowledgeId ? "?focus=" + encodeURIComponent(focusKnowledgeId) : "";
+      navigate(`/classwork/${encodeURIComponent(classroom.deliveryId)}/course${query}`, { state: entry });
+      return;
+    }
     rememberCourseOrigin(courseId, origin);
-    const enterSnapshot = sceneRef.current?.captureCoursePlaneSnapshot() ?? null;
-    rememberCourseEnterSnapshot(courseId, enterSnapshot);
-    rememberArchiveCourseView(courseId, sceneRef.current?.getCourseView());
+    rememberCourseEnterSnapshot(courseId, focused ? sceneRef.current?.captureCoursePlaneSnapshot() ?? null : null);
     const query = focusKnowledgeId ? `?focus=${encodeURIComponent(`knowledge:${focusKnowledgeId}`)}` : "";
-    setLeavingForCourse(true);
-    // Keep the Archive cards visible until the course chunk has loaded; only
-    // then navigate. This removes the empty lazy-route fallback frame.
-    void preloadCourseImmersive().catch(() => undefined).then(() => {
-      const returnTo = archiveHref({ focus: `course:${courseId}` });
-      window.setTimeout(() => navigate(`/courses/${encodeURIComponent(courseId)}${query}`, { state: courseEntryState("archive", returnTo) }), 120);
-    });
-  }, [classroomCourseById, leavingForCourse, navigate, openClassroomCourse]);
+    navigate(`/courses/${encodeURIComponent(courseId)}${query}`, { state: entry });
+  }, [classroomCourseById, focusedCourseId, location.pathname, location.search, navigate]);
 
   const focusCourse = useCallback((courseId: string) => {
     if (!courseId) return;
     courseFramedRef.current = false;
-    void preloadCourseImmersive().catch(() => undefined);
+    void preloadCourse(classroomCourseById.has(courseId)).catch(() => undefined);
     setSelectedId(null);
     sceneRef.current?.shiftForDetail(false);
 
@@ -638,10 +626,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     const next = new URLSearchParams(searchParams);
     next.delete("course");
     next.set("focus", `course:${courseId}`);
+    if (selectedPeopleIds.length) next.set("compare", selectedPeopleIds.join(","));
+    else next.delete("compare");
     next.delete("panel");
     next.delete("search");
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+    setSearchParams(next);
+  }, [classroomCourseById, searchParams, selectedPeopleIds, setSearchParams]);
 
   const clearCourseFocus = useCallback(() => {
     courseFramedRef.current = false;
@@ -784,7 +774,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       await onRetry?.();
       setRefreshToken((value) => value + 1);
       setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
-      setRetryMessage(typeof navigator !== "undefined" && !navigator.onLine ? "仍处于离线状态，请检查网络后重试。" : "已重新加载星图。");
+      setRetryMessage(typeof navigator !== "undefined" && !navigator.onLine ? "仍处于离线状态，请检查网络后重试。" : "已重新加载地图。");
     } catch {
       setRetryMessage("重试失败，请检查网络后再试。");
     } finally {
@@ -805,7 +795,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       <main className="ef-archive" data-boundary="error">
         <section className="ef-archive-error-card">
           <Network size={26} aria-hidden />
-          <h1>星图加载失败</h1>
+          <h1>地图加载失败</h1>
           <p>知识图谱暂时无法读取。请检查网络后重试。</p>
           <button type="button" className="ef-ui-btn ef-ui-btn--primary" onClick={() => void retry()} disabled={retrying}>{retrying ? "重试中…" : "重试"}</button>
           {retryMessage ? <small role="status">{retryMessage}</small> : null}
@@ -819,7 +809,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       <main className="ef-archive" data-boundary="loading" data-layout-ms="pending">
         <section className="ef-archive-loading-card" role="status" aria-live="polite">
           <span className="ef-archive-loading-spinner" aria-hidden />
-          <h1>正在生成星图</h1>
+          <h1>正在生成地图</h1>
           <p>正在按知识关系计算三维布局，完成后会自动进入我的地图。</p>
           <small>{layoutCached ? "已读取缓存，正在准备画面…" : "首次进入需要计算一次，之后会直接命中缓存。"}</small>
         </section>
@@ -831,8 +821,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const assistantDraft = draftActive && draftPlane;
 
   return (
-    <main ref={mapRoot} className={`ef-archive ${leavingForCourse ? "is-leaving-course" : ""}`} data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
-      <Suspense fallback={<div className="ef-atlas-loading">正在生成星图…</div>}>
+    <main ref={mapRoot} className="ef-archive" data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
+      <Suspense fallback={<div className="ef-atlas-loading">正在生成地图…</div>}>
         <ArchiveAtlasScene
           ref={sceneRef}
           nodes={model.nodes}
@@ -908,7 +898,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           onFocusCourse={focusCourse}
           onCompare={compareWithMe}
           onOpenPeople={() => setSocialOpen(true)}
-          onOpenCourse={(id) => openCourse(id)}
         />
       ) : null}
 
@@ -943,11 +932,26 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         班级学习点未完整载入，暂时只显示其他可见内容。
         <button type="button" onClick={reloadMap}>重新加载班级学习点</button>
       </div>}
-      {issued && !coursePlane && <div className="ef-archive-error-card" role="status">
-        {edition.error || (edition.data && !focusedGraphData ? "当前班级版本无法生成课程图" : "正在载入班级课程…")}
-        <button type="button" onClick={clearCourseFocus}>返回星图</button>
-        {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
-      </div>}
+      {focusedCourse && !coursePlane && (
+        <div className="ef-atlas-coursebar ef-atlas-pending ef-ui-glass ef-ui-glass--regular"
+          style={{ left: `calc(50% + ${Math.round(leftInset / 2)}px)`, maxWidth: `calc(100% - ${leftInset + 32}px)` }}>
+          <div className="ef-atlas-coursebar-title">
+            <span><b>{focusedCourse.title}</b>
+              <small role="status">
+                {issued && `${issued.className} · v${issued.revision} · `}
+                {edition.error ? "课程读取失败" : failedPlane || (issued && edition.data && !focusedGraphData)
+                  ? "章节排版失败" : focusedGraphData ? "正在排列章节…" : "正在读取课程…"}
+              </small>
+            </span>
+          </div>
+          {edition.error || failedPlane || (issued && edition.data && !focusedGraphData)
+            ? <button type="button" className="ef-atlas-primary" onClick={() => {
+              if (failedPlane) retryLayout(n => n + 1);
+              else edition.reload();
+            }}>重试</button> : <span className="ef-ui-spinner" aria-hidden />}
+          <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={clearCourseFocus}>返回地图</button>
+        </div>
+      )}
       {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
@@ -1035,7 +1039,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {error ? (
         <div className="ef-atlas-error-banner" role="alert">
           <RefreshCcw size={15} aria-hidden />
-          <span><b>星图加载失败 · 请检查网络</b><small>{lastGoodAt ? `上次缓存 ${new Date(lastGoodAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}` : "当前没有可用缓存"}</small></span>
+          <span><b>地图加载失败 · 请检查网络</b><small>{lastGoodAt ? `上次缓存 ${new Date(lastGoodAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}` : "当前没有可用缓存"}</small></span>
           <button type="button" onClick={() => void retry()} disabled={retrying}>{retrying ? "重试中…" : "重试"}</button>
           {retryMessage ? <em>{retryMessage}</em> : null}
         </div>

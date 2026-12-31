@@ -53,3 +53,16 @@
 @media (max-width:600px) {
   .cw-work-panel {inset:var(--sp-8) var(--sp-8) auto auto;width:calc(100% - 2 * var(--sp-8));max-height:calc(100% - 2 * var(--sp-8));}
 }
+
+@media (max-width: 900px) {
+  .cw-grade-form > label { padding-right: var(--ef-assistant-safe-right); }
+  .cw-grade-form > footer {
+    position: sticky;
+    bottom: var(--ef-mobile-nav-clearance);
+    z-index: 3;
+    padding: var(--sp-8) var(--ef-assistant-safe-right) var(--sp-8) 0;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+  .cw-grade-form > footer button { min-height: var(--ctl-40); }
+}

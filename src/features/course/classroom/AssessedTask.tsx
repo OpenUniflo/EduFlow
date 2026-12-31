@@ -1,5 +1,6 @@
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import {submissionRun} from "../learningPoints/runBinding";
-import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import { WithdrawalDialog } from "./WithdrawalDialog";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import {usePracticeInputs} from "./usePracticeInputs";
@@ -296,6 +297,7 @@ export function AssessedTask({
       </button>
     </div>
   );
+  const withdrawing = d.history.find(row=>row.id===confirm);
   const dialogs = (
     <>
       {setup&&wid&&<WorkflowTransfer api={browserApi()} close={()=>configure(undefined)} request={{
@@ -372,27 +374,15 @@ export function AssessedTask({
           {!historyRows.length && <p>运行案例后可查看本机记录。</p>}
         </Modal>
       )}
-      {confirm && (
-        <Modal
-          title={confirm === "submit" ? "提交给老师" : practiceWithdrawConfirmation().title}
-          close={() => confirming(undefined)}
-          footer={
-            <button className="rf-primary" disabled={pending || (confirm==="submit" && !artifact)} onClick={submit}>
-              {confirm === "submit" ? "确认提交" : "确认撤回"}
-            </button>
-          }
-        >
-          {confirm === "submit" ? (
-            <>
-              <SelectedInputs selected={linked.selected}/>
-              {wid&&<WorkPreview id={wid} task={task} selection={{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
-            </>
-          ) : (
-            <p>{practiceWithdrawConfirmation().description}</p>
-          )}
-          {message}
-        </Modal>
-      )}
+      {confirm === "submit" && <ConfirmDialog title="提交给老师" confirmLabel="确认提交"
+        cancelLabel="返回修改" busy={pending} disabled={blocked || !artifact} error={error}
+        onCancel={()=>confirming(undefined)} onConfirm={submit}>
+        <p>{d.className} · {task.title} · 第 {d.roundNumber ?? 1} 轮 · 题面 v{d.revision}</p>
+        <SelectedInputs selected={linked.selected}/>
+        {wid&&<WorkPreview id={wid} task={task} selection={{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+      </ConfirmDialog>}
+      {withdrawing && <WithdrawalDialog title={task.title} revision={d.revision}
+        createdAt={withdrawing.created_at} busy={pending} error={error} onCancel={()=>confirming(undefined)} onConfirm={submit}/>}
     </>
   );
 

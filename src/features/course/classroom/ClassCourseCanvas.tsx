@@ -57,6 +57,7 @@ export function ClassCourseCanvas({
   backLabel,
   edit,
   tools,
+  relationControl,
   inspect,
   close,
   selected,
@@ -84,7 +85,8 @@ export function ClassCourseCanvas({
   backTo: string;
   backLabel: string;
   edit?: MapEdit;
-  tools: ReactNode;
+  tools?: ReactNode;
+  relationControl?: ReactNode;
   inspect(id: string, task?: string, taskLayer?: boolean): void;
   learning?: ReadonlySet<string>;
   learned?: ReadonlySet<string>;
@@ -152,7 +154,7 @@ export function ClassCourseCanvas({
     )
       memory.scroll = undefined;
     if (view === "route") memory.routeAnchor = focus;
-    setParams(nextParams, { state: location.state });
+    setParams(nextParams, { state: location.state, flushSync: true });
   }
   function swap(next: boolean) {
     if (next === practice) return;
@@ -250,7 +252,7 @@ export function ClassCourseCanvas({
           taskProgress={!!practicePlan || pointsOnly}
           receiptCounts={receiptCounts}
           designStatus={designStatus}
-          actions={
+          actions={(edit || tools) && (
             <div className="cw-header-actions">
               {edit && (
                 <div className="cw-dock-group">
@@ -287,7 +289,7 @@ export function ClassCourseCanvas({
               )}
               <div className="cw-dock-group">{tools}</div>
             </div>
-          }
+          )}
           view={view}
           backLabel={backLabel}
           onBack={back ?? (() => navigate(backTo))}
@@ -298,6 +300,7 @@ export function ClassCourseCanvas({
         className="cw-map-stage"
         data-detail={view === "tree" && opened && !collapsed}
       >
+        {view === "tree" && relationControl}
         {pending ||
           (practicePlan && !total ? (
             <p className="cw-course-empty">暂无实践任务</p>

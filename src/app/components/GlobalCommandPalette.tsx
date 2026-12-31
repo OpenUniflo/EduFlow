@@ -26,6 +26,7 @@ import type { MockSession } from "@/features/auth/types";
 import { applicationServices } from "@/app/services/applicationServices";
 import { userKnowledgeAccess, globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { archiveHref } from "@/features/archive/model/atlasParams";
+import { ModalDialog } from "@/shared/ui/ModalDialog";
 import { COMMAND_PALETTE_OPEN_EVENT, type CommandPaletteOpenDetail } from "@/shared/ui/commandPaletteEvents";
 import {
   buildGlobalSearchData,
@@ -77,9 +78,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -87,6 +86,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
+      if (event.repeat) return;
       setQuery("");
       setOpen((value) => !value);
     }
@@ -105,18 +105,9 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
 
   useEffect(() => {
     if (!open) return;
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
-      window.requestAnimationFrame(() => {
-        const target = returnFocusRef.current;
-        if (target?.isConnected) target.focus();
-      });
-    };
+    return () => { document.body.style.overflow = previousOverflow; };
   }, [open]);
 
   useEffect(() => {
@@ -258,6 +249,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
   }
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -286,19 +278,6 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       activate(entries[activeIndex]);
       return;
     }
-    if (event.key === "Tab") {
-      const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("input, button:not([disabled])") ?? []);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
   }
 
   if (!open || !results || !data) return null;
@@ -308,15 +287,12 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
   const activeOptionId = activeEntry ? `${dialogId}-option-${activeIndex}` : undefined;
 
   return createPortal(
-    <div className="ef-cmdk-layer" data-cmdk-layer>
+    <ModalDialog className="ef-cmdk-layer" data-cmdk-layer onDismiss={close}
+      aria-labelledby={`${dialogId}-title`} onKeyDown={onDialogKeyDown}>
       <div className="ef-cmdk-scrim" aria-hidden="true" />
       <section
         ref={dialogRef}
         className="ef-cmdk ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-24"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${dialogId}-title`}
-        onKeyDown={onDialogKeyDown}
         data-cmdk
       >
         <h2 id={`${dialogId}-title`} className="ef-sr">全局搜索</h2>
@@ -324,7 +300,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
           <Search size={20} aria-hidden="true" />
           <label className="ef-sr" htmlFor={`${dialogId}-input`}>搜索课程、学习点、页面或操作</label>
           <input
-            ref={inputRef}
+            autoFocus
             id={`${dialogId}-input`}
             className="ef-cmdk-input"
             type="text"
@@ -389,7 +365,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
           </span>
         </footer>
       </section>
-    </div>,
+    </ModalDialog>,
     document.body
   );
 }

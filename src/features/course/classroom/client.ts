@@ -1,6 +1,20 @@
 import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "@/shared/api/apiClient";
+import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
+export function classReadProblem(reason: unknown, editing = false) {
+  if (reason instanceof ApiRequestError) {
+    if ([401, 403, 404].includes(reason.status)) return editing
+      ? "课程已不可用或编辑权限已变化，已暂停保存。请核对权限后重试。"
+      : "当前课程或任务不可用，请核对所在班级和访问权限。";
+    if (reason.status === 409) return editing
+      ? "课程版本已更新。已暂停保存，请先保留本页修改，再打开最新版本。"
+      : "课程或任务版本已变化，请重新同步后核对。";
+  }
+  return editing
+    ? "暂时无法核对编辑权限，请检查网络后重新同步。"
+    : "暂时无法读取班课信息。请检查网络后重新同步，核对提交状态。";
+}
+
 export async function classRequest<T>(
   action: string,
   params: Record<string, string> = {},
@@ -62,7 +76,7 @@ export function useClassData<T>(
   }, [enabled, action, reload]);
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
-    (["map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+    (["map-points","course-directory","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
   const [result, setResult] = useState<{
     key: string;
     data?: T;
@@ -81,7 +95,9 @@ export function useClassData<T>(
           if (live)
             setResult({
               key,
-              error: e instanceof Error ? e.message : "读取失败，请重试。",
+              error: ["mine", "delivery", "course-map", "own-submission"].includes(action)
+                ? classReadProblem(e)
+                : e instanceof Error ? e.message : "读取失败，请重试。",
             });
         });
     return () => {

@@ -1,3 +1,6 @@
+import { OutputLookup } from "./OutputLookup";
+import { Button } from "@/shared/ui/Button";
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
@@ -9,6 +12,7 @@ import {
   useMemo,
   useEffect,
   useRef,
+  useLayoutEffect,
 } from "react";
 import {
   useLocation,
@@ -90,8 +94,13 @@ export function StudentCourse({ session }: { session: MockSession }) {
   },[owner,mine.data]);
   const here = rows.find((delivery) => delivery.id === deliveryId) ?? grants.find(grant => grant.id === deliveryId);
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
+  const acceptBack = useActivationGuard(params.get("receipt"));
+  const opening = useRef<string | null>(null);
+  useLayoutEffect(() => { opening.current = null; }, [location.key]);
   const openDelivery = useCallback(
     (id: string) => {
+      if (id === activeId || id === opening.current) return;
+      opening.current = id;
       setParams(
         (previous) => {
           const next = courseParams(previous);
@@ -101,7 +110,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
         { state: location.state },
       );
     },
-    [location.state, setParams],
+    [activeId, location.state, setParams],
   );
   const data = mapQuery.data;
   const grantedRevision = grants.reduce((latest, grant) =>
@@ -137,11 +146,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
       (mine.data && !here ? "这门班级课程已不可访问。" :
         here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
     return (
-      <main className="cw-page">
-        <button onClick={() => navigate(entry.returnTo)}>
-          返回{entry.label}
-        </button>
-        <p role={error ? "alert" : "status"}>{error || "正在读取课程…"}</p>
+      <main className="cw-page cw-course-loading">
+        <section>
+          {!error && <span aria-hidden className="ef-ui-spinner" />}
+          {here && <><strong>{here.courseTitle}</strong><small>{here.className} · v{here.revision}</small></>}
+          <p role={error ? "alert" : "status"}>{error || "正在读取课程…"}</p>
+          <div>
+            <Button onClick={() => navigate(entry.returnTo)}>返回{entry.label}</Button>
+            {error && <Button variant="primary" onClick={() => { mapQuery.reload(); mine.reload(); }}>重新同步</Button>}
+          </div>
+        </section>
       </main>
     );
   }
@@ -188,7 +202,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
       { state: location.state },
     );
   }
-  function closeTask() {
+  function closeTask(event?: React.MouseEvent) {
+    if (!acceptBack(event)) return;
     setParams(courseParams(params),{replace:true,state:location.state});
   }
 
@@ -203,6 +218,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
             receiptCounts={showPoints && practice.steps.length ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length,
             } : undefined}
+            relationControl={showPoints && <OutputViewButton links={data.connections}>
+              <OutputLookup map={data.map} links={data.connections} deliveries={practice.byId} inspect={inspectPoint}/>
+            </OutputViewButton>}
             connections={outputView ? data.connections ?? [] : undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
@@ -243,7 +261,6 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             tools={
               <div className="cw-header-actions cw-class-actions">
-                {showPoints && <OutputViewButton links={data.connections}/>}
                 <label className="cw-class-version">
                   课程版本{" "}
                   <select
@@ -288,7 +305,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       {requested &&
         (active ? (
           <Suspense fallback={<p role="status">正在打开课程任务…</p>}>
-            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery}}>
+            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack}}>
             <StudentTask
               key={active.id}
               owner={owner}

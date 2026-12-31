@@ -1,5 +1,5 @@
 import {SubmittedCases} from "../practice/SubmittedCases";
-import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import { WithdrawalDialog } from "./WithdrawalDialog";
 import {deliveryActions,withdrawDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import {PracticeOutputs} from "./PracticeOutputs";
@@ -15,7 +15,7 @@ import { browserApi } from "./taskReview";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 import type { PracticeDelivery } from "./model";
 import { CaseInput, TaskBrief } from "./PublishPanel";
-import { valueSummary, Modal } from "./RatingStudio";
+import { valueSummary } from "./RatingStudio";
 
 export function ResultTask({
   owner,
@@ -41,6 +41,7 @@ export function ResultTask({
     true,
     owner,
   );
+  const withdrawing = d.history.find(row=>row.id===confirm);
   const artifact=receipt.data?.submission.artifact;
   const runs = receipt.data?.submission.runs;
   const task = receipt.data?.task ?? d.task;
@@ -226,19 +227,9 @@ export function ResultTask({
           {passed ? "查看成果" : "查看提交"}
         </button>
       </footer>
-      {confirm && (
-        <Modal
-          title={practiceWithdrawConfirmation().title}
-          close={() => setConfirm(undefined)}
-          footer={
-            <button disabled={busy} onClick={() => void act()}>
-              确认撤回
-            </button>
-          }
-        >
-          第 {d.history.length-d.history.findIndex(h=>h.id===confirm)} 次 · {practiceWithdrawConfirmation().description}
-        </Modal>
-      )}
+      {withdrawing && <WithdrawalDialog title={task.title} revision={d.revision}
+        createdAt={withdrawing.created_at} busy={busy} error={error}
+        onCancel={()=>setConfirm(undefined)} onConfirm={()=>void act()}/>}
     </main>
   );
 }

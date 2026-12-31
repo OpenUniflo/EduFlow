@@ -1,5 +1,15 @@
 /* N26b global search. Tokens and shared glass primitives only. */
+.ef-cmdk-layer::backdrop { background: transparent; }
 .ef-cmdk-layer {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: inherit;
+  box-sizing: border-box;
+  background: transparent;
   position: fixed;
   z-index: 220;
   inset: 0;

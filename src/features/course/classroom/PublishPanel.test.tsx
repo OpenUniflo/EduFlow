@@ -30,13 +30,17 @@ it("renders publication checks, blocks unreachable requirements and binds review
     expect(confirm().disabled).toBe(true);
     preview.issues=[];
     await render();
+    host.querySelector("dialog")!.scrollTop = 725;
     await act(async()=>confirm().click());
+    expect(host.querySelector("dialog")!.scrollTop).toBe(0);
     preview.digest="changed";
     await render();
     expect(host.textContent).toContain("发布内容已有变化");
     expect(confirm().disabled).toBe(true);
     expect(send).not.toHaveBeenCalled();
     await act(async()=>host.querySelector<HTMLButtonElement>("footer button")!.click());
+    expect(host.querySelector("dialog")!.scrollTop).toBe(725);
+    expect(host.querySelector<HTMLInputElement>(".cw-class-choice input")!.checked).toBe(true);
     await act(async()=>confirm().click());
     await act(async()=>confirm().click());
     expect(send).toHaveBeenCalledWith("publish",{},expect.objectContaining({digest:"changed",revision:2,taskIds:[]}));

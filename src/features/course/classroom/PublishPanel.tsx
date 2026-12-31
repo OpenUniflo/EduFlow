@@ -1,3 +1,4 @@
+import { RequestErrorDetails } from "@/shared/ui/RequestErrorDetails";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
@@ -111,6 +112,20 @@ export function PublishPanel({
     [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const editScroll = useRef<number | undefined>(undefined);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || editScroll.current === undefined) return;
+    if (review) {
+      dialog.scrollTop = 0;
+      dialog.focus({preventScroll:true});
+    } else {
+      dialog.scrollTop = editScroll.current;
+      editScroll.current = undefined;
+      reviewButton.current?.focus({preventScroll:true});
+    }
+  }, [review]);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -130,6 +145,9 @@ export function PublishPanel({
   const ready = !outdated && !issues.length && !emptyPoints.length && (tasks.length > 0 || reading);
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, preview.data?.issues ? [] : generalIds);
+  const failure = error && <RequestErrorDetails
+    message={/[一-龥]/.test(error) ? error : "暂时无法确认全部发布结果。请核对投递范围和网络后重试。"}
+    detail={error} />;
   const title = publicTarget ? "发布课程到平台" : taskId ? "布置任务给班级" : "发布课程到班级";
   const audience = preview.data?.audience;
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
@@ -210,7 +228,7 @@ export function PublishPanel({
             <label><input type="checkbox" disabled={!digest || busy} checked={!!digest && copies===digest}
               onChange={e=>confirmCopies(e.target.checked?digest:"")}/>确认公开以上内容，原件及历史记录仍留在原范围。</label>
           </>}
-          {error && <p role="alert">{error}</p>}
+          {failure}
           <footer><button onClick={close} disabled={busy}>返回修改</button>
             <button className="cw-primary" disabled={busy || pendingDraft || !digest || !publicTarget.revision ||
               (!!publicTarget.copies.length && copies!==digest)} onClick={()=>void publish()}>确认发布到平台</button></footer>
@@ -327,13 +345,14 @@ export function PublishPanel({
                 ? "每位班内学生都会收到所选任务的新待办。"
                 : "已开始的学生继续原题面，已交记录保留原版本。"}
             </p>
-            {error && <p role="alert">{error}</p>}
+            {failure}
             <footer>
               {review&&!completed.length&&<button disabled={busy} onClick={()=>confirm(undefined)}>返回修改</button>}
               <button
+                ref={reviewButton}
                 disabled={(!review && !groups.data) || pendingDraft || !ready || !targets.length || busy}
                 className="cw-primary"
-                onClick={()=>{if(review) void publish(); else {confirm({groups:groups.data?.groups??[],digest:preview.data?.digest}); dialogRef.current?.scrollTo?.({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
+                onClick={()=>{if(review) void publish(); else {editScroll.current = dialogRef.current?.scrollTop; confirm({groups:groups.data?.groups??[],digest:preview.data?.digest});}}}
               >
                 {!review?"核对投递信息":busy ? "正在发布…" : completed.length ? "继续发布剩余班级" : taskId ? "确认布置" : "确认发布"}
               </button>

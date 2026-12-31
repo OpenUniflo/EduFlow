@@ -20,7 +20,7 @@ export function SceneZoomToolbar({
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
-  onFront: () => void;
+  onFront?: () => void;
   className?: string;
 }) {
   return (
@@ -30,7 +30,7 @@ export function SceneZoomToolbar({
       <button type="button" onClick={onZoomIn} disabled={disabled} aria-label="放大"><Plus size={16} aria-hidden /></button>
       <i className="ef-scene-zoom-div" aria-hidden />
       <button type="button" className="ef-scene-zoom-wide" onClick={onFit} disabled={disabled} aria-label="适配全图"><Maximize2 size={15} aria-hidden /><span className="ef-scene-zoom-label">适配全图</span></button>
-      <button type="button" className="ef-scene-zoom-wide" onClick={onFront} disabled={disabled} aria-label="回正面"><RotateCcw size={15} aria-hidden /><span className="ef-scene-zoom-label">回正面</span></button>
+      {onFront && <button type="button" className="ef-scene-zoom-wide" onClick={onFront} disabled={disabled} aria-label="回正面"><RotateCcw size={15} aria-hidden /><span className="ef-scene-zoom-label">回正面</span></button>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "@/features/learning/micro/MicroCompletionOffer";
 import type { ActivityChoice } from "@/features/learning/micro/useActivityOffer";
@@ -41,6 +42,7 @@ export type InlineMicroProps = {
  * MicroLearningRepository and expand to the immersive route in place.
  */
 export function InlineMicro({ path, knowledgeId, courseId, session, surface, hideHeader = false, onCompleted, onClose, onContext, formControls, onFormChange, onStepChange, onContentChange }: InlineMicroProps) {
+  const acceptStepAction = useActivationGuard();
   const navigate = useNavigate();
   const launched=useLocation().state?.activityChoice as ActivityChoice | undefined;
   const choice=launched?.pathId===path.id ? launched : undefined;
@@ -227,7 +229,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
     if (reviewUnit && reviewStep) {
       const previous = previousMicroReviewStep(path, reviewing);
       const next = nextMicroReviewStep(path, reviewing);
-      const reviewBody = <MicroStepPanel choiceId={choice?.eventId} contextCourseId={courseId}
+      const reviewBody = <MicroStepPanel acceptStepAction={acceptStepAction} choiceId={choice?.eventId} contextCourseId={courseId}
         key={`review:${path.id}:${reviewUnit.id}:${reviewStep.id}`}
         path={path}
         unitId={reviewUnit.id}
@@ -300,7 +302,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
   const body = <div ref={stepRegionRef} className={`ef-home-micro ${panel ? "is-panel" : "is-inline"}${panel && complex ? " is-panel-complex" : ""}`}>
     {error ? <p className="ef-home-micro-error" role="alert">{error}</p> : null}
     {panel && complex ? <div className="ef-home-micro-rail"><MicroUnitRail path={path} currentUnitId={displayedUnit?.id ?? currentUnit?.id} repository={applicationServices.microLearningRepository} /></div> : null}
-    {displayedUnit && displayedStep ? <MicroStepPanel choiceId={choice?.eventId} contextCourseId={courseId} key={`home:${path.id}:${displayedUnit.id}:${displayedStep.id}`} path={path} unitId={displayedUnit.id} step={displayedStep} repository={applicationServices.microLearningRepository} session={session} review={false} active busy={busy} previous={null} footerMount={panel ? footerMount : null} progressLabel={progressLabel} inlineFormActions={inlineFormActions} onFeedbackShown={onContentChange} onBack={() => undefined} onNext={() => setPinned(null)} onReturn={() => undefined} onComplete={complete} /> : <p className="ef-home-micro-error">该小练习内容尚未完整发布。</p>}
+    {displayedUnit && displayedStep ? <MicroStepPanel acceptStepAction={acceptStepAction} choiceId={choice?.eventId} contextCourseId={courseId} key={`home:${path.id}:${displayedUnit.id}:${displayedStep.id}`} path={path} unitId={displayedUnit.id} step={displayedStep} repository={applicationServices.microLearningRepository} session={session} review={false} active busy={busy} previous={null} footerMount={panel ? footerMount : null} progressLabel={progressLabel} inlineFormActions={inlineFormActions} onFeedbackShown={onContentChange} onBack={() => undefined} onNext={() => setPinned(null)} onReturn={() => undefined} onComplete={complete} /> : <p className="ef-home-micro-error">该小练习内容尚未完整发布。</p>}
   </div>;
 
   if (panel) return panelShell(body);

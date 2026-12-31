@@ -1,3 +1,5 @@
+import { Button } from "@/shared/ui/Button";
+import { X } from "lucide-react";
 import { pointLabel } from "../classroom/labels";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
@@ -183,7 +185,10 @@ export function TeachingCatalog({
           }}
         >
           <form onSubmit={save}>
-            <h2 id="course-create-title">创建课程</h2>
+            <header className="ef-create-heading">
+              <h2 id="course-create-title">创建课程</h2>
+              <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭创建课程" disabled={busy} onClick={() => dialog.current?.close()}><X size={18} /></Button>
+            </header>
             <label>
               课程名称
               <input name="title" required maxLength={180} autoFocus />
@@ -195,17 +200,10 @@ export function TeachingCatalog({
             {error && <p role="alert">{error}</p>}
             <footer>
               <Link to="/teaching/create">辅助建课</Link>
-              <button
-                type="button"
-                className="ef-ui-btn ef-ui-btn--secondary"
-                disabled={busy}
-                onClick={() => dialog.current?.close()}
-              >
-                取消
-              </button>
-              <button disabled={busy} className="ef-ui-btn ef-ui-btn--primary">
+              <Button disabled={busy} onClick={() => dialog.current?.close()}>取消</Button>
+              <Button type="submit" disabled={busy} variant="primary">
                 {busy ? "正在创建…" : "创建课程"}
-              </button>
+              </Button>
             </footer>
           </form>
         </dialog>
