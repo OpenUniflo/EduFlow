@@ -20,6 +20,12 @@ const data: GlobalSearchData = {
 };
 
 describe("global search model", () => {
+  it("targets the requested section without exposing protected pages", () => {
+    expect(filterGlobalSearch(data, "隐私").pages.items[0]?.path).toBe("/settings#settings-privacy");
+    expect(filterGlobalSearch(data, "设置").pages.items[0]?.path).toBe("/settings");
+    expect(filterGlobalSearch(data, "知识领域").pages.items.find(page => page.id === "admin")?.path).toBe("/admin?tab=domains");
+    expect(filterGlobalSearch({ ...data, pages: buildPageSearchItems(null) }, "隐私").pages.items).toHaveLength(0);
+  });
   it("keeps page results permission-aware", () => {
     expect(buildPageSearchItems(null).map((page) => page.id)).toEqual(["home", ...(atlasEnabled ? ["archive"] : [])]);
     expect(buildPageSearchItems({ role: "student", capabilities: [] }).map((page) => page.id)).toEqual(["home", ...(atlasEnabled ? ["archive"] : []), "works", "records", "settings"]);

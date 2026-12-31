@@ -22,8 +22,9 @@ describe("P1 route redirect table", () => {
   });
   it("moves System to Admin and keeps query context", () => {
     expect(resolveLegacyRoute("/system", "")).toBe("/admin");
-    expect(resolveLegacyRoute("/system/domains", "?domainId=d1")).toBe("/admin?domainId=d1");
-    expect(resolveLegacyRoute("/admin/domains", "?nodeId=k1")).toBe("/admin?nodeId=k1");
+    expect(resolveLegacyRoute("/system/domains", "?domainId=d1")).toBe("/admin?domainId=d1&tab=domains");
+    expect(resolveLegacyRoute("/admin/domains", "?nodeId=k1")).toBe("/admin?nodeId=k1&tab=domains");
+    expect(resolveLegacyRoute("/admin/domains/", "?tab=users&tab=other")).toBe("/admin?tab=domains");
   });
   it("retires messages and keeps the old teaching alias", () => {
     expect(resolveLegacyRoute("/messages", "")).toBe("/");

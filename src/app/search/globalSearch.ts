@@ -1,3 +1,4 @@
+import { settingsSections } from "@/features/settings/settingsSections";
 import { atlasEnabled } from "@/shared/atlasVisibility";
 import type { MockSession } from "@/features/auth/types";
 import { canManageCourses, canManageKnowledgeDomains } from "@/features/auth/capabilities";
@@ -86,7 +87,7 @@ const PAGE_DEFINITIONS: Array<PageSearchItem & { requiresSession?: boolean; requ
   { id: "archive", title: "地图", path: "/archive", keywords: ["archive", "知识图谱", "知识", "星图", "我的地图"], requiresSession: false },
   { id: "works", title: "作品", path: "/works", keywords: ["works", "工作流", "实践", "提交"], requiresSession: true },
   { id: "records", title: "记录", path: "/records", keywords: ["records", "活动", "时间线"], requiresSession: true },
-  { id: "settings", title: "设置", path: "/settings", keywords: ["settings", "账户", "通知", "隐私"], requiresSession: true },
+  { id: "settings", title: "设置", path: "/settings", keywords: ["settings", ...settingsSections.map(item => item.label)], requiresSession: true },
   { id: "teaching", title: "教学 · 课程管理", path: "/teaching", keywords: ["teaching", "课程", "教师"], requiresSession: true, requiresTeaching: true },
   { id: "admin", title: "管理 · 用户与角色", path: "/admin", keywords: ["admin", "管理", "知识领域", "用户", "角色"], requiresSession: true, requiresAdmin: true }
 ];
@@ -347,7 +348,13 @@ function rankGroup<T extends { title: string; keywords: string[]; updatedAt?: st
 export function filterGlobalSearch(data: GlobalSearchData, rawQuery: string, limits: Partial<Record<"pages" | "courses" | "knowledge" | "actions", number>> = {}): GlobalSearchResults {
   const query = rawQuery.trim();
   const ranked = {
-    pages: rankGroup(data.pages, query),
+    pages: rankGroup(data.pages.map(page => {
+      if (!query) return page;
+      if (page.id === "admin" && query.includes("知识领域")) return { ...page, path: "/admin?tab=domains", title: "管理 · 知识领域" };
+      if (page.id !== "settings") return page;
+      const section = settingsSections.find(item => query.includes(item.label));
+      return section ? { ...page, path: page.path + "#" + section.target, title: "设置 · " + section.label } : page;
+    }), query),
     courses: rankGroup(data.courses, query),
     knowledge: rankGroup(data.knowledge, query),
     actions: rankGroup(data.actions, query)

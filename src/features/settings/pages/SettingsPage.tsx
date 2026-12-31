@@ -5,7 +5,9 @@ import type { FileRef } from "@/features/workflow/domain/v2/files";
 import { BrowserModelSettingsCard } from "./BrowserModelSettingsCard";
 import { browserModels } from "@/shared/browser/release";
 import { LearningDataConsent } from "./LearningDataConsent";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { settingsSections } from "../settingsSections";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Bell, KeyRound, Lock, MonitorSmartphone, Search, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthContext";
 import { roleLabel } from "@/features/auth/roles";
@@ -16,14 +18,7 @@ import { validateDisplayName, validatePasswordChange } from "../model/settingsFo
 import type { ProfileVisibility, SettingsPreview } from "../model/settingsPreview";
 import "./settingsPage.css";
 
-type SettingsCategory = "account" | "model" | "notifications" | "privacy";
-
-const CATEGORIES: Array<{ id: SettingsCategory; label: string; icon: typeof UserRound }> = [
-  { id: "account", label: "账户", icon: UserRound },
-  ...(browserModels ? [{ id: "model" as const, label: "AI 模型", icon: Sparkles }] : []),
-  { id: "notifications", label: "通知", icon: Bell },
-  { id: "privacy", label: "隐私", icon: ShieldCheck }
-];
+const sectionIcons = { account: UserRound, model: Sparkles, notifications: Bell, privacy: ShieldCheck };
 
 const VISIBILITY_OPTIONS: Array<{ value: ProfileVisibility; label: string; description: string }> = [
   { value: "private", label: "仅自己", description: "默认" },
@@ -52,10 +47,12 @@ export type SettingsPageProps = {
 
 export function SettingsPage({ session, preview, onDisplayNameChange }: SettingsPageProps) {
   const { changePassword } = useAuth();
-  const [active, setActive] = useState<SettingsCategory>(() => browserModels && window.location.hash === "#browser-model-settings" ? "model" : "account");
-  const accountRef = useRef<HTMLElement>(null);
-  const notificationsRef = useRef<HTMLElement>(null);
-  const privacyRef = useRef<HTMLElement>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const section = settingsSections.find(item => "#" + item.target === location.hash);
+  const active = section?.id ?? "account";
+  const passwordForm = useRef<HTMLFormElement>(null);
+  const passwordButton = useRef<HTMLButtonElement | null>(null);
   const [displayName, setDisplayName] = useState(session.name);
   const [nameDraft, setNameDraft] = useState(session.name);
   const [nameEditing, setNameEditing] = useState(false);
@@ -80,13 +77,21 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
   const role = roleLabel(session.role);
   const emailVerified = Boolean(session.emailVerified);
 
-  function jumpTo(category: SettingsCategory) {
-    setActive(category);
-    const target = category === "model" ? document.getElementById("browser-model-settings")
-      : category === "account" ? accountRef.current : category === "notifications" ? notificationsRef.current : privacyRef.current;
-    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    target?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-  }
+  useLayoutEffect(() => {
+    if (!section) return;
+    const target = document.getElementById(section.target);
+    target?.focus({ preventScroll: true });
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
+  }, [section, location.key]);
+
+  useLayoutEffect(() => {
+    const target = passwordOpen ? passwordForm.current?.querySelector("input") : passwordButton.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    (passwordForm.current ?? target).scrollIntoView({ behavior: "instant", block: passwordOpen ? "start" : "nearest" });
+    if (!passwordOpen) passwordButton.current = null;
+  }, [passwordOpen]);
 
   async function saveDisplayName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -172,10 +177,10 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
 
       <div className="ef-set-grid">
         <nav className="ef-set-rail" aria-label="设置分类">
-          {CATEGORIES.filter(category=>category.id!=="notifications"||showSocialPreview()).map((category) => {
-            const Icon = category.icon;
+          {settingsSections.map((category) => {
+            const Icon = sectionIcons[category.id];
             return (
-              <button key={category.id} type="button" className={active === category.id ? "is-on" : ""} aria-current={active === category.id ? "true" : undefined} onClick={() => jumpTo(category.id)}>
+              <button key={category.id} type="button" className={active === category.id ? "is-on" : ""} aria-current={active === category.id ? "true" : undefined} onClick={() => navigate({ search: location.search, hash: "#" + category.target }, { replace: true, preventScrollReset: true })}>
                 <Icon size={17} aria-hidden />
                 {category.label}
               </button>
@@ -186,7 +191,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
         <div className="ef-set-content">
           {browserModels ? <BrowserModelSettingsCard key={session.userId} accountId={session.userId} /> : null}
           {deployment.workflowFileMode === "local" && <LocalFiles key={"files-" + session.userId} account={session.userId}/>}
-          <Card ref={accountRef} className="ef-set-card" id="settings-account" aria-labelledby="settings-account-title">
+          <Card tabIndex={-1} className="ef-set-card" id="settings-account" aria-labelledby="settings-account-title">
             <div className="ef-set-card-head">
               <h2 id="settings-account-title">账户</h2>
               <span>登录方式与角色</span>
@@ -197,7 +202,15 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
                 <b>{displayName}</b>
                 <span>{session.email} · {role}</span>
               </div>
-              <Button size="32" variant="secondary" icon={<KeyRound size={14} aria-hidden />} onClick={() => { setPasswordOpen((value) => !value); setPasswordError(""); setPasswordStatus(""); }}>
+              <Button size="32" variant="secondary" icon={<KeyRound size={14} aria-hidden />} aria-expanded={passwordOpen}
+                aria-controls={passwordOpen ? "settings-password-form" : undefined} disabled={changingPassword}
+                onClick={event => {
+                  if (passwordOpen) return cancelPasswordEdit();
+                  passwordButton.current = event.currentTarget;
+                  setPasswordOpen(true);
+                  setPasswordError("");
+                  setPasswordStatus("");
+                }}>
                 修改密码
               </Button>
             </div>
@@ -232,7 +245,13 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
             {nameStatus ? <p className="ef-set-status" role="status">{nameStatus}</p> : null}
             {passwordStatus ? <p className="ef-set-status" role="status">{passwordStatus}</p> : null}
             {passwordOpen ? (
-              <form className="ef-set-password" onSubmit={submitPassword} aria-label="修改密码">
+              <form ref={passwordForm} id="settings-password-form" className="ef-set-password" onSubmit={submitPassword} aria-label="修改密码"
+                onKeyDown={event => {
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing || changingPassword) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelPasswordEdit();
+                }}>
                 <div className="ef-set-subhead"><b>修改密码</b><span>先用当前密码重新验证身份</span></div>
                 <div className="ef-set-password-fields">
                   <TextField label="当前密码" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => { setCurrentPassword(event.target.value); setPasswordError(""); }} required />
@@ -241,7 +260,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
                 </div>
                 {passwordError ? <p className="ef-set-error" role="alert">{passwordError}</p> : null}
                 <div className="ef-set-form-actions">
-                  <Button size="32" variant="ghost" onClick={cancelPasswordEdit}>取消</Button>
+                  <Button size="32" variant="ghost" disabled={changingPassword} onClick={cancelPasswordEdit}>取消</Button>
                   <Button size="32" variant="primary" type="submit" loading={changingPassword}>更新密码</Button>
                 </div>
               </form>
@@ -265,7 +284,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
             </div>
           </Card>
 
-          <Card ref={notificationsRef} className="ef-set-card" id="settings-notifications" aria-labelledby="settings-notifications-title" data-preview="sample">
+          <Card tabIndex={-1} className="ef-set-card" id="settings-notifications" aria-labelledby="settings-notifications-title" data-preview="sample">
             <div className="ef-set-card-head">
               <h2 id="settings-notifications-title">通知</h2>
               <PreviewBadge />
@@ -310,7 +329,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
             </div>
           </Card>
           </>}
-          <Card ref={privacyRef} className="ef-set-card" id="settings-privacy" aria-labelledby="settings-privacy-title">
+          <Card tabIndex={-1} className="ef-set-card" id="settings-privacy" aria-labelledby="settings-privacy-title">
             <div className="ef-set-card-head"><h2 id="settings-privacy-title">隐私</h2></div>
             <LearningDataConsent />
           </Card>

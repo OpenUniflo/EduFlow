@@ -169,7 +169,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
   </>;
 
   return (
-    <Card className="ef-set-card ef-set-model-card" id="browser-model-settings" aria-labelledby="browser-model-settings-title">
+    <Card tabIndex={-1} className="ef-set-card ef-set-model-card" id="browser-model-settings" aria-labelledby="browser-model-settings-title">
       <div className="ef-set-card-head">
         <h2 id="browser-model-settings-title">AI 模型</h2>
         <span>用于对话、工作流和个人评价</span>

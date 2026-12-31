@@ -20,7 +20,10 @@ export function resolveLegacyRoute(pathname: string, search: string) {
   else if (pathname === "/workflows" || pathname === "/workflows/") target = "/works";
   else if (pathname.startsWith("/workflows/")) target = `/works${pathname.slice("/workflows".length)}`;
   else if (pathname === "/messages" || pathname.startsWith("/messages/")) target = "/";
-  else if (pathname === "/admin/domains") target = "/admin";
+  else if (/^\/(admin|system)\/domains\/?$/.test(pathname)) {
+    target = "/admin";
+    params.set("tab", "domains");
+  }
   else if (pathname === "/system" || pathname.startsWith("/system/")) target = "/admin";
   else if (pathname === "/course-management") target = "/teaching";
   else if (pathname === "/profile" || pathname.startsWith("/profile/")) {

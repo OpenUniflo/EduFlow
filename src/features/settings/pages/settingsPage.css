@@ -126,6 +126,15 @@
   scroll-margin-top: var(--sp-24);
 }
 
+.ef-set-card[tabindex]:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: var(--sp-4);
+}
+
+.ef-set-password :is(input, button) {
+  scroll-margin-block: var(--sp-16);
+}
+
 .ef-set-card-head {
   display: flex;
   align-items: flex-start;
@@ -258,6 +267,7 @@
 }
 
 .ef-set-password {
+  scroll-margin-top: var(--sp-12);
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
@@ -347,6 +357,9 @@
 }
 
 @media (max-width: 900px) {
+  /* Settings has no floating Assistant. Leave room only for the visible rail. */
+  html:has(.ef-set-page) { scroll-padding-bottom: var(--ef-mobile-nav-clearance); }
+
   .ef-set-grid {
     grid-template-columns: minmax(0, 1fr);
   }
