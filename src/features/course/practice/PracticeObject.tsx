@@ -1,4 +1,4 @@
-import {PracticeConfirmDialog} from "./PracticeConfirmDialog";
+import {PracticeConfirmDialog,useSubmitConfirmation} from "./PracticeConfirmDialog";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import {adviceKey,adviceOrigin,assignedPracticePlaces,platformNextPractice,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "../path/platformNextPractice";
 import {verifyCaseHistory} from "./verifyCaseHistory";
@@ -427,7 +427,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   const [resultLoaded, setResultLoaded] = useState(false);
   const [resultError, setResultError] = useState("");
   const [readError,setReadError]=useState<"unavailable"|"retry">();
-  const [confirming, setConfirming] = useState(false);
+  const {confirming,setSubmitTrigger,cancelSubmit}=useSubmitConfirmation();
   const [frozen,setFrozen]=useState<{payload:AssignmentResponse;inputs?:Record<string,string>}>();
   const [evaluator, setEvaluator] = useState<PracticeEvaluator>(aiAvailable ? "ai" : "teacher");
   const [busy, setBusy] = useState(false);
@@ -598,7 +598,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     setEarlier([]);
     setDraft(emptyDraft);
     setRestoredDraft(emptyDraft);
-    setConfirming(false);
+    setSubmitTrigger(null);
     const restore = async () => {
       try {
         const saved = browserFirstRelease ? await readAccountData<PracticeDraft>(session.userId, draftKey) : undefined;
@@ -617,7 +617,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     };
     void restore();
     return () => { active = false; };
-  }, [draftKey, prefix, legacy, session.userId]);
+  }, [draftKey, prefix, legacy, session.userId, setSubmitTrigger]);
 
   // Only the explicit “补充后再交” navigation requests a prefill. Never put
   // an answer in the URL or navigation state. The destination verifies both
@@ -688,14 +688,14 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       if(confirming && busy || withdrawingAttemptId || repeatSwitch && startingRevision)return;
       // Match the overlay render priority so Escape closes the layer on top.
       if (workPicker) setWorkPicker(false);
-      else if (confirming) setConfirming(false);
+      else if (confirming) cancelSubmit();
       else if (withdrawCandidateId) setWithdrawCandidateId(null);
       else if (repeatSwitch) setRepeatSwitch(null);
       else setPreviewOpen(false);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, confirming, previewOpen, repeatSwitch, startingRevision, withdrawCandidateId, withdrawingAttemptId, workPicker]);
+  }, [busy, cancelSubmit, confirming, previewOpen, repeatSwitch, startingRevision, withdrawCandidateId, withdrawingAttemptId, workPicker]);
 
   useEffect(() => {
     if (!repeatAttemptId || actionRunId || !assignment) return;
@@ -981,14 +981,14 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       return structuredClone({payload,inputs:outputScope?linked.submission.inputs:undefined});
   }
 
-  async function previewSubmission(confirm:boolean){
+  async function previewSubmission(trigger?:HTMLButtonElement){
     if(busy || !ready || requestedAttemptId)return;
     setBusy(true);setError("");setFrozen(undefined);
     try {
       if(outputScope)await linked.submission.verify(definitionOnly?activeWork:workflowRun?.workflowId);
       const next=await freezeSubmission();
       setFrozen(next);
-      if(confirm)setConfirming(true);
+      if(trigger)setSubmitTrigger(trigger);
       else setPreviewOpen(true);
     } catch(error) {
       setError(error instanceof Error?error.message:"无法核对提交内容，请重试。");
@@ -1054,7 +1054,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       showSavedResult(loaded, beginEvaluation);
       setRevisionBase(null);
       setEditingAttemptNumber(undefined);
-      setConfirming(false);
+      setSubmitTrigger(null);
       await refreshLearnerState(session.userId).catch(() => undefined);
       if (liveEditor.current && beginEvaluation) await runEvaluation(submitted.attemptId);
     } catch (submitError) {
@@ -1151,7 +1151,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       setRevisionBase(previous);
       setEditingAttemptNumber((previous.attemptNumber ?? latestAttemptNumber ?? 1) + 1);
       setEvaluator(previousEvaluator);
-      setResult(null); setResultError(""); setConfirming(false); setPreviewOpen(false);
+      setResult(null); setResultError(""); setSubmitTrigger(null); setPreviewOpen(false);
       setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0); setNextStep(null);
     } catch (againError) {
       if (againError instanceof ApiRequestError && againError.status >= 400 && againError.status < 500)
@@ -1239,7 +1239,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     <SelectedInputs selected={linked.submission.selected} definitionOnly={definitionOnly || selectedResults}/>
   </>;
 
-  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready || !frozen} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
+  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready || !frozen} onCancel={cancelSubmit} onConfirm={() => void submit()}>
     {submissionItems}
     <p className="ef-practice-warning" role="note"><AlertTriangle size={15} aria-hidden="true" />提交内容会保存为只读记录；交错了可以撤回这次提交，再重新提交。</p>
     {evaluatorSection("confirmation")}
@@ -1626,13 +1626,13 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       <Button variant="primary" size="32" onClick={()=>navigate(practiceDestination({kind:"platform",courseId,assignmentId})+
         (actionRunId?"?actionRunId="+encodeURIComponent(actionRunId):""))}>返回任务</Button></div></div>;
     if (viewState === "disabled") return <div className="ef-practice-footer"><span>只读 · 不会保存</span><div><Button variant="secondary" onClick={onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`))}>返回课程</Button></div></div>;
-    if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={() => void previewSubmission(true)}>提交冻结版本</Button></div></div>;
+    if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={event => void previewSubmission(event.currentTarget)}>提交冻结版本</Button></div></div>;
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
       const resultStatus = `正式结果 · ${resultView?.label ?? "只读"}`;
       return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={() => void practiceAgain()} loading={startingRevision} disabled={busy || !!conflict}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
-    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => void previewSubmission(false)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => void previewSubmission(true)}>提交<ArrowRight size={14} /></Button></div></div>;
+    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => void previewSubmission()} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={event => void previewSubmission(event.currentTarget)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();
 
   const withdrawnResult=result&&attemptHistory.some(h=>h.attemptId===result.attemptId&&h.withdrawn);

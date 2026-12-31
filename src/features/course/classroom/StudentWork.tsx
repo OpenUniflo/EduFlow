@@ -5,7 +5,7 @@ import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./p
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import {inspectWork,openOutputWorkflow,verifyWorkChoice} from "./taskReview";
-import {PracticeConfirmDialog,PracticeDialog} from "../practice/PracticeConfirmDialog";
+import {PracticeConfirmDialog,PracticeDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -122,7 +122,6 @@ function TaskWorkspace({
   const [draft, setDraft] = useState<StoredPracticeDraft>(),
     [active, setActive] = useState<Selection>(),
     [inspect, openRun] = useState<PracticeRun>(),
-    [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [workPicker, setWorkPicker] = useState(false),
@@ -132,6 +131,7 @@ function TaskWorkspace({
     [currentWorkRefresh, setCurrentWorkRefresh] = useState(0),
     [withdrawCandidateId, setWithdrawCandidateId] = useState<string>(),
     [withdrawingId, setWithdrawingId] = useState<string>();
+  const {confirming,setSubmitTrigger,cancelSubmit}=useSubmitConfirmation();
   const detailTrigger = useRef<HTMLElement | null>(null);
   const detailRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -346,7 +346,7 @@ function TaskWorkspace({
       setError((e as Error).message);
     }
   }
-  async function previewWork() {
+  async function previewWork(trigger:HTMLButtonElement) {
     if (!canSubmit || busy) return;
     setBusy(true);
     setError("");
@@ -354,7 +354,7 @@ function TaskWorkspace({
       const id=await ensureWorkflowId();
       await linked.submission.verify(id);
       setArtifact(undefined);
-      setConfirm(true);
+      setSubmitTrigger(trigger);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -369,7 +369,7 @@ function TaskWorkspace({
       const {inputs}=linked.submission;
       await verifyPreview(task,artifact,{owner,runs,inputs,deliveryId:d.id,releaseId:d.releaseId});
       await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:await submissionRun(runs,artifact,inputs));
-      setConfirm(false);
+      setSubmitTrigger(null);
       refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -567,7 +567,7 @@ function TaskWorkspace({
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
           <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : classroomSubmissionLabel(task))}</strong>
-          <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>void previewWork()}>{history.length?"重新提交":"提交作业"}</button></div> :
+          <button className="cw-primary" disabled={!canSubmit||busy} onClick={event=>void previewWork(event.currentTarget)}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
       {inspect && mutable && (
@@ -586,11 +586,11 @@ function TaskWorkspace({
           <FrozenRunViewer run={inspect} context={task.title+" · "+(task.cases.find(c=>c.id===inspect.caseId)?.name??"选中的运行")} />
         </article>
       )}
-      {confirm && <PracticeConfirmDialog native title="确认提交作业"
+      {confirming && <PracticeConfirmDialog native title="确认提交作业"
         kicker={d.className+" · 题面 v"+d.revision+" · 第 "+(history.length+1)+" 次提交"}
         description={"以下内容将提交给教师批阅。"+classroomSubmissionLabel(task)}
         cancelLabel="返回检查" confirmLabel="确认提交" busy={busy} confirmDisabled={!canSubmit || !artifact}
-        onCancel={()=>setConfirm(false)} onConfirm={()=>void submit()}>
+        onCancel={cancelSubmit} onConfirm={()=>void submit()}>
         <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
         {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
         {error && <p role="alert">{error}</p>}

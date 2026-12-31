@@ -1,4 +1,4 @@
-import {useLayoutEffect,useId,useRef,type ReactNode} from "react";
+import {useCallback,useLayoutEffect,useId,useRef,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {Button} from "@/shared/ui/Button";
 import "./practice.css";
@@ -16,6 +16,23 @@ export function PracticeDialog({label,close,children,className=""}:{label:string
     onCancel={event=>{event.preventDefault();close();}}>
     {children}
   </dialog>,document.body);
+}
+
+// Async verification temporarily disables the submit button, so showModal
+// may see the body as its opener. Restore the actual trigger only on cancel.
+export function useSubmitConfirmation() {
+  const [trigger,setSubmitTrigger]=useState<HTMLButtonElement | null>(null);
+  const returnFocus=useRef<HTMLButtonElement | null>(null);
+  const cancelSubmit=useCallback(()=>{
+    returnFocus.current=trigger;
+    setSubmitTrigger(null);
+  },[trigger]);
+  useLayoutEffect(()=>{
+    const button=returnFocus.current;
+    returnFocus.current=null;
+    if(!trigger && button?.isConnected && !button.disabled)button.focus({preventScroll:true});
+  },[trigger]);
+  return {confirming:!!trigger,setSubmitTrigger,cancelSubmit};
 }
 
 /** The caller owns the frozen object, validation and command. */
