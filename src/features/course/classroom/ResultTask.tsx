@@ -1,6 +1,7 @@
 import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import {deliveryActions,withdrawDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import {PracticeOutputs} from "./PracticeOutputs";
@@ -16,7 +17,7 @@ import { browserApi } from "./taskReview";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 import type { PracticeDelivery } from "./model";
 import { CaseInput, TaskBrief } from "./PublishPanel";
-import { valueSummary, Modal } from "./RatingStudio";
+import { valueSummary } from "./RatingStudio";
 
 export function ResultTask({
   owner,
@@ -234,19 +235,9 @@ export function ResultTask({
           {passed ? "查看成果" : "查看提交"}
         </button>
       </footer>
-      {confirm && (
-        <Modal
-          title={practiceWithdrawConfirmation().title}
-          close={() => setConfirm(undefined)}
-          footer={
-            <button disabled={busy} onClick={() => void act()}>
-              确认撤回
-            </button>
-          }
-        >
-          第 {d.history.length-d.history.findIndex(h=>h.id===confirm)} 次 · {practiceWithdrawConfirmation().description}
-        </Modal>
-      )}
+      {confirm && <PracticeConfirmDialog native
+        {...practiceWithdrawConfirmation(d.history.length-d.history.findIndex(h=>h.id===confirm))}
+        cancelLabel="保留提交" confirmLabel="确认撤回" busy={busy} onCancel={()=>setConfirm(undefined)} onConfirm={()=>void act()}/>}
     </main>
   );
 }

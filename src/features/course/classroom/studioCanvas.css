@@ -317,36 +317,6 @@
   }
 }
 
-.cw-publish-dialog .cw-release-overview {
-  display: grid;
-  gap: var(--sp-4);
-  margin-block: var(--sp-16);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  padding: var(--sp-16);
-  border-radius: var(--r-12);
-}
-.cw-publish-dialog .cw-release-group {
-  margin-block: var(--sp-20);
-  padding-top: var(--sp-16);
-  border-top: 1px solid var(--line);
-}
-.cw-release-group :is(h3, ul, p) { margin: 0; padding: 0; }
-.cw-release-group p, .cw-release-group small {
-  display: block;
-  color: var(--muted);
-  font-size: var(--fs-13);
-  margin-top: var(--sp-4);
-}
-.cw-release-group li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12);
-  padding-top: var(--sp-12);
-}
-.cw-release-group li button { flex: none; }
-
 /* Both assignment kinds use the same dialog frame and fixed actions. */
 .cw-task-scroll .cw-practice-fields {
   display: grid;

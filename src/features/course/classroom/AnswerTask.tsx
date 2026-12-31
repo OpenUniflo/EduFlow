@@ -3,8 +3,8 @@ import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import {PracticeDialog,PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { parsePracticeDraft } from "../practice/practiceDraftStorage";
 import { Link } from "react-router-dom";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
@@ -20,6 +20,7 @@ import { classRequest, statusText } from "./client";
 import type { PracticeDelivery } from "./model";
 import { TaskBrief } from "./PublishPanel";
 import { receiptUrl } from "./receiptLinks";
+import { TaskRound } from "./TaskRound";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
 type Draft = {note:string;link:string;linkedWork?:WorkSelection};
@@ -30,19 +31,6 @@ function readDraft(key:string):Draft {
     if (saved) return {note:saved.note,link:saved.link,linkedWork:saved.linkedWork};
   } catch { /* A private tab may disallow storage. */ }
   return {note:"",link:""};
-}
-
-function WorkDialog({label,close,children}:{label:string;close():void;children:ReactNode}) {
-  const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const element=dialog.current!;
-    element.showModal();
-    return ()=>element.close();
-  },[]);
-  return createPortal(<dialog ref={dialog} className="cw-card cw-example-dialog" aria-label={label}
-    onCancel={event=>{event.preventDefault();close();}}>
-    {children}
-  </dialog>,document.body);
 }
 
 export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;close():void}) {
@@ -113,7 +101,8 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
 
   return <main className="cw-page"><article className="cw-answer">
     <button onClick={close}>返回课程</button>
-    <p>{d.className} · 题面 v{d.revision} · {statusText(latest?.status,d.started)}</p>
+    <p>{d.className}</p>
+    <TaskRound delivery={d}/>
     <h1>{task.title}</h1>
     <section className="cw-card"><TaskBrief task={task}/></section>
     <PracticeOutputs owner={owner} d={d} linked={linked} onSelect={editable && d.started ? (input,item,body)=>{
@@ -150,33 +139,28 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>link.input).join("、")}</p>}
         <button className="cw-primary" disabled={busy || !linked.actions.canSubmit || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
       </form>)}
-    {editable && picker==="pick" && <WorkDialog label="从我的作品选择" close={()=>setPicker(undefined)}>
+    {editable && picker==="pick" && <PracticeDialog label="从我的作品选择" close={()=>setPicker(undefined)}>
       <AnswerWorkPicker embedded title={task.title} choose={choose} close={()=>setPicker(undefined)}/>
-    </WorkDialog>}
+    </PracticeDialog>}
     {editable && picker==="create" && <CreateAnswerWork close={()=>setPicker(undefined)} choose={choose} fail={setError}/>}
-    {preview && editable && <WorkDialog label="确认提交回答" close={()=>{if(!busy)setPreview(undefined);}}>
-      <section>
-        <h2>确认提交这份回答给教师批阅？</h2>
-        <p className="cw-answer-text">{preview.text}</p>
-        <LinkedWorkDetails work={preview.linkedWork} preview/>
-        <SelectedInputs selected={linked.selected}/>
-        {error && <p role="alert">{error}</p>}
-        <footer>
-          <button disabled={busy} onClick={()=>setPreview(undefined)}>返回修改</button>
-          <button className="cw-primary" disabled={busy || !linked.actions.canSubmit} onClick={()=>void act(()=>submit(preview))}>确认提交</button>
-        </footer>
-      </section>
-    </WorkDialog>}
+    {preview && editable && <PracticeConfirmDialog native title="确认提交这份回答给教师批阅？"
+      kicker={task.title+" · 题面 v"+d.revision} cancelLabel="返回修改" confirmLabel="确认提交" busy={busy}
+      confirmDisabled={!linked.actions.canSubmit} onCancel={()=>setPreview(undefined)} onConfirm={()=>void act(()=>submit(preview))}>
+      <p className="cw-answer-text">{preview.text}</p>
+      <LinkedWorkDetails work={preview.linkedWork} preview/>
+      <SelectedInputs selected={linked.selected}/>
+      {error && <p role="alert">{error}</p>}
+    </PracticeConfirmDialog>}
     {error && !preview && <p role="alert">{error}</p>}
     {!!d.history.length && <h2>提交记录</h2>}
-    {d.history.map(item=><section className="cw-card" key={item.id}>
+    {d.history.map((item,index)=><section className="cw-card" key={item.id}>
       <Link to={receiptUrl(d.id,item.id)} state={{fromReceiptButton:true}}>
-        {new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)} · 查看提交
+        第 {d.history.length-index} 次 · {new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)} · 查看提交
       </Link>
       {editable && d.started && <button disabled={busy} onClick={()=>void act(()=>restore(item.id))}>载入回答</button>}
       {deliveryActions(d).canWithdraw(item) && <button disabled={busy} onClick={()=>void act(async()=>{
-        const prompt=practiceWithdrawConfirmation();
-        if (window.confirm(prompt.title+"\n"+prompt.description)) await withdrawDelivery(d,item.id);
+        const prompt=practiceWithdrawConfirmation(d.history.length-index);
+        if (window.confirm(prompt.kicker+"\n"+prompt.title+"\n"+prompt.description)) await withdrawDelivery(d,item.id);
       })}>撤回提交</button>}
     </section>)}
   </article></main>;

@@ -20,7 +20,7 @@ type Props = {
   courseRevision?:string;
   owner:string;d:OutputContext;answer?:string;workflowId?:string;runs?:PracticeRun[];
   linked?:ReturnType<typeof usePracticeInputs>;
-  onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|Promise<void>;
+  onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|false|Promise<void|false>;
 };
 
 export function PracticeOutputs(props:Props) {
@@ -159,7 +159,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     compare(undefined);
     const {body}=await read(item);
     if (!mounted.current || !onSelect) return;
-    await onSelect(input,item,body);
+    if(await onSelect(input,item,body)===false)return;
     report("已选用 v"+item.version+"，后续新版本不会自动替换。");
   }
   function row(item:OutputVersion,input?:string) {

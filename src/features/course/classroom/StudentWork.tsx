@@ -4,7 +4,9 @@ import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
-import {inspectWork,openOutputWorkflow} from "./taskReview";
+import {inspectWork,openOutputWorkflow,verifyWorkChoice} from "./taskReview";
+import {PracticeConfirmDialog,PracticeDialog} from "../practice/PracticeConfirmDialog";
+import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
@@ -156,18 +158,6 @@ function TaskWorkspace({
     };
   }, [owner, category, d.releaseId]);
   useEffect(() => {
-    if (!confirm && !workPicker && !withdrawCandidateId) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      if (workPicker) setWorkPicker(false);
-      else if (confirm) setConfirm(false);
-      else setWithdrawCandidateId(undefined);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirm, workPicker, withdrawCandidateId]);
-  useEffect(() => {
     const workflowId = draft?.workflowId;
     if (!workflowId) {
       setCurrentWork(undefined);
@@ -208,6 +198,7 @@ function TaskWorkspace({
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
   );
+  const withdrawal=withdrawCandidate && practiceWithdrawConfirmation(history.length-history.indexOf(withdrawCandidate));
   const currentRunDefinition = draft?.workflowId
     ? draft.runs.find(
         (run) => run.document.definition.workflowId === draft.workflowId,
@@ -290,14 +281,23 @@ function TaskWorkspace({
       setBusy(false);
     }
   }
+  function confirmSwitch(workflowId:string) {
+    const count=runs.filter(run=>run.document.definition.workflowId!==workflowId).length;
+    return !count || window.confirm("更换工作流会从本机草稿中移除 "+count+" 次练习记录。已提交的作品和已保存的云端成果将保留。确认更换？");
+  }
+  function switchWork(current:StoredPracticeDraft,workflowId:string) {
+    if(current.runs.some(row=>row.document.definition.workflowId!==workflowId && !runs.some(r=>r.runId===row.runId)))
+      throw Error("本机练习记录已变化，请重新打开任务核对。");
+    return switchPracticeWorkflow(current,workflowId);
+  }
   async function pickWorkflow(item: WorkflowSummaryV2) {
-    if (!draft || busy) return;
+    if (!draft || busy || !confirmSwitch(item.workflowId)) return;
     setBusy(true);
     setError("");
     try {
-      await save((current) =>
-        switchPracticeWorkflow(current, item.workflowId),
-      );
+      const document=await workflowApiV2.get(item.workflowId);
+      verifyWorkChoice(task,document,item.workflowId,item.revision);
+      await save(current=>switchWork(current,item.workflowId));
       setCurrentWork(item);
       setCurrentWorkError("");
       setCurrentWorkRefresh((value) => value + 1);
@@ -458,7 +458,7 @@ function TaskWorkspace({
                     navigate(target, {state:{receiptOrigin:"task", fromReceiptButton:true}});
                   }}
                 >
-                  查看已交工作流
+                  {d.latest.work?"查看已交工作流":"查看提交"}
                 </button>
               )}
               <h3>提交历史 · {history.length} 次</h3>
@@ -491,9 +491,10 @@ function TaskWorkspace({
               <PracticeOutputs owner={owner} d={d} runs={runs} workflowId={draft?.workflowId} linked={linked} onSelect={async(input,item,body)=>{
                 if(body.type==="workflow"){
                   if(!draft || busy) throw Error("请等待任务草稿读取完成。");
+                  if(!confirmSwitch(workflowCopyId(d.id,item.id)))return false as const;
                   const opened=await openOutputWorkflow(d,item.id,body);
                   await inspectWork(task,opened.workflowId);
-                  await save(current=>switchPracticeWorkflow(current,opened.workflowId));
+                  await save(current=>switchWork(current,opened.workflowId));
                 }
                 linked.select(input,item,body);
               }}/>
@@ -550,11 +551,13 @@ function TaskWorkspace({
                     {i + 1}
                   </button>
                   <button
-                    onClick={() =>
+                    disabled={busy}
+                    onClick={() =>{
+                      if(!window.confirm("确认从本机草稿移除第 "+(i+1)+" 次练习？已保存的云端成果和提交记录将保留。"))return;
                       void save((current) =>
                         removePracticeRun(current, r.runId),
-                      ).catch((e) => setError(e.message))
-                    }
+                      ).then(()=>{if(inspect?.runId===r.runId)openRun(undefined);}).catch((e) => setError(e.message));
+                    }}
                   >
                     移除
                   </button>
@@ -583,79 +586,55 @@ function TaskWorkspace({
           <FrozenRunViewer run={inspect} context={task.title+" · "+(task.cases.find(c=>c.id===inspect.caseId)?.name??"选中的运行")} />
         </article>
       )}
-      {confirm && (
-        <div className="cw-overlay">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="确认提交作业"
-            className="cw-card cw-dialog"
-          >
-            <h2>确认提交作业</h2>
-            <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
-            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
-            {error && <p role="alert">{error}</p>}
-            <footer>
-              <button onClick={() => setConfirm(false)}>返回检查</button>
-              <button className="cw-primary" disabled={busy||!artifact} onClick={submit}>
-                确认提交
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      {confirm && <PracticeConfirmDialog native title="确认提交作业"
+        kicker={d.className+" · 题面 v"+d.revision+" · 第 "+(history.length+1)+" 次提交"}
+        description={"以下内容将提交给教师批阅。"+classroomSubmissionLabel(task)}
+        cancelLabel="返回检查" confirmLabel="确认提交" busy={busy} confirmDisabled={!canSubmit || !artifact}
+        onCancel={()=>setConfirm(false)} onConfirm={()=>void submit()}>
+        <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
+        {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+        {error && <p role="alert">{error}</p>}
+      </PracticeConfirmDialog>}
       {workPicker && (
-        <div className="cw-overlay">
-          <section role="dialog" aria-modal="true" aria-label="更换工作流" className="cw-card cw-dialog cw-work-picker">
-            <header>
-              <h2>更换工作流</h2>
-              <button onClick={() => setWorkPicker(false)}>关闭</button>
-            </header>
-            <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{classroomSubmissionLabel(task)}</p>
-            <WorkChoices api={workflowApiV2} source="portfolio" search={workSearch}
-              empty={<p>还没有可用作品。可以先编辑当前工作流或新建一个作品。</p>}>
-              {items => (
-                <ul className="cw-list cw-work-list">
-                  {items.map((item) => {
-                    const current = item.workflowId === draft?.workflowId;
-                    return (
-                      <li key={item.workflowId} className={current ? "is-current" : undefined}>
-                        <span>
-                          <strong>{item.name}</strong>
-                          <small>{current ? "当前 · " : ""}{studentWorkMeta(item)}</small>
-                        </span>
-                        <button
-                          disabled={busy || current}
-                          aria-current={current || undefined}
-                          onClick={() => void pickWorkflow(item)}
-                        >
-                          {current ? "当前" : "选择"}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </WorkChoices>
-            {error && <p role="alert">{error}</p>}
-          </section>
-        </div>
+        <PracticeDialog label="更换工作流" close={()=>{if(!busy)setWorkPicker(false);}} className="cw-dialog cw-work-picker">
+          <header>
+            <h2>更换工作流</h2>
+            <button disabled={busy} onClick={() => setWorkPicker(false)}>关闭</button>
+          </header>
+          <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{classroomSubmissionLabel(task)}</p>
+          <WorkChoices api={workflowApiV2} source="portfolio" search={workSearch}
+            empty={<p>还没有可用作品。可以先编辑当前工作流或新建一个作品。</p>}>
+            {items => (
+              <ul className="cw-list cw-work-list">
+                {items.map((item) => {
+                  const current = item.workflowId === draft?.workflowId;
+                  return (
+                    <li key={item.workflowId} className={current ? "is-current" : undefined}>
+                      <span>
+                        <strong>{item.name}</strong>
+                        <small>{current ? "当前 · " : ""}{studentWorkMeta(item)}</small>
+                      </span>
+                      <button
+                        disabled={busy || current}
+                        aria-current={current || undefined}
+                        onClick={() => void pickWorkflow(item)}
+                      >
+                        {current ? "当前" : "选择"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </WorkChoices>
+          {error && <p role="alert">{error}</p>}
+        </PracticeDialog>
       )}
-      {withdrawCandidate && (
-        <div className="cw-overlay">
-          <section role="dialog" aria-modal="true" aria-label="确认撤回提交" className="cw-card cw-dialog">
-            <h2>{practiceWithdrawConfirmation().title}</h2>
-            <p>第 {history.length-history.indexOf(withdrawCandidate)} 次 · {practiceWithdrawConfirmation().description}</p>
-            {error && <p role="alert">{error}</p>}
-            <footer>
-              <button onClick={() => setWithdrawCandidateId(undefined)}>保留提交</button>
-              <button className="cw-danger" disabled={Boolean(withdrawingId)} onClick={() => void withdraw(withdrawCandidate.id)}>
-                {withdrawingId === withdrawCandidate.id ? "撤回中…" : "确认撤回"}
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      {withdrawCandidate && withdrawal && <PracticeConfirmDialog native {...withdrawal}
+        cancelLabel="保留提交" confirmLabel="确认撤回" busy={!!withdrawingId}
+        onCancel={()=>setWithdrawCandidateId(undefined)} onConfirm={()=>void withdraw(withdrawCandidate.id)}>
+        {error && <p role="alert">{error}</p>}
+      </PracticeConfirmDialog>}
     </main>
   );
 }

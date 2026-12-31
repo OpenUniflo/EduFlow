@@ -48,10 +48,15 @@ export function compatible(task: PracticeTask, def: WorkflowDefinitionV2) {
     )
   );
 }
-export async function inspectWork(task: PracticeTask, id: string) {
-  const { document, references } = await browserApi().taskDefinition(id);
+export function verifyWorkChoice(task:PracticeTask,document:{archived?:boolean;definition:WorkflowDefinitionV2},id:string,revision?:number) {
+  if(document.archived || document.definition.workflowId!==id || revision!==undefined && document.definition.revision!==revision)
+    throw Error("作品版本已变化或不可用，请重新选择。");
   if (!compatible(task, document.definition))
     throw Error("工作流的输入或输出字段与本任务不匹配，请选择兼容作品。");
+}
+export async function inspectWork(task: PracticeTask, id: string,revision?:number) {
+  const { document, references } = await browserApi().taskDefinition(id);
+  verifyWorkChoice(task,document,id,revision);
   return { pending:[document.definition,...references].some(d=>d.nodes.some(pendingNode)), definition: document.definition, digest: await digest(document.definition, references) };
 }
 // Older attempts stored their release identity inside the optional evaluation.

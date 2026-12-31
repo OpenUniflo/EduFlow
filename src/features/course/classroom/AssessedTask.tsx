@@ -24,6 +24,7 @@ import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { receiptUrl } from "./receiptLinks";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
+import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { studentWorkMeta } from "./studentWorks";
 import { WorkChoices } from "../practice/WorkChoices";
 import { Modal } from "./RatingStudio";
@@ -163,13 +164,13 @@ export function AssessedTask({
       active.current = false;
     }
   }
-  async function select(id: string) {
-    await busy("检查作品", () => bindWork(id));
+  async function select(id: string, revision?:number) {
+    await busy("检查作品", () => bindWork(id,revision));
   }
-  async function bindWork(id:string) {
+  async function bindWork(id:string,revision?:number) {
       // Restore a submitted work on a new device before validating the local graph.
       await browserApi().get(id);
-      const next = await inspectWork(task, id);
+      const next = await inspectWork(task, id,revision);
       await linkWork(owner, d, id);
       store(await readAccountData<Progress>(owner, key));
       setWork(next);
@@ -345,7 +346,7 @@ export function AssessedTask({
                 key={w.workflowId}
                 className="rf-option"
                 disabled={pending}
-                onClick={() => void select(w.workflowId)}
+                onClick={() => void select(w.workflowId,w.revision)}
               >
                 {w.name}
                 <small>{studentWorkMeta(w)}</small>
@@ -379,27 +380,21 @@ export function AssessedTask({
           {!historyRows.length && <p>运行案例后可查看本机记录。</p>}
         </Modal>
       )}
-      {confirm && (
-        <Modal
-          title={confirm === "submit" ? "提交给老师" : practiceWithdrawConfirmation().title}
-          close={() => confirming(undefined)}
-          footer={
-            <button className="rf-primary" disabled={pending || (confirm==="submit" && !artifact)} onClick={submit}>
-              {confirm === "submit" ? "确认提交" : "确认撤回"}
-            </button>
-          }
-        >
-          {confirm === "submit" ? (
-            <>
-              <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
-              {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:historyRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
-            </>
-          ) : (
-            <p>{practiceWithdrawConfirmation().description}</p>
-          )}
-          {message}
-        </Modal>
-      )}
+      {confirm && <PracticeConfirmDialog native busy={pending} onCancel={()=>confirming(undefined)} onConfirm={()=>void submit()}
+        {...(confirm==="submit"?{
+          title:"提交给老师",kicker:d.className+" · 题面 v"+d.revision+" · 第 "+(d.history.length+1)+" 次提交",
+          description:classroomSubmissionLabel(task),cancelLabel:"返回检查",confirmLabel:"确认提交",
+          confirmDisabled:!artifact || !linked.actions.canPrepareSubmit,
+        }:{
+          ...practiceWithdrawConfirmation(d.history.length-d.history.findIndex(row=>row.id===confirm)),
+          cancelLabel:"保留提交",confirmLabel:"确认撤回",
+        })}>
+        {confirm==="submit" && <>
+          <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
+          {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:historyRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+        </>}
+        {message}
+      </PracticeConfirmDialog>}
     </>
   );
 

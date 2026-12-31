@@ -655,7 +655,14 @@
 .rf-task > footer.rf-line {
   padding-right: 80px;
 }
+.rf-task > footer.rf-line > button {
+  flex: none;
+  white-space: nowrap;
+}
 .rf-task > footer.rf-line > div {
+  overflow-wrap: anywhere;
+  max-height: 20dvh;
+  overflow: auto;
   flex: 1;
   min-width: 12em;
 }

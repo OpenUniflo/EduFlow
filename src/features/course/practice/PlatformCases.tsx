@@ -1,7 +1,10 @@
 import {matchesPlatformCase} from "./platformCaseRun";
-import {useEffect,useState} from "react";
+import {useEffect,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {WorkflowV2Route} from "../../workflow/pages/WorkflowV2Entry";
+import {WorkflowWorkspace} from "@/features/workflow/editor/v2/WorkflowWorkspace";
+import {courseEditionLabel} from "@/shared/learning/courseLocations";
+import {practiceLabel} from "../classroom/labels";
 import type {WorkflowRunV2} from "../../workflow/domain/v2/types";
 import {useCaseFiles,checkCase} from "../classroom/CaseFiles";
 import {browserApi} from "../classroom/taskReview";
@@ -15,6 +18,19 @@ type Props={
   selected?:PracticeRun[]; clear:(id:string)=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
+
+/** Share the class editor's workspace slots. Launch, input verification and
+ * the selected run remain owned by the platform attempt. */
+function PlatformWorkspace({label,caseName,revision,children}:{
+  label:string;caseName?:string;revision?:string;children:ReactNode;
+}) {
+  return createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label={label}>
+    <WorkflowWorkspace.Provider value={{back:"返回"+practiceLabel,caseName,
+      badge:caseName && <span className="wf-context-caption">{[caseName,courseEditionLabel(revision)].filter(Boolean).join(" · ")}</span>}}>
+      {children}
+    </WorkflowWorkspace.Provider>
+  </div>,document.body);
+}
 
 /** Editing the learner's saved definition never depends on an execution. */
 export function DefinitionWorkspace({owner,workflowId,open,disabled,report}:{
@@ -32,10 +48,10 @@ export function DefinitionWorkspace({owner,workflowId,open,disabled,report}:{
     <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={disabled || busy} onClick={()=>void edit()}>
       进入工作流画布
     </button>
-    {canvas && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="编辑工作流定义">
+    {canvas && <PlatformWorkspace label="编辑工作流定义">
       <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}
         onBack={()=>show(false)} onOpen={()=>show(false)}/>
-    </div>,document.body)}
+    </PlatformWorkspace>}
   </>;
 }
 
@@ -123,7 +139,7 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
       </div>)}
     </>}
     {error && <p role="alert">{error}</p>}
-    {canvas && current && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="运行课程案例">
+    {canvas && current && <PlatformWorkspace label="运行课程案例" caseName={current.name} revision={courseRevision}>
       <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}
         onBack={()=>show(false)} onOpen={()=>show(false)} assignmentRunLabel="选用本次运行"
         verifyInputs={async()=>{
@@ -131,6 +147,6 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
           catch(e){fail((e as Error).message);show(false);throw e;}
         }}
         onAssignmentRun={id=>void accept(id)} launchContext={context} trialInput={current.input}/>
-    </div>,document.body)}
+    </PlatformWorkspace>}
   </>;
 }

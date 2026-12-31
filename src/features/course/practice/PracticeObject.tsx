@@ -1,3 +1,4 @@
+import {PracticeConfirmDialog} from "./PracticeConfirmDialog";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import {adviceKey,adviceOrigin,assignedPracticePlaces,platformNextPractice,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "../path/platformNextPractice";
 import {verifyCaseHistory} from "./verifyCaseHistory";
@@ -106,35 +107,6 @@ export type PracticeObjectProps = {
   advice?:PracticeAdvice;
   onAddress?(location:PracticeAdvice):void;
 };
-
-/** Shared confirmation overlay used by submit and withdraw in this object. */
-function PracticeConfirmDialog({ titleId, kicker, title, description, children, cancelLabel, confirmLabel, confirmIcon, busy = false, confirmDisabled = false, onCancel, onConfirm }: {
-  titleId: string;
-  kicker: string;
-  title: string;
-  description?: ReactNode;
-  children?: ReactNode;
-  cancelLabel: string;
-  confirmLabel: string;
-  confirmIcon?: ReactNode;
-  busy?: boolean;
-  confirmDisabled?: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return <div className="ef-practice-confirm ef-practice-overlay-card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-    <div className="ef-practice-confirm-head">
-      <span className="ef-practice-overlay-kicker">{kicker}</span>
-      <h3 id={titleId}>{title}</h3>
-      {description ? <p>{description}</p> : null}
-    </div>
-    {children}
-    <div className="ef-practice-overlay-actions">
-      <Button variant="secondary" onClick={onCancel}>{cancelLabel}</Button>
-      <Button variant="primary" loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}{confirmIcon}</Button>
-    </div>
-  </div>;
-}
 
 /**
  * One practice object for the Home side panel and the assignment immersive
@@ -713,6 +685,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
+      if(confirming && busy || withdrawingAttemptId || repeatSwitch && startingRevision)return;
       // Match the overlay render priority so Escape closes the layer on top.
       if (workPicker) setWorkPicker(false);
       else if (confirming) setConfirming(false);
@@ -722,7 +695,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirming, previewOpen, repeatSwitch, withdrawCandidateId, workPicker]);
+  }, [busy, confirming, previewOpen, repeatSwitch, startingRevision, withdrawCandidateId, withdrawingAttemptId, workPicker]);
 
   useEffect(() => {
     if (!repeatAttemptId || actionRunId || !assignment) return;
@@ -1557,7 +1530,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   }
   function revealSubmission() {
     setSubmittedOpen(true);
-    window.requestAnimationFrame(() => snapshotRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    window.requestAnimationFrame(() => snapshotRef.current?.scrollIntoView({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center",
+    }));
   }
   const attemptNumber = result?.attemptNumber ?? editingAttemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
   const evaluatedLabel = result?.outcome === "pending" ? resultView?.label

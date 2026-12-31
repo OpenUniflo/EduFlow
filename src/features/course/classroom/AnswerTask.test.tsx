@@ -80,10 +80,15 @@ it("keeps withdrawn receipts readable and withdraws the selected older receipt, 
     await act(async()=>root.render(<MemoryRouter><AnswerTask owner="owner" d={delivery} close={()=>{}}/></MemoryRouter>));
     expect(host.querySelector("textarea")).toBeNull();
     expect(host.querySelectorAll("a")).toHaveLength(3);
+    expect(host.querySelectorAll("a")[1].textContent).toContain("第 2 次");
     const actions=Array.from(host.querySelectorAll("button")).filter(b=>b.textContent==="撤回提交");
     expect(actions).toHaveLength(2);
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    await act(async()=>actions[1].click());
+    expect(send).not.toHaveBeenCalled();
     await act(async()=>actions[1].click());
     expect(send).toHaveBeenCalledExactlyOnceWith("withdraw",{},{id:"previous",source:"panel"});
+    expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain("第 2 次提交");
     expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain("下游作品");
   } finally {
     await act(async()=>root.unmount());

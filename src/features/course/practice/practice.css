@@ -1016,13 +1016,14 @@
 
 .ef-practice-overlay-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
   margin-top: var(--sp-12);
 }
 
 .ef-practice-overlay-actions > * {
-  flex: 1;
+  flex: 1 0 auto;
 }
 
 .ef-practice-work-picker.ef-practice-overlay-card {
@@ -1411,6 +1412,11 @@
   flex-wrap: wrap;
   gap: var(--sp-8);
 }
+.ef-practice-eligibility-actions .ef-ui-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 .ef-practice-draft-fieldset {
   min-width: 0;
@@ -1789,11 +1795,6 @@
 .ef-practice-stage-group.is-centered .ef-practice-workflow h3,
 .ef-practice-stage-group.is-centered .ef-practice-workflow p {
   overflow-wrap: anywhere;
-}
-
-.ef-practice-stage-group.is-centered .ef-practice-eligibility-actions .ef-ui-btn {
-  max-width: 100%;
-  white-space: normal;
 }
 
 .ef-practice-snapshot .ef-practice-full-text { white-space: pre-wrap; overflow-wrap: anywhere; }

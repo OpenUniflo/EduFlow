@@ -189,15 +189,6 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-table thead {
   background: var(--page);
 }
-.cw-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 150;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--ink) 40%, transparent);
-  padding: 20px;
-}
 .cw-dialog {
   width: min(620px, 100%);
   max-height: 88vh;
@@ -556,7 +547,10 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-task-shell .ef-ui-obj-section { margin:0 auto 14px; max-width:800px; padding:var(--sp-20); border:1px solid var(--line); border-radius:var(--r-16); background:var(--surface); }
 .cw-task-shell .ef-ui-obj-inspector-body { padding:var(--sp-16); }
 .cw-task-shell .ef-ui-obj-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.cw-submit-foot { width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.cw-task-shell .ef-ui-obj-foot { flex-wrap:wrap; overflow-wrap:anywhere; }
+.cw-submit-foot { width:100%; min-width:0; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--sp-12); }
+.cw-submit-foot > :is(strong,div) { flex:1 1 14rem; min-width:0; overflow-wrap:anywhere; max-height:20dvh; overflow:auto; }
+.cw-submit-foot > button { flex:none; white-space:nowrap; }
 .cw-submit-foot small { display:block; color:var(--muted); }
 .cw-frozen-work,.cw-task-page .cw-snapshot { min-width:0; }
 .cw-snapshot .cw-inspection { display:block; position:relative; }
@@ -736,7 +730,13 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .ct-classes .cw-class small{font-size:var(--fs-13);color:var(--ink-2)}
 .ct-classes :is(.cw-card p,.cw-list span,.cw-class-choice,.cw-publish-dialog){overflow-wrap:anywhere}
 .ct-classes .cw-list button{flex:none}
-.ct-classes .cw-form textarea{width:100%;resize:vertical}
+.ct-classes .cw-form > label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.ct-classes .cw-form :is(input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ct-classes .cw-form textarea { resize: vertical; }
 .cw-roster .cw-roster-head h1,.cw-roster label{overflow-wrap:anywhere}
 .cw-roster .cw-roster-head label,.cw-roster .cw-card .ct-status-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font-size:var(--fs-13);color:var(--ink-2);margin-block:8px}
 .cw-roster .cw-card .ct-status-filter select{width:auto;min-width:130px}
