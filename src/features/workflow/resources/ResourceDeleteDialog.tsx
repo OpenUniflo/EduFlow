@@ -1,3 +1,4 @@
+import { resourceDialog } from "./resourceDialog";
 import { useEffect, useState } from "react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
 import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
@@ -90,15 +91,10 @@ export function ResourceDeleteDialog({ environmentRef, target, onClose, onDelete
   const blocked = loading || Boolean(error) || references.length > 0 || !confirmed;
   const actionAttributes = target.actionAttribute ? { [target.actionAttribute]: "confirm-delete" } : {};
   const note = target.note ?? "仍有排队、运行中或等待回应的运行使用此资源时，删除会被拒绝；请先等待结束或取消运行。";
-  return <>
-    <div className="wf-resource-modal-backdrop" aria-hidden="true" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }} />
-    <section
+  return <dialog {...resourceDialog(onClose, busy)}
       className={`wf-resource-modal wf-resource-delete ${target.className ?? ""}`.trim()}
-      role="dialog"
-      aria-modal="true"
       aria-labelledby="wf-resource-delete-title"
       aria-describedby="wf-resource-delete-desc"
-      onKeyDown={event => { if (event.key === "Escape" && !busy) { event.stopPropagation(); onClose(); } }}
     >
       <header className="wf-resource-modal-header">
         <div><h3 id="wf-resource-delete-title">删除{target.noun}</h3><p id="wf-resource-delete-desc">先核对引用；有引用的{target.noun}不会被删除，也不会破坏现有工作流。</p></div>
@@ -131,6 +127,5 @@ export function ResourceDeleteDialog({ environmentRef, target, onClose, onDelete
           <button type="button" className="danger" {...actionAttributes} data-resource-delete="confirm" disabled={blocked || busy} onClick={() => void remove()}>{busy ? "正在删除…" : "永久删除"}</button>
         </div>
       </footer>
-    </section>
-  </>;
+    </dialog>;
 }

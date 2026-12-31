@@ -1,3 +1,4 @@
+import { workflowTab } from "../workflowTab";
 import {mcpStatus} from "./mcpVerification";
 import { McpTrial } from "./McpTrial";
 import { syncableBrowserUrl } from "../domain/v2/syncedBrowserConnections";
@@ -362,7 +363,7 @@ export function BrowserToolResources({ kind, create, guided, onCreated, onChange
     </div>}
     {showCatalog ? <div className="wf-resource-tabs" role="tablist" aria-label="MCP 视图">
       {([["market", "服务市场"], ["connected", "我的连接"]] as const).map(([id, name]) =>
-        <button key={id} role="tab" type="button" aria-selected={marketTab === id} disabled={busy || !!draft} onClick={() => { setMarketTab(id); setDetails(undefined); }}>{name}</button>
+        <button key={id} {...workflowTab(marketTab === id)} disabled={busy || !!draft} onClick={() => { setMarketTab(id); setDetails(undefined); }}>{name}</button>
       )}
     </div> : null}
     {showConnections&&!draft&&savedDraft&&<div className="ef-browser-tools-actions"><span>{savedDraft.title} · 待配置</span><button type="button" onClick={()=>open(savedDraft)}>继续配置</button><button type="button" onClick={()=>{localStorage.removeItem(draftKey);setSavedDraft(undefined)}}>删除草稿</button></div>}

@@ -1,3 +1,4 @@
+import { workflowTab } from "../workflowTab";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, CircleAlert, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, Server, ShieldCheck, Wrench, X } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -306,7 +307,7 @@ export function McpResource({ environmentRef, create = false, onCreated, onResou
   return <section className="wf-mcp" aria-label="MCP 连接器">
     <div className="wf-mcp-topbar">
       <div className="wf-mcp-tabs" role="tablist" aria-label="MCP 视图">
-        {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}>{item.label}{typeof item.count === "number" ? <small>{item.count}</small> : null}</button>)}
+        {tabs.map(item => <button key={item.id} {...workflowTab(tab === item.id)} onClick={() => setTab(item.id)}>{item.label}{typeof item.count === "number" ? <small>{item.count}</small> : null}</button>)}
       </div>
       <button type="button" className="primary wf-mcp-add" onClick={() => setDialog({ kind: "connect" })}><Plus size={14} aria-hidden /> 添加连接</button>
     </div>

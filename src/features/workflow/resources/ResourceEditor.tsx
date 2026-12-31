@@ -1,3 +1,5 @@
+import { resourceDialog } from "./resourceDialog";
+import { workflowTab } from "../workflowTab";
 import { useState, type ReactNode } from "react";
 import { Check, Code2, Database, KeyRound, Play, Plus, Server, Sparkles, Trash2, X } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -53,9 +55,7 @@ function EditorFrame({ tone, icon, title, subtitle, banner, children, test, foot
   saveLabel?: string;
   saveSummary?: string;
 }) {
-  return <>
-    <div className="wf-editor-backdrop" aria-hidden="true" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }} />
-    <section className="wf-editor" role="dialog" aria-modal="true" aria-labelledby="wf-editor-title" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+  return <dialog {...resourceDialog(onClose)} className="wf-editor" aria-labelledby="wf-editor-title">
       <header className="wf-editor-header">
         <div className={`wf-editor-icon is-${tone}`} aria-hidden="true">{icon}</div>
         <div className="wf-editor-title"><h2 id="wf-editor-title">{title}</h2><p>{subtitle}</p></div>
@@ -71,8 +71,7 @@ function EditorFrame({ tone, icon, title, subtitle, banner, children, test, foot
         <button type="button" onClick={onClose}>取消</button>
         <button type="button" className="primary" disabled={busy || saveDisabled} onClick={onSave}>{busy ? "正在保存…" : saveLabel}</button>
       </footer>
-    </section>
-  </>;
+    </dialog>;
 }
 
 function Section({ title, hint, extra, children }: { title: string; hint?: string; extra?: ReactNode; children?: ReactNode }) {
@@ -419,7 +418,7 @@ function ApiEditor({ environmentRef, target, onClose, onSaved, data, refresh }: 
 }
 
 function TabButton({ active, onClick, label, count, muted }: { active: boolean; onClick: () => void; label: string; count?: number; muted?: boolean }) {
-  return <button type="button" role="tab" aria-selected={active} onClick={onClick}>{label}{typeof count === "number" ? <span className={`wf-editor-count${muted ? " is-muted" : ""}`}>{count}</span> : null}</button>;
+  return <button {...workflowTab(active)} onClick={onClick}>{label}{typeof count === "number" ? <span className={`wf-editor-count${muted ? " is-muted" : ""}`}>{count}</span> : null}</button>;
 }
 
 type FunctionCatalogEntry = FunctionVersion & { code?: string; inputSchema?: JsonSchema; outputSchema?: JsonSchema; description?: string };

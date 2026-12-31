@@ -1,6 +1,6 @@
 import { WorkflowTransfer } from "@/features/workflow/editor/v2/WorkflowTransfer";
 import { type WorkflowPackage } from "@/features/workflow/domain/v2/workflowPackage";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { frozenReferences } from "@/features/workflow/editor/v2/referenceDocuments";
 import { LiveWorkflowEditor } from "@/features/workflow/editor/v2/LiveWorkflowEditor";
@@ -57,7 +57,7 @@ export function CanvasDialog({
   title: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current!;
     d.showModal();
     return () => d.close();

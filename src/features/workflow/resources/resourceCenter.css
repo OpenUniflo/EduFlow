@@ -153,7 +153,8 @@
 .wf-resource-inline-versions li small{color:#728096}
 
 /* M6 add/edit model modal above the L3 resource center */
-.wf-resource-modal-backdrop{position:fixed;inset:0;z-index:1002;background:rgba(18,28,44,.38)}
+.wf-resource-modal::backdrop{background:color-mix(in srgb,var(--ink) 38%,transparent)}
+dialog.wf-resource-modal{margin:0;padding:0;max-width:none}
 .wf-resource-modal{position:fixed;z-index:1003;inset:8vh auto auto 50%;transform:translateX(-50%);width:min(760px,calc(100vw - 48px));max-height:84vh;display:flex;flex-direction:column;overflow:hidden;background:#fff;color:var(--wf-ink,#263348);border:1px solid #e0e5ef;border-radius:16px;box-shadow:0 26px 80px rgba(15,26,42,.35);font-size:13px;line-height:1.55}
 .wf-resource-modal *{box-sizing:border-box}
 .wf-resource-modal :focus-visible{outline:2px solid #5666c9;outline-offset:2px}

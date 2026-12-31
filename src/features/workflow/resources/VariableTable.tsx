@@ -1,3 +1,4 @@
+import { workflowTab } from "../workflowTab";
 import { useEffect, useState } from "react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
 import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
@@ -141,7 +142,7 @@ export function VariableTableEditor(props: VariableTableEditorProps) {
 
   return <section className="wf-resource-section" aria-label="工作流变量">
     <div className="wf-resource-tabs" role="tablist" aria-label="变量视图">
-      {VARIABLE_TABS.map(tab => <button type="button" role="tab" key={tab.id} aria-selected={activeTab === tab.id} aria-controls="wf-resource-variable-panel" id={`wf-resource-variable-tab-${tab.id}`} onClick={() => onSelectTab(tab.id)}>{tab.label}</button>)}
+      {VARIABLE_TABS.map(tab => <button {...workflowTab(activeTab === tab.id)} key={tab.id} aria-controls="wf-resource-variable-panel" id={`wf-resource-variable-tab-${tab.id}`} onClick={() => onSelectTab(tab.id)}>{tab.label}</button>)}
     </div>
     {create ? <p className="wf-resource-intent">正在为节点新增变量：整表保存后，本次新增的变量会回填到当前节点。</p> : null}
     <div id="wf-resource-variable-panel" role="tabpanel" aria-labelledby={`wf-resource-variable-tab-${activeTab}`}>

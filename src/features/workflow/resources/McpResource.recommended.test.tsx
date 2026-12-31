@@ -101,6 +101,29 @@ function setSelect(select: HTMLSelectElement, value: string) {
   });
 }
 
+it("moves focus and selection within the tablist without forwarding navigation to the canvas", async () => {
+  await render();
+  const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const outside = vi.fn();
+  // The canvas listens outside React's delegated event root.
+  window.addEventListener("keydown", outside);
+  try {
+    tabs[0].focus();
+    for (const [key, index] of [["ArrowLeft", 2], ["Home", 0], ["ArrowRight", 1], ["End", 2]] as const) {
+      await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(tabs[index]);
+      expect(tabs.filter(tab => tab.tabIndex === 0)).toEqual([tabs[index]]);
+      expect(tabs[index].getAttribute("aria-selected")).toBe("true");
+    }
+  } finally {
+    window.removeEventListener("keydown", outside);
+  }
+  expect(outside).not.toHaveBeenCalled();
+  expect(api.extension).not.toHaveBeenCalled();
+});
+
 describe("McpResource recommendations from the catalog API", () => {
   it("renders recommendations in the category grid after search, dedupes URLs, and preserves connection actions", async () => {
     const quick = item({ id: "quick-1", title: "Synthetic Quick", url: "https://quick.example/mcp", connectMode: "quick" });

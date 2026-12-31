@@ -1,3 +1,4 @@
+import { resourceDialog } from "./resourceDialog";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Braces, MoreHorizontal, Pencil, Plus, Search, Server, Sparkles, Wrench, X } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -23,7 +24,7 @@ import "./resourceEditor.css";
 
 export type { ResourceCenterIntent, ResourceCenterProps, ResourceCreated, ResourceIntent, ResourceSection } from "./resourceTypes";
 
-const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],summary,[tabindex]:not([tabindex="-1"])';
 
 type Feedback = { ok: boolean; text: string } | null;
 type TestView = { key: string; result: ConnectionTestResult };
@@ -381,9 +382,21 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     // A native nested dialog owns Escape and its own focus trap.
     if (panel.current?.querySelector("dialog[open]")) return;
-    if (event.key === "Escape") { event.stopPropagation(); if (editor) { setEditor(null); return; } onClose(); return; }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (editor) { setEditor(null); return; }
+      const menu = panel.current?.querySelector<HTMLDetailsElement>("details.wf-resource-menu[open]");
+      if (menu) {
+        setMenuOpen(null);
+        menu.querySelector("summary")?.focus();
+        return;
+      }
+      onClose();
+      return;
+    }
     if (event.key !== "Tab" || !panel.current || typeof document === "undefined") return;
-    const focusable = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const focusable = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(control => control.tabIndex >= 0 && control.getClientRects().length > 0);
     if (!focusable.length) return;
     const first = focusable[0]; const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -427,10 +440,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
       const workflowCount = new Set(providerDelete.references.map(row => row.workflowId)).size;
       const blocked = providerDelete.loading || Boolean(providerDelete.error) || providerDelete.references.length > 0;
       const deleting = busyKey === `delete:${providerDelete.entry.ref}`;
-      return <>
-        <div className="wf-resource-modal-backdrop" aria-hidden="true" onMouseDown={event => { if (event.target === event.currentTarget && !deleting) setProviderDelete(null); }} />
-        <section className="wf-resource-modal wf-provider-delete" role="dialog" aria-modal="true" aria-labelledby="wf-provider-delete-title" aria-describedby="wf-provider-delete-desc"
-          onKeyDown={event => { if (event.key === "Escape" && !deleting) { event.stopPropagation(); setProviderDelete(null); } }}>
+      return <dialog {...resourceDialog(() => setProviderDelete(null), deleting)} className="wf-resource-modal wf-provider-delete" aria-labelledby="wf-provider-delete-title" aria-describedby="wf-provider-delete-desc">
           <header className="wf-resource-modal-header">
             <div><h3 id="wf-provider-delete-title">删除模型供应商</h3><p id="wf-provider-delete-desc">先核对引用；有引用的供应商不会被删除，也不会破坏现有工作流。</p></div>
             <button type="button" className="wf-resource-close" aria-label="关闭删除确认" disabled={deleting} onClick={() => setProviderDelete(null)}>关闭</button>
@@ -463,8 +473,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
               <button type="button" className="danger" data-provider-action="confirm-delete" disabled={blocked || deleting || !providerDelete.confirmed} onClick={() => void deleteProvider()}>{deleting ? "正在删除…" : "永久删除"}</button>
             </div>
           </footer>
-        </section>
-      </>;
+        </dialog>;
     })() : null}
     {deleteView ? <ResourceDeleteDialog
       key={`${deleteView.target.kind}:${deleteView.target.ref}`}

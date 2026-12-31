@@ -1,3 +1,4 @@
+import { resourceDialog } from "./resourceDialog";
 import { useState } from "react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
 import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
@@ -176,9 +177,7 @@ export function AddModelDialog({ environmentRef, providers, initialMode = "creat
   const shownPreset = findProviderPreset(presetId);
   const docsUrl = selectedProvider ? "" : shownPreset?.docsUrl ?? "";
   const canTest = !testing && !saving && !testIssue;
-  return <>
-    <div className="wf-resource-modal-backdrop" aria-hidden="true" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }} />
-    <section className="wf-resource-modal wf-add-model" role="dialog" aria-modal="true" aria-labelledby="wf-add-model-title" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+  return <dialog {...resourceDialog(onClose)} className="wf-resource-modal wf-add-model" aria-labelledby="wf-add-model-title">
       <header className="wf-resource-modal-header">
         <div><h3 id="wf-add-model-title">添加模型</h3><p>选一个供应商，填入 API Key，测试连接后勾选要启用的模型。</p></div>
         <button type="button" className="wf-resource-close" aria-label="关闭添加模型" onClick={onClose}>关闭</button>
@@ -230,6 +229,5 @@ export function AddModelDialog({ environmentRef, providers, initialMode = "creat
           <button type="button" className="primary" data-action="save" disabled={!canSave} title={saveIssue || undefined} onClick={() => void save()}>{saving ? "正在保存…" : "保存"}</button>
         </div>
       </footer>
-    </section>
-  </>;
+    </dialog>;
 }

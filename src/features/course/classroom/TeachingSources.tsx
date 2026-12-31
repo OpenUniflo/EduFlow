@@ -47,6 +47,14 @@ function Overview({ pack }: { pack: TeachingPack }) {
   );
 }
 
+async function copyForEditing(pack: TeachingPack, open: (id: string) => void) {
+  const { name, revision } = pack.root.definition;
+  const scope = pack.children.length ? `及其 ${pack.children.length} 个子工作流` : "";
+  if (!window.confirm(`将“${name}”${revision > 0 ? " v" + revision : ""}${scope}复制到本机的“我的作品”？\n副本可独立编辑。原工作流不变，凭据和运行记录不会复制。`)) return;
+  const { workflowId } = await browserApi().openClassStarter(crypto.randomUUID(), pack.root, pack.children);
+  open(workflowId);
+}
+
 export function TemplateGallery({
   search,
   open,
@@ -91,12 +99,7 @@ export function TemplateGallery({
     lock(true);
     fail("");
     try {
-      const x = await browserApi().openClassStarter(
-        crypto.randomUUID(),
-        pack.root,
-        pack.children,
-      );
-      open(x.workflowId);
+      await copyForEditing(pack, open);
     } catch (e) {
       fail((e as Error).message);
       preview(undefined);
@@ -399,19 +402,7 @@ export function TeachingSource({
             ) : (
               <button
                 disabled={busy}
-                onClick={() =>
-                  void action(async () =>
-                    edit(
-                      (
-                        await browserApi().openClassStarter(
-                          crypto.randomUUID(),
-                          pack.root,
-                          pack.children,
-                        )
-                      ).workflowId,
-                    ),
-                  )
-                }
+                onClick={() => void action(() => copyForEditing(pack, edit))}
               >
                 复制并编辑
               </button>

@@ -1,5 +1,6 @@
 /* Unified resource editor (1040×720) and floating resource panel. Scoped to wf-editor-*. */
-.wf-editor-backdrop{position:fixed;inset:0;z-index:1100;background:#25354b66}
+.wf-editor::backdrop{background:color-mix(in srgb,var(--ink) 40%,transparent)}
+dialog.wf-editor{margin:0;padding:0;max-width:none;max-height:none;bottom:auto;right:auto;border:0}
 .wf-editor{position:fixed;z-index:1101;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1040px,calc(100vw - 48px));height:min(720px,calc(100vh - 48px));display:flex;flex-direction:column;overflow:hidden;background:#fff;color:#263348;border-radius:16px;box-shadow:0 24px 70px #1c2b4540;font-size:13px;line-height:1.5;outline:none}
 .wf-editor *{box-sizing:border-box}
 .wf-editor :focus-visible{outline:2px solid #5666c9;outline-offset:2px}

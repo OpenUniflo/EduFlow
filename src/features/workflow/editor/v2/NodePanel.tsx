@@ -1,3 +1,4 @@
+import { workflowTab } from "../../workflowTab";
 import { useState, type ReactNode } from "react";
 import { Bot, Braces, Check, ClipboardCheck, ChevronRight, Code2, Combine, Copy, Crosshair, GitBranch, GitFork, Hammer, Info, Maximize2, MoreHorizontal, Play, Route, Send, Trash2, X, Boxes } from "lucide-react";
 import type { WorkflowNodeV2 } from "../../domain/v2/types";
@@ -182,14 +183,14 @@ export function NodePanel(props: NodePanelProps) {
       </div> : null}
       {tabs ? (
         <div className="wf-nodepanel-tabs" role="tablist" aria-label="节点面板视图">
-          <button type="button" role="tab" id="wf-nodepanel-tab-config" aria-controls="wf-nodepanel-panel-config" aria-selected={!dataActive&&!testActive} className={!dataActive&&!testActive ? "active" : ""} onClick={() => {setTesting(false);onTabChange("config")}}>配置</button>
-          {test&&<button type="button" role="tab" aria-controls="wf-test-pane" aria-selected={testActive} className={testActive?"active":""} onClick={()=>{setTesting(true);onTabChange("config")}}>{test.title}</button>}
-          {showRunData&&<button type="button" role="tab" id="wf-nodepanel-tab-runData" aria-controls="wf-nodepanel-panel-runData" aria-selected={activeTab === "runData"} className={activeTab === "runData" ? "active" : ""} onClick={() => onTabChange("runData")}>运行数据</button>}
+          <button {...workflowTab(!dataActive&&!testActive)} id="wf-nodepanel-tab-config" aria-controls="wf-nodepanel-panel-config" className={!dataActive&&!testActive ? "active" : ""} onClick={() => {setTesting(false);onTabChange("config")}}>配置</button>
+          {test&&<button {...workflowTab(testActive)} id="wf-nodepanel-tab-test" aria-controls="wf-test-pane" className={testActive?"active":""} onClick={()=>{setTesting(true);onTabChange("config")}}>{test.title}</button>}
+          {showRunData&&<button {...workflowTab(activeTab === "runData")} id="wf-nodepanel-tab-runData" aria-controls="wf-nodepanel-panel-runData" className={activeTab === "runData" ? "active" : ""} onClick={() => onTabChange("runData")}>运行数据</button>}
         </div>
       ) : null}
       <div className="wf-nodepanel-body">
         {dataActive&&<div className="wf-nodepanel-run-data" role="tabpanel" id="wf-nodepanel-panel-runData" aria-labelledby="wf-nodepanel-tab-runData">{runData??<p>本次运行未经过此节点。</p>}</div>}
-        {test&&<div role="tabpanel" id="wf-test-pane" className="wf-studio-test" hidden={!testActive}>{test.content}</div>}
+        {test&&<div role="tabpanel" id="wf-test-pane" aria-labelledby="wf-nodepanel-tab-test" className="wf-studio-test" hidden={!testActive}>{test.content}</div>}
         {!dataActive&&<div className="wf-nodepanel-config-panel" hidden={testActive} role={tabs?"tabpanel":undefined} id="wf-nodepanel-panel-config" aria-label="配置">
           {props.issue&&<p className="wf-studio-warning" role="status">{props.issue}</p>}
           <NodePanelSections sections={config} reveal={props.reveal}/>

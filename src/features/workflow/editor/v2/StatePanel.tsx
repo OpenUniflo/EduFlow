@@ -1,3 +1,4 @@
+import { workflowTab } from "../../workflowTab";
 import { executionDataLabels } from "./executionObservation";
 import { useState } from "react";
 import { Copy } from "lucide-react";
@@ -35,10 +36,10 @@ export function StatePanel({ definition, onChange, readOnly = false, onLocateNod
 
   return <section className="wf-state-panel" aria-label="数据面板">
     <div className="wf-state-panel-tabs" role="tablist" aria-label="数据面板标签">
-      <button type="button" role="tab" aria-selected={tab === "fields"} aria-pressed={tab === "fields"} onClick={() => setTab("fields")}>字段</button>
-      <button type="button" role="tab" aria-selected={tab === "values"} aria-pressed={tab === "values"} onClick={() => setTab("values")}>最近运行的值</button>
+      <button {...workflowTab(tab === "fields")} onClick={() => setTab("fields")}>字段</button>
+      <button {...workflowTab(tab === "values")} onClick={() => setTab("values")}>最近运行的值</button>
     </div>
-    {tab === "fields" ? <div className="wf-state-panel-fields">
+    {tab === "fields" ? <div className="wf-state-panel-fields" role="tabpanel" aria-label="字段">
       <fieldset className="wf-node-form" disabled={readOnly}><StateFields definition={definition} onChange={onChange} readOnly={readOnly} onLocateNode={onLocateNode}/></fieldset>
     </div> : <div className="wf-state-panel-values" role="tabpanel" aria-label="最近运行的值">
       {latestValues === undefined ? <p className="wf-empty-note">还没有运行记录。运行一次后，这里会显示最近一次运行写入的值。</p> : <>

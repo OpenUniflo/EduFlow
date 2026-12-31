@@ -120,7 +120,9 @@ describe("ResourceCenterDialog interactions", () => {
     (close.props.onClick as () => void)();
     expect(onClose).toHaveBeenCalledTimes(1);
     const dialog = find(tree, element => element.props.role === "dialog")!;
-    (dialog.props.onKeyDown as (event: { key: string; stopPropagation: () => void }) => void)({ key: "Escape", stopPropagation: vi.fn() });
+    const escape = { key: "Escape", stopPropagation: vi.fn(), preventDefault: vi.fn() };
+    dialog.props.onKeyDown(escape);
+    expect(escape.preventDefault).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 

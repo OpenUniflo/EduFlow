@@ -1,6 +1,7 @@
 import type { SavedRunOutput } from "./RunFeedback";
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, MoreHorizontal, Play, XCircle } from "lucide-react";
+import { OPEN_MODAL_SELECTOR } from "@/shared/ui/escapeLayer";
 
 // The course owns delivery, eligibility and grading. These slots only present it.
 export type WorkspaceContext = {
@@ -28,8 +29,8 @@ export function ToolMenu({ children, label, split, attention }: {
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: Event) => {
-      if (event.target instanceof Element && !host.current?.contains(event.target) &&
-          !event.target.closest("dialog,[role=dialog]")) toggle(false);
+      if (event.target instanceof Element && host.current && !host.current.contains(event.target) &&
+          event.target.closest(OPEN_MODAL_SELECTOR) === host.current.closest(OPEN_MODAL_SELECTOR)) toggle(false);
     };
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("focusin", closeOutside);
@@ -40,7 +41,9 @@ export function ToolMenu({ children, label, split, attention }: {
   }, [open]);
   return <div className={'wf-tool-menu' + (attention ? " attention" : "")} ref={host}
     onKeyDown={e => {
-      if (open && e.key === "Escape" && !(e.target as Element).closest("dialog,[role=dialog]")) {
+      if (open && e.key === "Escape" && !e.defaultPrevented &&
+          (e.target as Element).closest(OPEN_MODAL_SELECTOR) === e.currentTarget.closest(OPEN_MODAL_SELECTOR)) {
+        e.preventDefault();
         e.stopPropagation();
         toggle(false);
         host.current?.querySelector("button")?.focus();
