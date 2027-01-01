@@ -12,6 +12,8 @@ import {editPlatformPoint} from "../learningPoints/platformReferences";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
+import {LearningOrder,type Connection} from "./LearningOrder";
+import {SegmentedControl} from "@/shared/ui/SegmentedControl";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {TeacherCoursePreview} from "./TeacherCoursePreview";
 import type {TeachingEdition,TeachingPlan} from "./simulationActivities";
@@ -157,7 +159,7 @@ function Editor({
   const [studentView, setStudentView]=useState<ReturnType<typeof storedView>>(()=>({...memory}))
   const saved=useRef({query:"",panel:"",node:"",task:"",scroll:0})
   const detailScroll=()=>document.querySelector<HTMLElement>(".cw-course .cw-panel-content,.cw-course .ct-aside");
-  const [pendingMicro,setPendingMicro]=useState<CourseAuthoringDraftState["microPaths"]>();
+
   const [leave,leaving]=useState(false)
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [newName,setNewName]=useState<{after:string;title:string}>()
@@ -207,7 +209,8 @@ function Editor({
   const [nameEdit, setNameEdit] = useState<{ id: string; value: string } | null>(null);
   const [draggedTask,dragTask]=useState("");
   const [beforePoint,placeBefore]=useState("");
-  const [connecting,connect]=useState("");
+  const [connecting,connect]=useState<Connection>();
+  const [orderPoint,showOrder]=useState("");
   const [edition,setEdition]=useState<number>();
   const owned=useClassData<{learningPoints?:boolean;courses:{id:string;edition?:number}[]}>("owned-courses",{});
   const recover=params.get("recover")??"";
@@ -260,7 +263,7 @@ function Editor({
   const [recovered]=useState(()=>restoreCourseEditorInputs(inputScope,initialRevision,runtime.course,liveMap));
   const [info,changeInfo]=useState(recovered.info);
   const [buffers,buffer]=useState(recovered.buffers);
-  const unsaved=!!pendingMicro||!!info||Object.keys(buffers).length>0;
+  const unsaved=!!info||Object.keys(buffers).length>0;
   useLayoutEffect(()=>{
     retainCourseEditorInputs(inputScope,revision,runtime.course,{info,buffers});
   },[inputScope,revision,runtime.course,info,buffers]);
@@ -364,8 +367,7 @@ function Editor({
     }
   }
   async function saveMicro(paths:NonNullable<CourseAuthoringDraftState["microPaths"]>) {
-    setPendingMicro(paths);
-    if(await commit(platform?editCourseMicro(draft,node,paths):{...draft,microPaths:paths,microPathsEdited:true}))setPendingMicro(undefined);
+    return !!(await commit(platform?editCourseMicro(draft,node,paths):{...draft,microPaths:paths,microPathsEdited:true}));
   }
   async function removePoint(id:string) {
     try {
@@ -387,14 +389,18 @@ function Editor({
         const next=panelParams(params);
         for(const key of ["anchor","station","position","chapter","lesson"])next.delete(key);
         setParams(next,{replace:true});
-        open("");select("");selectTask("");chooseChapter("");connect("");setNameEdit(null);
+        open("");select("");selectTask("");chooseChapter("");connect(undefined);setNameEdit(null);
       }
     } catch(error) {fail((error as Error).message);}
   }
-  function addConnection(from:string, to:string) {
-    const check=validateDependencyAddition(nodes.map(n=>n.id),map.relations??[],from,to);
-    if(!check.valid){fail(check.reason==="cycle"?"这条先修关系会形成循环。":check.reason==="self"?`请选择另一个${pointLabel}。`:"已有这条先修关系。");return;}
-    void commit(addDraftDependency(draft,{id:"draft-edge-"+crypto.randomUUID(),source:from,target:to,relation:"prerequisite",strength:"hard",reason:"课程先修"})).then(ok=>{if(ok)connect("");});
+  function addConnection(from:string,to:string,id?:string) {
+    const current=map.relations?.find(r=>r.id===id);
+    const owner=node===to?to:from;
+    if(busy||preview)return;
+    inspect(owner,"",false,undefined,true);
+    showOrder(owner);
+    connect(current && !draft.addedDependencies.some(e=>e.id===id)?undefined:{from,to,id,
+      condition:current?.strength==="soft"?"soft":current?.condition?.kind==="accepted"?"task:"+current.condition.taskId:current?.condition?.kind});
   }
   const panelRoute = params.toString();
   const lastRoute = useRef<string | undefined>(undefined);
@@ -416,8 +422,12 @@ function Editor({
     open(task ? "task" : id ? (next.has("tasks") ? "tasks" : "node") : "");
 
   },[panelRoute,map,resume,setParams,nodes,platform]);
-  function inspect(id: string, task = "", milestone?:boolean, place?:ChapterLocation) {
-    if(!preview && !milestone && connecting && id){addConnection(connecting,id);return;}
+  function inspect(id: string, task = "", milestone?:boolean, place?:ChapterLocation,editing=false) {
+    if(!editing && !preview && !milestone && connecting && id && (!connecting.from || !connecting.to)){
+      connect({from:connecting.from||id,to:connecting.to||id});return;
+    }
+    connect(undefined);
+    showOrder("");
     const next=panelParams(params);
     if(id) next.set("anchor",id);
     next.delete("layer");
@@ -480,7 +490,9 @@ function Editor({
   }
   const taskTitles=taskChoiceTitles(runtime.assignments);
   const relationLayer=useRelationLayer(params);
-  useLayoutEffect(()=>{if(relationLayer.progress)connect("");},[relationLayer.progress]);
+  useLayoutEffect(()=>{
+    if(relationLayer.progress || node!==orderPoint || panel!=="node"){connect(undefined);showOrder("");}
+  },[relationLayer.progress,node,orderPoint,panel]);
   const sampleMarks=usePracticePreview()?.milestones;
   const [marks,setMarks]=useState(()=>new Map(sampleMarks?.read(base.course.id,"draft")));
   const [links,setLinks]=useState<readonly MilestoneLink[]>(()=>sampleMarks?.progress(base.course.id,"draft")??[]);
@@ -581,7 +593,7 @@ function Editor({
             setStudentView({...memory,camera:memory.view === "route" ? memory.camera : undefined})
             const next=changeSurface(params,memory.view??"tree",false,node||params.get("anchor")||"",taskId);
             next.set("student","1");if(node)next.set("node",node);
-            connect("");open("");select("");selectTask("");
+            connect(undefined);open("");select("");selectTask("");
             setParams(next)
           }} aria-label="预览学生视角" title="预览学生视角"><Eye size={16} aria-hidden/>预览</button>
           <button
@@ -826,9 +838,8 @@ function Editor({
   if (panel === "node" && selected && !showProgress)
     detail = (
       <>
-        <h2>{selected.title}</h2>
         <div className="cw-reading-heading">
-          <h3>学习内容</h3>
+          <h3>正文</h3>
           {reference && <PracticeActions key={node} label="更多学习内容操作" disabled={busy}>
             <button onClick={()=>setOriginal(node)}><BookOpen size={16} aria-hidden/>查看原文</button>
             <button disabled={unsaved} onClick={checkSource}><RefreshCw size={16} aria-hidden/>检查内容更新</button>
@@ -868,17 +879,9 @@ function Editor({
           </form>}</>
         )}
         {owned.data?.learningPoints && !preview &&
-          <details key={node+"-micro"}>
-            <summary>本课小练习</summary>
-            <fieldset disabled={busy}>
-              <MicroAuthoringEditor versioned={platform} issuedOnly={!platform || !!draft.addedKnowledgeCandidates.find(c=>c.id===node)?.copiedFrom} courseId={base.course.id} knowledgeId={node}
-                paths={pendingMicro??draft.microPaths??[]} onPathsChange={paths=>void saveMicro(paths)}/>
-              {pendingMicro && !busy && <>
-                <button onClick={()=>void saveMicro(pendingMicro)}>重试保存小练习</button>
-                <button onClick={()=>setPendingMicro(undefined)}>放弃未保存的小练习修改</button>
-              </>}
-            </fieldset>
-          </details>}
+          <MicroAuthoringEditor key={node} pointTitle={selected.title} disabled={busy} error={error} versioned={platform}
+            issuedOnly={!platform || !!draft.addedKnowledgeCandidates.find(c=>c.id===node)?.copiedFrom}
+            courseId={base.course.id} knowledgeId={node} paths={draft.microPaths??[]} onPathsChange={saveMicro}/>}
         <h3>关联材料</h3>
         {!selected.materials.length&&<p>暂无关联材料</p>}
         {selected.materials.map((m) => (
@@ -938,41 +941,24 @@ function Editor({
       </>
     );
   if(panel==="node" && selected && !showProgress){
-    detail=<>{detail}<section className="cw-relations">
-    <header className="cw-relation-heading"><h3>学习前置</h3>
-      <Button size="32" variant="ghost" onClick={()=>{connect(node);open("");}}>连接后续学习点</Button>
-    </header>
-    {map.relations?.filter(r=>r.source===node||r.target===node).map(r=>{
-      const edge=draft.addedDependencies.find(e=>e.id===r.id);
-      const source=nodes.find(n=>n.id===r.source);
-      const target=nodes.find(n=>n.id===r.target);
-      const condition=r.strength==="soft"?"soft":r.condition?.kind==="accepted"?"task:"+r.condition.taskId:r.condition?.kind??"completed";
-      return <div className="cw-relation-entry" key={r.id}>{source?.title} → {target?.title}
-        {edge?.relation!=="prerequisite" ?
-          <small>{r.strength==="soft"?"建议先学":"原有前置关系"} · 创建副本后可修改</small> :
-          <><label>达成条件<select value={condition} disabled={busy} onChange={event=>{
-            const value=event.target.value;
-            void commit(addDraftDependency(draft,{...edge,strength:value==="soft"?"soft":"hard",
-              condition:value==="soft"?undefined:value.startsWith("task:")?{kind:"accepted",taskId:value.slice(5)}:
-              {kind:value==="mastered"?"mastered":"completed"}}));
-          }}>
-            <option value="completed">完成前置学习点</option>
-            <option value="mastered">掌握前置学习点</option>
-            {source?.tasks.map(t=><option key={t.id} value={"task:"+t.id}>实践通过 · {taskTitles.get(t.id)??t.title}</option>)}
-            <option value="soft">建议先学，不限制进入</option>
-          </select></label>
-          <Button variant="ghost" size="32" className="cw-destructive" disabled={busy}
-            onClick={async()=>{
-              if(await confirmEdit(source?.title+" → "+target?.title,{kicker:"学习前置",title:"解除这条前置关系？",confirmLabel:"确认解除"}))
-                await commit(removeDraftDependency(draft,r.id));
-            }}>解除前置</Button></>}
-      </div>;
-    })}
+    detail=<><h2>{selected.title}</h2>
+      <SegmentedControl label="学习点设置" className="lo-tabs" sliding value={orderPoint===node?"order":"content"}
+        options={[{value:"content",label:"学习内容"},{value:"order",label:"学习顺序"}]}
+        onChange={tab=>{if(tab!==(orderPoint===node?"order":"content")){showOrder(tab==="order"?node:"");connect(undefined);}}}/>
+      {orderPoint===node?<LearningOrder key={node} map={map} node={node} labels={taskTitles}
+        links={draft.addedDependencies} busy={busy} edit={connecting} change={connect}
+        onSave={edge=>commit(addDraftDependency(draft,edge))}
+        onRemove={async r=>{
+          if(await confirmEdit(nodes.find(n=>n.id===r.source)?.title+" → "+nodes.find(n=>n.id===r.target)?.title,
+            {kicker:"学习顺序",title:"解除这条前置关系？",confirmLabel:"确认解除"})){
+            if(await commit(removeDraftDependency(draft,r.id)))connect(undefined);
+          }
+        }}/>:<>{detail}<section className="cw-relations">
     {owned.data?.learningPoints && (platform || draft.addedKnowledgeNodeIds.some(item=>item.nodeId===node) ||
       draft.addedKnowledgeCandidates.some(item=>item.id===node)) &&
       <div className="cw-remove-point"><Button variant="ghost" className="cw-destructive" disabled={busy || unsaved}
         onClick={()=>void removePoint(node)}>从课程移除学习点</Button></div>}
-    </section></>;
+    </section></>}</>;
   }
   if(selected && (panel==="tasks" || (panel==="node" && showProgress)))detail=<>
     <h2>{showProgress && relations.selected ? relations.cards.get(relations.selected)?.title : selected.title}</h2>
@@ -1053,7 +1039,7 @@ function Editor({
     <main className="cw-page cw-course">
       {editDialog}
       {error && <p role="alert">{error}</p>}
-      <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
+      <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(undefined):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
         map={map} designStatus={busy?"正在保存…":showProgress && !sampleMarks?"本次预览 · 退出编辑后清除，不随课程发布":unsaved?"本页暂存 · 有未保存修改":
           recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
@@ -1100,7 +1086,7 @@ function Editor({
                 removeChapter: coursePreviewEnabled && owned.data?.learningPoints
                   ? {disabled:busy || unsaved || !!nameEdit,apply:removeChapter} : undefined,
                 addNode: picker,
-                move, linkDraft, addConnection,
+                move, linkDraft, addConnection, connection:connecting,
                 reorderChapter:(id,before)=>{
                   if (id===before) return;
                   const chapterIds = map.chapters.map(c => c.id);
@@ -1114,7 +1100,7 @@ function Editor({
                 drafts: () => open("drafts"),
               }
         }
-        tools={<>{connecting&&<span role="status">选择后续{pointLabel} <button onClick={()=>connect("")}>取消连线</button></span>}{renderTools()}</>}
+        tools={renderTools()}
         selected={node} selectedTask={taskId}
         inspect={inspect}
         close={() => {

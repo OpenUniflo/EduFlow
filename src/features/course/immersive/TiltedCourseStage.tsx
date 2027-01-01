@@ -1424,7 +1424,8 @@ export function TiltedCourseStage({
     function xrayFor(): { node: StageNode; world: THREE.Vector3; screen: { x: number; y: number; z: number }; distance: number; segments: Array<{ x1: number; y1: number; x2: number; y2: number }> } | null {
       if (!engine.selected) return null;
       const info = nodeScreenFor(engine.selected);
-      if (!info) return null;
+      // Class cards already have directed, obstacle-routed highlights.
+      if (!info || info.node.courseCard) return null;
       // A Knowledge and its practice reflection are one node. Connect to the
       // drawn face of each lit neighbour, so the practice tree never gets two
       // lines for the same step and the skill tree keeps its cards.

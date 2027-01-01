@@ -1,0 +1,27 @@
+.cw-course .lo-form {
+  display: grid; gap: var(--sp-16); border: 0; padding: 0; margin: var(--sp-16) 0; min-width: 0;
+}
+.cw-course .lo-form h3, .cw-course .lo-form p { margin: 0; }
+.lo-form section, .lo-results, .lo-condition { display: grid; gap: var(--sp-8); min-width: 0; }
+.lo-bar, .lo-pair, .lo-search, .lo-bar strong, .lo-bar small {
+  display: flex; align-items: center; gap: var(--sp-8); min-width: 0; overflow-wrap: anywhere;
+}
+.lo-bar, .lo-pair { justify-content: space-between; }
+.lo-bar strong span { color: var(--brand-ink); background: var(--brand-soft); padding: var(--sp-4) var(--sp-8); border-radius: var(--r-full); }
+.lo-bar :is(button,small), .lo-pair svg { flex: none; }
+.lo-pair, .lo-row { padding: var(--sp-12); border: 1px solid var(--line); border-radius: var(--r-12); }
+.lo-row > small { display: block; margin-top: var(--sp-8); }
+.lo-form small { color: var(--ink-2); font-size: var(--fs-13); }
+.lo-condition select { max-width: 100%; text-overflow: ellipsis; }
+.lo-results { max-height: 43dvh; overflow-y: auto; overscroll-behavior: contain; }
+.lo-results:empty::after { content: "没有匹配的学习点"; }
+.lo-results .ef-ui-btn { justify-content: space-between; text-align: left; height: auto; white-space: normal; }
+.cw-course .lo-form .lo-warn { color: var(--warn); background: var(--warn-soft); border-radius: var(--r-12); padding: var(--sp-12); }
+.lo-tools .st-link-paths polyline:is(:hover,:focus-visible,[aria-pressed=true]) { stroke: var(--brand-soft); stroke-opacity: .5; }
+.lo-tools .st-link-paths polyline.lo-ghost { stroke: var(--brand); pointer-events: none; stroke-width: 2; stroke-dasharray: 5 5; }
+
+.cw-course .cw-panel-content .lo-tabs { display:grid; width:100%; margin-block:var(--sp-12); box-shadow:none; border-radius:var(--r-12); }
+.cw-course .cw-panel-content .lo-tabs button.ef-ui-seg-option { border:0; background:transparent; min-width:0; box-shadow:none; }
+.cw-course .cw-panel-content .lo-tabs button.ef-ui-seg-option[aria-checked=true] { color:var(--surface); }
+.cw-course .cw-panel-content .lo-form h3 { margin:0; }
+.lo-results .ef-ui-btn small { margin-left:auto; }

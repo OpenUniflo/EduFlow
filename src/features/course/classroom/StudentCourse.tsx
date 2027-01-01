@@ -400,8 +400,14 @@ export function StudentCourse({ session }: { session: MockSession }) {
     </Suspense>;
   }
 
+  const trialId=params.get("exercise");
+  const trial=grant&&point&&!prerequisiteBlocked&&trialId&&preview?.trial?.(grant.id,trialId);
   return (
     <>
+      {trial&&trial.knowledgeId===point?.id&&<Suspense fallback={<p role="status">正在打开练习…</p>}><ExerciseTrial key={grant?.id+trial.id} path={trial} student back={()=>{
+        if(location.state?.sampleTrial)navigate(-1);
+        else {const next=new URLSearchParams(params);next.delete("exercise");setParams(next,{replace:true});}
+      }}/></Suspense>}
       {assistant}
       {!requested && !advice && (
         <main className="cw-page cw-course cw-class-course" aria-busy={checking}
@@ -445,6 +451,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
                   required={path.required} done={path.completedAt!==undefined} started={!!path.started}
                   reason={!path.available?"课程固定的小练习版本暂不可用，请联系教师核对。":
                     prerequisiteBlocked?"请先完成前置要求。":undefined} onOpen={()=>{
+                    if(preview?.trial?.(grant.id,path.id)){
+                      const next=new URLSearchParams(params);next.set("exercise",path.id);
+                      setParams(next,{state:{...location.state,sampleTrial:true}});return;
+                    }
                     const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:grant.courseId,classAccessId:grant.id,revision:path.revision,returnTo:location.pathname+location.search+location.hash});
                     navigate(entry.to,{state:{...entry.state,learningOrigin:learningOrigin(entry.state.returnTo),returnState:location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
                   }}/>;
@@ -538,3 +548,5 @@ export function StudentCourse({ session }: { session: MockSession }) {
     </>
   );
 }
+
+const ExerciseTrial=lazy(()=>import("../authoring/DraftMicroPreview").then(m=>({default:m.ExerciseTrial})));

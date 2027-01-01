@@ -62,6 +62,12 @@ export class Classroom {
   }
   readonly practice:PracticePreviewSource={
     entry:"/archive?focus=me",
+    trial:(access,path)=>{
+      if(!this.student)return;
+      const edition=this.data.editions.find(e=>e.grant.id===access);
+      const allowed=edition?.grant.micro?.find(p=>p.id===path&&p.available);
+      return allowed?edition?.paths?.find(p=>p.id===path&&p.revision===allowed.revision&&p.knowledgeId===allowed.pointId):undefined;
+    },
     milestones:{
       read:(id,revision,group)=> {
         if(!this.actor)return new Map();

@@ -274,10 +274,6 @@ function TreeScene({
   const indexById = new Map(path.map((n, i) => [n.id, i]));
   const position = indexById.get(active);
   if (position !== undefined) {
-    if (!progress) {
-      for (const neighbor of [path[position - 1], path[position + 1]])
-        if (neighbor) adjacent.add(neighbor.id);
-    }
     for (const edge of routed) {
       if (edge.source === selectedPoint) adjacent.add(edge.target);
       if (edge.target === selectedPoint) adjacent.add(edge.source);

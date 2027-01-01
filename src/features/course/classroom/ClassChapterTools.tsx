@@ -1,7 +1,9 @@
+import {routeClassEdges} from "./classPlane";
 import {MilestonePorts,type LinkTools} from "./MilestonePorts";
 import { pointLabel } from "./labels";
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type DragEvent,
@@ -14,7 +16,8 @@ import type { PositionActions } from "./ClassRouteTools";
 
 export type ChapterActions = PositionActions & {
   linkTools?:LinkTools;
-  addConnection(from:string,to:string):void;
+  addConnection(from: string, to: string, id?:string): void;
+  connection?:import("./LearningOrder").Connection;
   create(after?: string): void;
   editName(name: string | null): void;
   removeChapter?: {disabled:boolean; apply(id:string):void};
@@ -103,8 +106,25 @@ export function ChapterCanvasTools({
     if (drag?.kind === "node") actions.move(drag.id, chapter, before);
     end();
   }
+  const arrow=useId();
+  const pending=actions.connection;
+  const preview=!milestones && pending?.from && pending.to && !edges.some(e=>e.source===pending.from && e.target===pending.to)
+    ?routeClassEdges({frames,points},[{id:"preview",relation:"prerequisite",source:pending.from,target:pending.to}])[0]:undefined;
+  const label=(id:string)=>knowledge.find(n=>n.id===id)?.title;
   return (
     <>
+      {!milestones && <div className="st-link-tools lo-tools"><svg className="st-link-paths" width="1" height="1">
+        {edges.map(e=><polyline key={e.id} role="button" tabIndex={0} aria-label={"学习顺序："+label(e.source)+" → "+label(e.target)}
+          aria-pressed={pending?.id===e.id} fill="none" points={e.points.map(p=>p.x+","+p.y).join(" ")}
+          onClick={()=>actions.addConnection(e.source,e.target,e.id)}
+          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();actions.addConnection(e.source,e.target,e.id);}}}/>)}
+        {preview && <>
+          <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M1 1L9 5L1 9" stroke="var(--brand)" strokeWidth="1.5" fill="none"/>
+          </marker></defs>
+          <polyline className="lo-ghost" markerEnd={"url(#"+arrow+")"} fill="none" points={preview.points.map(p=>p.x+","+p.y).join(" ")}/>
+        </>}
+      </svg></div>}
       {milestones && actions.linkTools && <MilestonePorts tools={actions.linkTools} points={points} edges={edges}/>}
       {frames.map((frame, index) => {
         const name = frame.title;

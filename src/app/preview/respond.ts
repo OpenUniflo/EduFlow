@@ -188,13 +188,15 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
           const options=data.editions.filter(e=>e.grant.courseId===course);
           const e=need(options.find(e=>e.grant.revision===revision&&(!q.get("classId")||e.grant.classId===q.get("classId"))));
           const tasks=e.rows.map(d=>({...room.task(d),roundNumber:d.roundNumber,releaseId:d.releaseId}));
-          return {map:e.map,graph:e.graph,requirements:e.map,paths:[],micro:[],tasks,revision,independent:e.tasks.filter(t=>e.privateIds.includes(t.id)),
+          return {map:e.map,graph:e.graph,requirements:e.map,paths:e.paths??[],micro:e.grant.micro??[],tasks,revision,independent:e.tasks.filter(t=>e.privateIds.includes(t.id)),
             versions:options.map(x=>x.grant.revision),classId:e.grant.classId,classes:[{id:e.grant.classId,name:e.grant.className}],
             reviewable:tasks.map(t=>t.id)} satisfies TeachingEdition;
         }
         const p=project(room.book(course));
         const tasks=p.tasks.filter(t=>room.practice.requiresSubmission(course,t.id));
-        return {source:"draft",requirements:p.map,graph:p.graph,revision:p.revision,tasks,paths:[],micro:[],
+        return {source:"draft",requirements:p.map,graph:p.graph,revision:p.revision,tasks,paths:p.paths,
+          micro:p.paths.map(path=>({id:path.id,draftId:path.id,revision:p.revision,title:path.title,
+            sourceCourseId:path.courseId,pointId:path.knowledgeId,required:path.required,available:true})),
           independent:p.tasks.filter(t=>!tasks.includes(t)),reviewable:tasks.map(t=>t.id)} satisfies TeachingPlan;
       }
     }

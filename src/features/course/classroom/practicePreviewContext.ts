@@ -16,6 +16,7 @@ export type PrivatePractice = {
 };
 export type PracticePreviewSource = {
   entry: string;
+  trial?(access:string,path:string):import("@/features/learning/micro/microLearning").MicroLearningPath|undefined;
   /** Optional sample-only task flags. The map values are display names, never learner content. */
   milestones?: {
     read(courseId: string, revision: "draft" | number | string, classId?: string): ReadonlyMap<string, string>;

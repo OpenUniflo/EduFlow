@@ -20,6 +20,21 @@ function request(room: Classroom, action: string, body?: object, id = "") {
 }
 
 describe("signed-in classroom preview", () => {
+  it("keeps the six exercises tied to the issued class and hides draft changes from students",()=>{
+    const room=new Classroom();
+    const {grant}=room.data.editions[0];
+    const id=grant.micro![0].id;
+    const trial=()=>room.practice.trial?.(grant.id,id);
+    room.changeAccount(account("teacher"));
+    expect(trial()).toBeUndefined();
+    const draft=room.data.books[0].draft!.state.microPaths![0];
+    draft.units[0].steps[0].body="new text";
+    room.changeAccount(account("student"));
+    expect(trial()?.units.flatMap(u=>u.steps)).toHaveLength(6);
+    expect(trial()?.units[0].steps[0].body).not.toBe("new text");
+    expect(room.practice.trial?.(room.data.editions[1].grant.id,id)).toBeUndefined();
+    expect(room.data.steps).toHaveLength(0);
+  });
   it("pins existing sample positions and keeps supplements, tasks and issued versions independent", () => {
     const room = new Classroom();
     room.changeAccount(account("teacher"));

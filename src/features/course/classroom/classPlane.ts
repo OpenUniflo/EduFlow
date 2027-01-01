@@ -116,11 +116,19 @@ export function routeClassEdges({points,frames}:{
     cardWidth: 184,
     cardHeight: 64,
     edges,
-  }).map((edge) => ({
+  }).map((edge) => {
+    const first=edge.points[0],last=edge.points[edge.points.length-1];
+    // Reserve the outer corridor for intentional reverse dependencies.
+    if(edge.relation==="prerequisite" && first.x>last.x && edge.points.length>=4){
+      const bottom=Math.min(...frames.map(f=>-f.y-f.height/2))-12;
+      const a=first.x-24,b=last.x+24;
+      edge.points=[first,{...first,x:a},{...first,x:a,y:bottom},{...last,x:b,y:bottom},{...last,x:b},last];
+    }
+    return {
     ...edge,
     kind: edge.relation==="progress" ? "plain" as const : "knowledge" as const,
     points: edge.points.map((p) => ({ ...p, y: -p.y })),
-  }));
+  };});
 }
 
 const planes = new Map<string, ReturnType<typeof layout>>();

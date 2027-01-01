@@ -1,3 +1,5 @@
+import {sampleExercises} from "./exercises";
+import {pathIssue} from "@/features/course/authoring/exerciseDraft";
 import { emptyCourseAuthoringDraft, createEditableKnowledgeGraph } from "@/features/course/authoring/courseAuthoringDraft";
 import type { PersistedCourseAuthoringDraft } from "@/features/course/authoring/CourseAuthoringDraftRepository";
 import { editionRelations } from "@/features/course/authoring/editionDraft";
@@ -67,7 +69,14 @@ export function project(book:Book) {
     return [issued];
   });
   const revision=book.draft?.revision??0;
-  return {graph,map,tasks,revision, ...releaseContent(map),issues:releaseIssues(map,tasks),
+  const openPoints=new Set(map.chapters.flatMap(c=>c.nodes.map(n=>n.id)));
+  const paths=(state.microPaths??[]).filter(p=>p.mode==="learn"&&p.status!=="archived"&&openPoints.has(p.knowledgeId));
+  const issues=releaseIssues(map,tasks);
+  for(const path of paths){
+    const problem=pathIssue(path);
+    if(problem)issues.push("「"+path.title+"」"+problem.message);
+  }
+  return {graph,map,tasks,revision,paths, ...releaseContent(map,new Set(paths.map(p=>p.knowledgeId))),issues,
     digest:"sample-"+revision,excluded:[],openChapters:map.chapters.map(c=>c.title)};
 }
 
@@ -84,6 +93,9 @@ export function issue(book:Book,group:PracticeClass,choices:Record<string,boolea
   const revision=Math.max(projection.revision,1,...prior.filter(e=>e.grant.courseId===courseId).map(e=>e.grant.revision+1));
   const grant:CourseAccess={id:"access-"+crypto.randomUUID(),courseId,courseTitle:projection.map.title,
     classId:group.id,className:group.name,revision,publishedAt,readings:{}};
+  const paths=projection.paths.map(path=>({...path,revision,status:"published" as const,classEdition:true}));
+  grant.micro=paths.map(p=>({id:p.id,revision,pointId:p.knowledgeId,title:p.title,required:p.required,
+    sourceCourseId:p.courseId,started:false,available:true}));
   const tasks=projection.tasks.filter(t=>Object.prototype.hasOwnProperty.call(choices,t.id));
   const visible=new Set(tasks.map(t=>t.id));
   const privateIds=new Set(tasks.filter(t=>!choices[t.id]).map(t=>t.id));
@@ -98,7 +110,7 @@ export function issue(book:Book,group:PracticeClass,choices:Record<string,boolea
   const map=withPrivatePlacements(issuedCourseMap(projection.map,rows,revision,revision),projection.map,privateIds);
   const peerRows=group.students.filter(s=>s.id!==classroom.students[0].id).flatMap(student=>
     rows.map(row=>({...row,student,id:crypto.randomUUID()})));
-  return structuredClone({grant,map,graph:projection.graph,rows,tasks,peerRows,requestId,
+  return structuredClone({grant,map,paths,graph:projection.graph,rows,tasks,peerRows,requestId,
     privateIds:[...privateIds],marks:[...names(book)].filter(([id])=>visible.has(id)),
     links:book.plan.links.filter(e=>visible.has(e.source)&&visible.has(e.target))});
 }
@@ -171,6 +183,8 @@ export function newWorkspace():Workspace {
   prepareSampleDraft(book);
   const choices=Object.fromEntries(sampleClassCourse.assignments.map(t=>[t.id,book.plan.required[t.id]??true]));
   const history=sampleHistory(book);
+  state.microPathsEdited=true;
+  state.microPaths=[sampleExercises(sampleClassCourse.course.id)];
   const edition=issue(book,classroom,choices,history.editions,crypto.randomUUID(),"new-round");
   const peer=edition.peerRows.find(r=>r.taskId==="compare")!;
   peer.started=true;

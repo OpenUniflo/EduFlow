@@ -1,60 +1,72 @@
+import {lazy, Suspense, useState} from "react";
+import {useLocation,useNavigate,useSearchParams} from "react-router-dom";
+import {BookOpen,Eye,Plus,SquarePen} from "lucide-react";
+import {Button} from "@/shared/ui/Button";
+import {PracticeActions} from "../classroom/PracticeActions";
+import type {MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {replaceCourseMicro} from "./microEdits";
-import { useMemo, useState } from "react";
-import { validateMicroInteraction,type MicroInteraction,type MicroLearningPath,type MicroStep,type MicroUnit } from "@/features/learning/micro/microLearning";
+import {newId,newPath} from "./exerciseDraft";
+import "./exercise.css";
 
-type StepKind = "explanation" | "choice" | "multiple-choice" | "fill-blank" | "ordering" | "trace" | "mini-workflow" | "h5p" | "feedback" | "summary";
-const modes: MicroLearningPath["mode"][] = ["learn", "review", "apply", "transfer"];
-const modeLabels: Record<MicroLearningPath["mode"], string> = { learn: "学习", review: "复习", apply: "应用", transfer: "迁移" };
-const stepLabels: Record<StepKind, string> = {
-  explanation: "讲解", choice: "单选题", "multiple-choice": "多选题", "fill-blank": "填空题",
-  ordering: "排序题", trace: "定位错误步骤", "mini-workflow": "小型工作流", h5p: "H5P 互动",
-  feedback: "反馈", summary: "总结"
-};
-const kinds: StepKind[] = ["explanation", "choice", "multiple-choice", "fill-blank", "ordering", "trace", "mini-workflow", "h5p", "feedback", "summary"];
-const id = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
-const lines = (value: string) => value.split("\n").map((item) => item.trim()).filter(Boolean);
-const renumberUnits = (items: MicroUnit[]) => items.map((item, position) => ({ ...item, position }));
+const Editor=lazy(()=>import("./ExercisePage"));
+export type MicroEditorProps={issuedOnly?:boolean;versioned?:boolean;paths:MicroLearningPath[];courseId:string;knowledgeId:string;
+  pointTitle?:string;disabled?:boolean;error?:string;onPathsChange:(paths:MicroLearningPath[])=>boolean|void|Promise<boolean|undefined>};
 
-function interactionFor(kind: StepKind, raw: string, correct: string): MicroInteraction | undefined {
-  const items = lines(raw);
-  if (kind === "choice") return { type: "choice", options: items, correctIndex: Math.max(0, Math.min(items.length - 1, Number(correct) || 0)) };
-  if (kind === "multiple-choice") return { type: "multiple-choice", options: items, correctIndexes: correct.split(",").map((value) => Number(value.trim())).filter(Number.isInteger) };
-  if (kind === "fill-blank") return { type: "fill-blank", answers: items, caseSensitive: correct.trim().toLocaleLowerCase() === "case-sensitive" };
-  if (kind === "ordering") return { type: "ordering", items, correctOrder: lines(correct) };
-  if (kind === "trace") return { type: "trace", steps: items.map((label, index) => ({ id: `trace-${index + 1}`, label })), correctStepId: correct || "trace-1" };
-  if (kind === "mini-workflow") return { type: "mini-workflow", nodes: items, correctOrder: lines(correct) };
-  if (kind === "h5p") return { type: "h5p", contentRef: raw.trim(), adapter: "h5p-standalone", completionPolicy: correct === "completed" ? "completed" : "passed" };
-  return undefined;
-}
-
-export function MicroAuthoringEditor({ issuedOnly, versioned, paths, courseId, knowledgeId, onPathsChange }: { issuedOnly?:boolean; versioned?:boolean; paths: MicroLearningPath[]; courseId: string; knowledgeId: string; onPathsChange: (paths: MicroLearningPath[]) => void }) {
-  const scoped = useMemo(() => paths.filter((path) => path.knowledgeId === knowledgeId), [knowledgeId, paths]);
-  const [selectedPathId, setSelectedPathId] = useState<string | null>(scoped[0]?.id ?? null);
-  const [pathTitle, setPathTitle] = useState(""); const [pathDescription, setPathDescription] = useState(""); const [pathMode, setPathMode] = useState<MicroLearningPath["mode"]>("learn"); const [pathMinutes, setPathMinutes] = useState("8"); const [pathRequired, setPathRequired] = useState(true);
-  const [unitTitle, setUnitTitle] = useState(""); const [unitDescription, setUnitDescription] = useState(""); const [unitMinutes, setUnitMinutes] = useState("8"); const [unitRequired, setUnitRequired] = useState(true);
-  const [stepKind, setStepKind] = useState<StepKind>("explanation"); const [stepTitle, setStepTitle] = useState(""); const [stepBody, setStepBody] = useState(""); const [stepItems, setStepItems] = useState(""); const [stepCorrect, setStepCorrect] = useState(""); const [success, setSuccess] = useState("完成。 "); const [retry, setRetry] = useState("请重试。 ");
-  const [stepError,setStepError]=useState<string|null>(null);
-  const selected = scoped.find((path) => path.id === selectedPathId) ?? null;
-  const replace = (next: MicroLearningPath) => onPathsChange([...paths.filter((path) => path.id !== next.id), next]);
-  const move = <T,>(items: T[], index: number, delta: number) => { const target = index + delta; if (target < 0 || target >= items.length) return items; const next = [...items]; [next[index], next[target]] = [next[target], next[index]]; return next; };
-  const createPath = () => { if (!pathTitle.trim()) return; const path: MicroLearningPath = { id: id("micro"), knowledgeId, courseId, scope: "course", title: pathTitle.trim(), description: pathDescription.trim() || undefined, mode: pathMode, estimatedMinutes: Math.max(1, Number(pathMinutes) || 1), required: pathRequired, status: "draft", units: [] }; onPathsChange([...paths, path]); setSelectedPathId(path.id); setPathTitle(""); setPathDescription(""); };
-  const createUnit = () => { if (!selected || !unitTitle.trim()) return; const unit: MicroUnit = { id: id("micro-unit"), pathId: selected.id, title: unitTitle.trim(), description: unitDescription.trim() || undefined, estimatedMinutes: Math.max(1, Number(unitMinutes) || 1), required: unitRequired, position: selected.units.length, steps: [] }; replace({ ...selected, units: [...selected.units, unit] }); setUnitTitle(""); setUnitDescription(""); };
-  const createStep = (unit: MicroUnit) => { if (!selected || !stepTitle.trim() || !stepBody.trim()) {setStepError("步骤标题和内容不能为空。");return;} const interaction = interactionFor(stepKind, stepItems, stepCorrect); if (interaction) {const issues=validateMicroInteraction(interaction);if(issues.length){setStepError(issues[0]);return;}} else if (["choice","multiple-choice","fill-blank","ordering","trace","mini-workflow","h5p"].includes(stepKind)){setStepError("请补全这一步的互动设置。");return;} const kind:MicroStep["kind"]=interaction?"interaction":stepKind==="summary"?"summary":stepKind==="feedback"?"feedback":"explanation"; const step: MicroStep = { id: id("micro-step"), kind, title: stepTitle.trim(), body: stepBody.trim(), interaction, successFeedback: interaction ? success.trim() || undefined : undefined, retryFeedback: interaction ? retry.trim() || undefined : undefined }; replace({ ...selected, units: selected.units.map((item) => item.id === unit.id ? { ...item, steps: [...item.steps, step] } : item) }); setStepTitle(""); setStepBody(""); setStepItems(""); setStepCorrect("");setStepError(null); };
-  function retire(path:MicroLearningPath, replaceVersion=false) {
-    if(versioned && path.revision && !window.confirm(
-      (replaceVersion ? "创建新版并归档原版" : "归档")+"「"+path.title+"」？发布前可以撤销。已发放的版本和原学习记录保留。"
-    ))return;
-    try {
-      const copy=replaceVersion ? replaceCourseMicro(path,id) : undefined;
-      onPathsChange(paths.flatMap(item=>item.id!==path.id ? [item] : copy ? [copy] : []));
-      if(copy || selectedPathId===path.id)setSelectedPathId(copy?.id??null);
-    } catch(error) { window.alert((error as Error).message); }
+export function MicroAuthoringEditor(props:MicroEditorProps){
+  const {paths,courseId,knowledgeId,disabled,versioned,onPathsChange}=props;
+  const [query,route]=useSearchParams();
+  const location=useLocation();
+  const navigate=useNavigate();
+  const [error,fail]=useState("");
+  const scoped=paths.filter(p=>p.knowledgeId===knowledgeId);
+  const id=query.get("exercise");
+  const current=scoped.find(p=>p.id===id);
+  function open(target:string,trial=false){
+    const next=new URLSearchParams(query);
+    next.set("exercise",target);
+    if(trial)next.set("try","1");
+    route(next,{state:{...location.state,exerciseReturn:true},preventScrollReset:true});
   }
-  return <section className="atlas-drawer-section"><h3>小练习编辑器</h3><p>{versioned
-    ? "发布时只更新改动的路径。已有学习记录或已发班的路径，请创建新版，原版随发布归档。"
-    : issuedOnly ? "随课程发给班级。修改只影响新发放的版本。" : "草稿中的路径仅在预览中可见。"}</p>
-    <div className="course-authoring-field"><span>新路径</span><input value={pathTitle} onChange={(event) => setPathTitle(event.target.value)} placeholder="路径标题" /><textarea value={pathDescription} onChange={(event) => setPathDescription(event.target.value)} placeholder="学习说明（可选）" /><div className="course-authoring-inline-actions">{!issuedOnly && <select aria-label="小练习用途" value={pathMode} onChange={(event) => setPathMode(event.target.value as MicroLearningPath["mode"])}>{modes.map((mode) => <option key={mode} value={mode}>{modeLabels[mode]}</option>)}</select>}<input type="number" min="1" value={pathMinutes} onChange={(event) => setPathMinutes(event.target.value)} aria-label="路径预计分钟" /><label><input type="checkbox" aria-label={"新建路径" + (pathTitle.trim() ? "「" + pathTitle.trim() + "」" : "") + "设为必修"} checked={pathRequired} onChange={(event) => setPathRequired(event.target.checked)} />必修</label><button onClick={createPath}>创建路径</button></div></div>
-    {scoped.length ? <div className="atlas-assignment-switcher">{scoped.map((path, pathIndex) => <div className="atlas-assignment-row" key={path.id}><button onClick={() => setSelectedPathId(path.id)}><strong>{path.title}</strong><small>{modeLabels[path.mode]} · {path.units.length} 个单元 · {path.required ? "必修" : "选修"}</small></button><button aria-label={"上移路径「" + path.title + "」（第 " + (pathIndex + 1) + " 条）"} disabled={pathIndex === 0} onClick={() => onPathsChange(move(paths, paths.indexOf(path), -1))}>↑</button><button aria-label={"下移路径「" + path.title + "」（第 " + (pathIndex + 1) + " 条）"} disabled={pathIndex === scoped.length - 1} onClick={() => onPathsChange(move(paths, paths.indexOf(path), 1))}>↓</button>{versioned && !!path.revision && <button aria-label={"创建新版路径「" + path.title + "」（第 " + (pathIndex + 1) + " 条）"} onClick={()=>retire(path,true)}>创建新版</button>}<button className="danger" aria-label={(versioned && path.revision ? "归档路径" : "删除路径") + "「" + path.title + "」（第 " + (pathIndex + 1) + " 条）"} onClick={()=>retire(path)}>{versioned && path.revision ? "归档" : "删除"}</button></div>)}</div> : <p>尚未创建小练习路径。</p>}
-    {selected ? <><section className="atlas-drawer-section"><h3>{selected.title} · 单元</h3><div className="course-authoring-field"><input value={unitTitle} onChange={(event) => setUnitTitle(event.target.value)} placeholder="单元标题" /><input value={unitDescription} onChange={(event) => setUnitDescription(event.target.value)} placeholder="单元说明（可选）" /><div className="course-authoring-inline-actions"><input type="number" min="1" value={unitMinutes} onChange={(event) => setUnitMinutes(event.target.value)} aria-label="单元预计分钟" /><label><input type="checkbox" aria-label={"路径「" + selected.title + "」的新单元" + (unitTitle.trim() ? "「" + unitTitle.trim() + "」" : "") + "设为必修"} checked={unitRequired} onChange={(event) => setUnitRequired(event.target.checked)} />必修</label><button onClick={createUnit}>添加单元</button></div></div>{selected.units.map((unit, unitIndex) => <div className="atlas-drawer-section" key={unit.id}><div className="course-authoring-inline-actions"><strong>{unit.position + 1}. {unit.title}</strong><button aria-label={"上移单元「" + unit.title + "」（第 " + (unitIndex + 1) + " 个）"} disabled={!unitIndex} onClick={() => replace({ ...selected, units: renumberUnits(move(selected.units, unitIndex, -1)) })}>↑</button><button aria-label={"下移单元「" + unit.title + "」（第 " + (unitIndex + 1) + " 个）"} disabled={unitIndex === selected.units.length - 1} onClick={() => replace({ ...selected, units: renumberUnits(move(selected.units, unitIndex, 1)) })}>↓</button><button className="danger" aria-label={"删除单元「" + unit.title + "」（第 " + (unitIndex + 1) + " 个）"} onClick={() => replace({ ...selected, units: renumberUnits(selected.units.filter((item) => item.id !== unit.id)) })}>删除单元</button></div><div className="atlas-tag-list">{unit.steps.map((step, stepIndex) => <span key={step.id}>{stepIndex + 1}. {step.title}<button aria-label={"上移步骤「" + step.title + "」（第 " + (unitIndex + 1) + " 单元「" + unit.title + "」，第 " + (stepIndex + 1) + " 步）"} disabled={!stepIndex} onClick={() => replace({ ...selected, units: selected.units.map((item) => item.id === unit.id ? { ...item, steps: move(item.steps, stepIndex, -1) } : item) })}>↑</button><button aria-label={"下移步骤「" + step.title + "」（第 " + (unitIndex + 1) + " 单元「" + unit.title + "」，第 " + (stepIndex + 1) + " 步）"} disabled={stepIndex === unit.steps.length - 1} onClick={() => replace({ ...selected, units: selected.units.map((item) => item.id === unit.id ? { ...item, steps: move(item.steps, stepIndex, 1) } : item) })}>↓</button><button aria-label={"删除步骤「" + step.title + "」（第 " + (unitIndex + 1) + " 单元「" + unit.title + "」，第 " + (stepIndex + 1) + " 步）"} onClick={() => replace({ ...selected, units: selected.units.map((item) => item.id === unit.id ? { ...item, steps: item.steps.filter((candidate) => candidate.id !== step.id) } : item) })}>×</button></span>)}</div><div className="course-authoring-field"><select aria-label="练习步骤类型" value={stepKind} onChange={(event) => {setStepKind(event.target.value as StepKind);setStepError(null);}}>{kinds.map((kind) => <option key={kind} value={kind}>{stepLabels[kind]}</option>)}</select><input value={stepTitle} onChange={(event) => setStepTitle(event.target.value)} placeholder="步骤标题" /><textarea value={stepBody} onChange={(event) => setStepBody(event.target.value)} placeholder="步骤内容 / 问题" />{["choice","multiple-choice","fill-blank","ordering","trace","mini-workflow","h5p"].includes(stepKind) ? <><textarea value={stepItems} onChange={(event) => setStepItems(event.target.value)} placeholder={stepKind==="h5p"?"已导入的 H5P 互动内容编号":stepKind==="fill-blank"?"可接受答案：每行一项":"选项或节点：每行一项"}/>{stepKind==="h5p"?<select aria-label="互动练习完成条件" value={stepCorrect||"passed"} onChange={(event)=>setStepCorrect(event.target.value)}><option value="passed">通过后完成</option><option value="completed">完成即通过</option></select>:<input value={stepCorrect} onChange={(event) => setStepCorrect(event.target.value)} placeholder={stepKind === "choice" ? "正确选项序号（从 0 开始）" : stepKind==="multiple-choice"?"正确索引，以逗号分隔，例如 0,2":stepKind==="fill-blank"?"大小写敏感时填写 case-sensitive":stepKind === "trace" ? "正确步骤编号，例如 trace-1" : "正确顺序：每行一项"}/>}</> : null}<input value={success} onChange={(event) => setSuccess(event.target.value)} placeholder="成功反馈" /><input value={retry} onChange={(event) => setRetry(event.target.value)} placeholder="重试反馈" />{stepError?<p role="alert">{stepError}</p>:null}<button onClick={() => createStep(unit)}>添加步骤</button></div></div>)}</section></> : null}
+  function back(){
+    if(location.state?.exerciseReturn){navigate(-1);return;}
+    const next=new URLSearchParams(query);
+    next.delete("exercise");next.delete("try");route(next,{replace:true,preventScrollReset:true});
+  }
+  async function update(path:MicroLearningPath,action:"remove"|"version"|"up"|"down"){
+    if(disabled)return;
+    fail("");
+    try{
+      let result=paths.slice();
+      if(action==="remove"||action==="version"){
+        if(!window.confirm((action==="version"?"创建新版并归档原版":"从草稿移除")+"「"+path.title+"」？已发放版本和历史记录保留。"))return;
+        result=paths.flatMap(p=>p!==path?[p]:action==="version"?[replaceCourseMicro(p,newId)]:[]);
+      }else{
+        const target=scoped[scoped.indexOf(path)+(action==="up"?-1:1)];
+        if(!target)return;
+        result[paths.indexOf(target)]=path;result[paths.indexOf(path)]=target;
+      }
+      if(await onPathsChange(result)===false)fail("未能更新，请重试。");
+    }catch{fail("未能更新，请核对原有步骤与跳转。");}
+  }
+  return <section className="me-summary">
+    <div className="me-between"><h3>本课小练习</h3><Button variant="ghost" size="32" icon={<Plus size={16}/>} disabled={disabled} onClick={()=>open("new")}>新建练习</Button></div>
+    {error&&<small role="alert">{error}</small>}
+    {!scoped.length&&<small>还没有练习</small>}
+    {scoped.map((p,n)=><article key={p.id}>
+      <div className="me-between"><strong>{p.title}</strong>
+        <PracticeActions label={"管理「"+p.title+"」"} disabled={disabled}>
+          {!!n&&<button onClick={()=>void update(p,"up")}>上移</button>}
+          {n<scoped.length-1&&<button onClick={()=>void update(p,"down")}>下移</button>}
+          {versioned&&p.revision&&<button onClick={()=>void update(p,"version")}>创建新版</button>}
+          <button className="cw-destructive" onClick={()=>void update(p,"remove")}>移除练习</button>
+        </PracticeActions>
+      </div>
+      <small>{p.required?"必修":"选修"} · {p.units.length} 组 · {p.units.reduce((n,u)=>n+u.steps.length,0)} 题 · 预计 {p.estimatedMinutes} 分钟</small>
+      <div className="me-actions"><Button icon={<Eye size={15}/>} disabled={disabled} size="32" onClick={()=>open(p.id,true)}>试做</Button>
+      <Button icon={p.revision?<BookOpen size={15}/>:<SquarePen size={15}/>} variant="primary" disabled={disabled} size="32" onClick={()=>open(p.id)}>编辑练习</Button></div>
+    </article>)}
+    {(current||id==="new")&&<Suspense fallback={<p role="status">正在打开编辑页…</p>}><Editor key={knowledgeId+(location.state?.newExerciseId===id?"new":id)} {...props}
+      initial={()=>current??newPath(courseId,knowledgeId,!scoped.some(p=>p.required&&p.mode==="learn"))}
+      trialOnly={query.has("try")} exit={back}/></Suspense>}
   </section>;
 }

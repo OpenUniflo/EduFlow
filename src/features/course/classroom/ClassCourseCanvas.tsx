@@ -47,7 +47,8 @@ export type MapEdit = {
   linkDraft(task: string, node: string): void;
   addNode(chapter: string, before?: string): void;
   linkTools?:import("./MilestonePorts").LinkTools;
-  addConnection(from: string, to: string): void;
+  addConnection(from: string, to: string, id?:string): void;
+  connection?:import("./LearningOrder").Connection;
   move(node: string, chapter: string, before?: string): void;
   options: ReactNode;
   draftCount: number;
