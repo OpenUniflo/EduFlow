@@ -19,3 +19,15 @@
 }
 .ef-practice-next > a:is(:hover, :focus-visible) { border-color: currentColor; }
 .ef-practice-next small { display: block; font-size: var(--fs-12); color: var(--ink-2); font-weight: var(--fw-400); }
+
+.ef-practice-next.is-inline { margin: 0 0 var(--sp-8); }
+.ef-practice-next.is-inline > a {
+  min-height: var(--ctl-32);
+  padding: 0 var(--sp-8) 0 var(--sp-24);
+  border: 0;
+}
+.ef-practice-next.is-inline > a:is(:hover, :focus-visible) { background: var(--brand-soft); }
+.ef-practice-next.is-inline > a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) {
+  .ef-practice-next.is-inline > a { min-height: 44px; }
+}

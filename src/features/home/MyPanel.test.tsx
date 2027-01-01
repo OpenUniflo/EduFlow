@@ -44,7 +44,7 @@ it("shows only current courses, keeping the class link and ordinary course next 
   expect(html).toContain('href="/classwork/delivery/course"');
   expect(html).toContain("班级课程 · Sample · v2");
   expect(html).toContain("下一步 · 实践任务：Next assignment");
-  expect(html).toContain(coursePreviewEnabled ? "已完成 1 / 4 个学习点" : "已学 1 / 4 个学习点");
+  expect(html).toContain("已学 1 / 4 个学习点");
   // A66 keeps both grants inside a single course group in Preview.
   expect(html.match(/role="group"/g)).toHaveLength(2);
   expect(html.match(/Self-study edition/g) ?? []).toHaveLength(coursePreviewEnabled ? 1 : 0);
@@ -72,8 +72,8 @@ it("keeps two learning scopes for one course with separate completion and review
       points:{learned:i?["point"]:[],learning:[],optional:[],pending:i?[]:["pending"],awaitingReview:i?["review"]:[]},
     }))});
   const html=renderPanel();
-  expect(html).toContain("已完成 0 / 2 个学习点 · 有任务待发放");
-  expect(html).toContain("已完成 1 / 2 个学习点 · 有实践待评价");
+  expect(html).toContain("全部学习点 0 / 2 · 有任务待发放");
+  expect(html).toContain("全部学习点 1 / 2 · 有实践待评价");
   for(const id of ["A","B"]) expect(html).toContain("/classwork/access-"+id+"/course");
   vi.mocked(useMyPanelModel).mockReturnValue({courses:(["empty","elective","blocked"] as const).map(state=>({
     id:state,title:state,learned:0,total:state==="blocked"?1:0,updatedAt:"2026-01-01",
@@ -84,14 +84,14 @@ it("keeps two learning scopes for one course with separate completion and review
   expect(mixed).not.toMatch(/0\s*\/\s*0/);
   vi.mocked(useStudentCourseCatalog).mockReturnValue({groups:groupStudentDeliveries([],grants),deliveries:[],
     counts:grants.map(({classId,courseId,revision},i)=>({
-      classId,courseId,revision,chapterCount:1,knowledgeCount:1,learnedCount:0,
+      classId,courseId,revision,chapterCount:1,knowledgeCount:2,learnedCount:1,
       sections:[{id:"point",title:"Next",chapter:"Chapter",chapterId:"ch"}],
       points:{learned:[],learning:["point"],optional:[],pending:["point"],
         ...(i?{waits:{point:"issue" as const}}:{nextPointId:"point",nextTaskId:"started"}),
         courseStatus:{state:i?"waiting":"open",started:true,requiredCount:1,completedCount:0,reasons:i?["issue"]:[]}},
     }))});
   const underway=renderPanel();
-  expect(underway).toContain("已完成 0 / 1 个学习点 · 进行中 · 有任务待发放");
+  expect(underway).toContain("必修学习点 0 / 1 · 进行中 · 有任务待发放");
   expect(underway).toContain("学习中");
   expect(underway.match(/>待发放</g)).toHaveLength(1);
 });

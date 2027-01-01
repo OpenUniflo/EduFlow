@@ -25,6 +25,7 @@ type DetailProps = {
   lessonTitle?:string;
   node: CourseMapNode;
   map: ClassCourseMap;
+  listedNext?: string;
   taskStates?: ReadonlyMap<string, string>;
   previousTasks?: ReactNode;
 };
@@ -35,7 +36,7 @@ export function CourseNodeReading({
   node,
   map,
   openTask,
-  taskStates,
+  taskStates, listedNext,
   taskTitles,
   unavailableLabel="尚未布置",
   independent,
@@ -124,6 +125,7 @@ export function CourseNodeReading({
           <Fragment key={t.id}>
           <button
             className="cr-link"
+            aria-current={t.id === listedNext && !progressView ? "step" : undefined}
             disabled={!!taskStates && !taskStates.has(t.id)}
             onClick={() => openTask(t.id)}
           >
@@ -131,7 +133,7 @@ export function CourseNodeReading({
             <span>
               {milestone && "打开任务 · "}{taskTitles?.get(t.id) ?? t.title}
               {!independent?.has(t.id) && t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
-              {taskStates ? " · " + (taskStates.get(t.id) ?? unavailableLabel) : ""}
+              {taskStates && <small>{taskStates.get(t.id) ?? unavailableLabel}</small>}
             </span>
             <ChevronRight size={14} />
           </button>

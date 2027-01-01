@@ -459,6 +459,7 @@
 }
 .ef-archive-search-field:focus-within,
 .ef-archive-dialog-search:focus-within { border-color: var(--brand); outline: 2px solid color-mix(in srgb, var(--brand) 22%, transparent); outline-offset: 0; }
+.ef-archive :is(.ef-archive-search-field,.ef-archive-dialog-search) input:focus-visible { outline: none; }
 .ef-archive-search-field input,
 .ef-archive-dialog-search input { min-width: 0; flex: 1; border: 0; outline: 0; color: var(--ink); background: transparent; font: inherit; font-size: var(--fs-13); }
 .ef-archive-search-field button { display: grid; place-items: center; border: 0; color: var(--muted); background: transparent; }
@@ -469,14 +470,6 @@
 .ef-archive-no-result-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: var(--r-12); color: var(--brand); background: var(--brand-soft); }
 .ef-archive-no-result > b { font-size: var(--fs-16); }
 .ef-archive-no-result > p { margin: 0; color: var(--muted); font-size: var(--fs-12); line-height: var(--lh-13); }
-.ef-archive-suggestions { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--fs-12); }
-.ef-archive-suggestions button { padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--r-full); color: var(--ink-2); background: var(--surface); font-size: var(--fs-12); }
-.ef-archive-suggestions button:hover { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
-.ef-archive-ask-card { display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-12); color: var(--ink); background: color-mix(in srgb, var(--surface) 72%, transparent); text-align: left; }
-.ef-archive-ask-card:hover { border-color: var(--brand); background: var(--brand-soft); }
-.ef-archive-ask-card > span { display: grid; flex: 1; gap: 2px; }
-.ef-archive-ask-card b { font-size: var(--fs-13); }
-.ef-archive-ask-card small { color: var(--muted); font-size: var(--fs-12); }
 
 .ef-archive-search-results { display: grid; gap: 10px; }
 .ef-archive-result-group { display: grid; gap: 4px; }
@@ -501,7 +494,6 @@
 .ef-archive-result-number { display: grid; width: 22px; height: 22px; flex: 0 0 22px; place-items: center; border: 1.5px solid var(--target); border-radius: var(--r-full); color: var(--target); background: var(--surface); font-size: var(--fs-12); font-weight: var(--fw-700); }
 .ef-archive-result-course { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: var(--r-8); color: var(--brand-ink); background: var(--brand-soft); }
 .ef-archive-result-more { margin: 0; padding-left: 30px; color: var(--muted); font-size: var(--fs-12); }
-.ef-archive-search-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-12); }
 .ef-archive-text-btn { padding: 0; border: 0; color: var(--brand-ink); background: transparent; font-size: var(--fs-12); font-weight: var(--fw-600); }
 .ef-archive-text-btn:disabled { color: var(--muted); }
 
@@ -1510,6 +1502,14 @@
 }
 #atlas-discover { background: var(--surface); }
 #atlas-discover > header, #atlas-discover > label { flex: none; }
+#atlas-discover .ef-archive-panel-meta { margin-left: auto; text-align: end; }
+#atlas-discover .ef-archive-panel-kicker { flex: none; }
+#atlas-discover .ef-archive-search-close { flex: none; width: var(--ctl-32); height: var(--ctl-32); border: 0; }
+#atlas-discover .ef-archive-course-mini-row { padding-block: var(--sp-8); gap: var(--sp-8); }
+#atlas-discover .ef-archive-course-mini-row em { color: var(--ink-2); }
+#atlas-discover .ef-archive-course-mini-main b { font-size: var(--fs-14); }
+#atlas-discover .ef-archive-course-mini-main:hover b { color: var(--brand-ink); }
+#atlas-discover .ef-archive-no-result { overflow-wrap: anywhere; justify-items: start; }
 #atlas-discover .atlas-course-list, #atlas-discover .ef-archive-search-results {
   overflow-y: auto;
   min-height: 0;
@@ -1517,7 +1517,12 @@
 #atlas-discover .ef-atlas-course-enter {
   flex: 0 0 auto;
   width: auto;
-  min-height: var(--ctl-32);
+  min-height: var(--ctl-40);
+  border: none;
+}
+#atlas-discover .ef-atlas-course-enter:hover, #atlas-discover .ef-archive-search-close:hover { background: var(--brand-soft); }
+@media (pointer: coarse) {
+  #atlas-discover :is(.ef-atlas-course-enter,.ef-archive-search-close,.ef-archive-course-mini-main) { min-height: 44px; min-width: 44px; }
 }
 #atlas-discover .ef-archive-course-mini-main {
   min-height: var(--ctl-40);

@@ -169,7 +169,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
       relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}
-      tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}
+      tools={<><span className="cw-preview-scope"><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}</span>{tools}
         {canRehearse && <button onClick={()=>showSettings(true)}>模拟发放{rehearsal && " · "+(config.name??"自学")}</button>}
         <button onClick={()=>reset()}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles} independent={privateIds}

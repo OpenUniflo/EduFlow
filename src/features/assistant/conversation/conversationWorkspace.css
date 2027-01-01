@@ -21,10 +21,113 @@
 @media(max-width:760px) { .conversation-timeline { padding:8px; } .conversation-message { max-width:100%; } .conversation-message-content { padding:12px; } .conversation-composer { padding:8px; } }
 @media(prefers-reduced-motion:reduce) { .conversation-workspace .spin { animation:none; } }
 
-.assistant-conversation.compact .conversation-timeline { max-height:220px; min-height:60px; padding:4px; gap:8px; }
-.assistant-conversation.compact .conversation-message-content { padding:8px; font-size:12px; }
-.assistant-conversation.compact .conversation-composer textarea { height:44px; min-height:44px; font-size:12px; }
-.assistant-conversation.compact .conversation-composer { padding:6px; }
+.assistant-conversation.compact {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  --chat-control: 36px;
+}
+.assistant-conversation.compact .conversation-timeline {
+  padding: var(--sp-12) 0;
+  gap: var(--sp-12);
+  overscroll-behavior: contain;
+}
+.assistant-conversation.compact .conversation-message { flex: none; max-width: 100%; }
+.assistant-conversation.compact .conversation-message.user { max-width: 88%; }
+.assistant-conversation.compact .conversation-message > small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.assistant-conversation.compact .conversation-message-content {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--fs-14);
+  line-height: var(--lh-14);
+  color: var(--ink-2);
+  background: transparent;
+}
+.assistant-conversation.compact .ef-ui-bubble--user {
+  max-width: 100%;
+  box-shadow: none;
+  border: 0;
+  padding: var(--sp-8) var(--sp-12);
+  background: var(--brand-soft);
+  border-radius: var(--r-12) var(--r-12) var(--sp-4) var(--r-12);
+}
+.assistant-conversation.compact .conversation-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-12);
+}
+.assistant-conversation.compact .conversation-composer:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+.assistant-conversation.compact .conversation-composer textarea {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: var(--chat-control);
+  padding: calc((var(--chat-control) - var(--lh-14)) / 2) var(--sp-4);
+  max-height: calc(var(--chat-control) + 3 * var(--lh-14));
+  border: 0;
+  outline: none;
+  line-height: var(--lh-14);
+  font-size: var(--fs-14);
+  color: var(--ink);
+  background: transparent;
+  overflow-y: auto;
+}
+.assistant-conversation.compact .conversation-composer-actions { margin: 0; }
+.assistant-conversation.compact :is(.ef-ui-send, .assistant-plan) {
+  flex: none;
+  padding: 0;
+  width: var(--chat-control);
+  height: var(--chat-control);
+  min-height: var(--chat-control);
+  border-radius: var(--r-full);
+}
+.assistant-plan[aria-pressed="true"] { color: var(--brand-ink); background: var(--brand-soft); }
+.assistant-goal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+  flex: none;
+}
+.assistant-earlier {
+  align-self: center;
+  flex: none;
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+  background: none;
+  border: none;
+  cursor: pointer;
+  min-height: var(--ctl-32);
+}
+.assistant-conversation.compact .conversation-error {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-8);
+  max-height: 30%;
+  overflow: auto;
+}
+@media (pointer: coarse), (max-width: 620px) {
+  .assistant-conversation.compact { --chat-control: 44px; }
+  .assistant-conversation.compact .conversation-composer textarea { font-size: var(--fs-16); }
+}
+[data-short] .assistant-conversation.compact .conversation-composer textarea {
+  max-height: calc(var(--chat-control) + var(--lh-14));
+}
 .assistant-conversation .assistant-timeline-card { min-width:0; max-width:100%; }
 
 /* Full workbench cards share the same quiet presentation; business types stay external. */

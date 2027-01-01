@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Search, Sparkles, X } from "lucide-react";
+import { ArrowRight, BookOpen, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { ArchiveCourseRows } from "./ArchiveChrome";
@@ -11,7 +11,7 @@ function shortName(person: FollowedPerson) {
   return person.displayName.replace(/^示例\s*·\s*/, "");
 }
 
-export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson, onAskAssistant }: {
+export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson }: {
   pointContext: (node:ArchiveNode)=>{scope:string;courseCount:number};
   pointFilter?:{value:string;change:(value:string)=>void;more:()=>void};
   belowStrip?: boolean;
@@ -26,24 +26,32 @@ export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, cata
   onFocusCourse: (id: string, event: React.MouseEvent<HTMLButtonElement>) => void;
   onOpenCourse: (id: string) => void;
   onSelectPerson: (person: FollowedPerson) => void;
-  onAskAssistant: (goal: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
   const filtered=!!pointFilter?.value;
   const placeholder = filtered ? "搜索筛选范围内的学习点" : guest ? "搜索课程或学习点" : "搜索课程、学习点或同学";
   const noResult = Boolean(query.trim() && results?.empty && !searching);
+  const counts = results && [
+    results.courses.total && `${results.courses.total} 门课程`,
+    results.knowledge.total && `${results.knowledge.total} 个学习点`,
+    results.people.total && `${results.people.total} 位同学`
+  ].filter(Boolean).join(" · ");
+  function clearSearch() {
+    onQueryChange("");
+    inputRef.current?.focus();
+  }
   return (
     <section id={catalog ? "atlas-discover" : undefined} className={`ef-archive-search-panel ${belowStrip ? "is-below-strip" : ""}`} aria-label="地图搜索">
       <header className="ef-archive-search-head">
         <span className="ef-archive-panel-kicker"><Search size={14} aria-hidden />{catalog ? "课程与搜索" : "搜索"}</span>
-        <span className="ef-archive-panel-meta">{results ? `${results.knowledge.total} 个学习点 · ${results.courses.total} 门课程 · ${results.people.total} 位同学` : catalog ? `${catalog.length} 门课程` : "课程与知识"}</span>
+        <span className="ef-archive-panel-meta" role="status">{searching ? "正在搜索…" : results ? counts : catalog ? `${catalog.length} 门课程` : "课程与知识"}</span>
         <button type="button" className="ef-archive-search-close" onClick={onClose} aria-label="关闭搜索"><X size={14} aria-hidden /></button>
       </header>
       <label className="ef-archive-search-field">
         <Search size={15} aria-hidden />
         <input ref={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
-        {query ? <button type="button" onClick={() => { onQueryChange(""); inputRef.current?.focus(); }} aria-label="清除搜索"><X size={13} aria-hidden /></button> : <kbd>{catalog ? "/" : "⌘K"}</kbd>}
+        {query ? <button type="button" onClick={clearSearch} aria-label="清除搜索"><X size={13} aria-hidden /></button> : <kbd>{catalog ? "/" : "⌘K"}</kbd>}
       </label>
       {pointFilter && <label className="ef-archive-search-field">学习点范围
         <select aria-label="学习点范围" value={pointFilter.value} onChange={e=>pointFilter.change(e.target.value)}>
@@ -58,21 +66,13 @@ export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, cata
       {catalog && !filtered && !query.trim() && <div className="atlas-course-list">
         <ArchiveCourseRows courses={catalog} onFocusCourse={onFocusCourse} onOpenCourse={onOpenCourse} />
       </div>}
-      {!catalog && !query.trim() ? <p className="ef-archive-search-hint">输入知识、课程或同学的名字。搜索只改变镜头与高亮，不移动节点。</p> : null}
+      {!catalog && !query.trim() ? <p className="ef-archive-search-hint">{placeholder}</p> : null}
       {noResult && !filtered ? (
         <div className="ef-archive-no-result" role="status">
           <span className="ef-archive-no-result-icon"><Search size={18} aria-hidden /></span>
           <b>没有找到「{query.trim()}」</b>
-          <p>课程库和知识图里都没有匹配项。{guest ? "试试更短的关键词。" : "换个更宽泛的词，或者直接用这个目标开一门个人课程。"}</p>
-          <div className="ef-archive-suggestions" aria-label="更宽泛的说法">
-            <span>换个说法</span>
-            {["机器学习", "大模型", "Agent"].map((suggestion) => <button type="button" key={suggestion} onClick={() => onQueryChange(suggestion)}>{suggestion}</button>)}
-          </div>
-          {!guest && <button type="button" className="ef-archive-ask-card" onClick={() => onAskAssistant(query.trim())}>
-            <Sparkles size={15} aria-hidden />
-            <span><b>用这个目标创建个人课程</b><small>「{query.trim()}」· 让助手整理需求，进入课程创建</small></span>
-            <ArrowRight size={14} aria-hidden />
-          </button>}
+          <p>试试更短的关键词。</p>
+          <button type="button" className="ef-archive-text-btn" onClick={clearSearch}>清空搜索</button>
         </div>
       ) : null}
       {results && !noResult ? (
@@ -118,9 +118,6 @@ export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, cata
               ))}
             </section>
           ) : null}
-          <footer className="ef-archive-search-foot">
-            <span>{searching ? "正在搜索…" : `${results.knowledge.total + results.courses.total + results.people.total} 个结果 · 坐标未改变`}</span>
-          </footer>
         </div>
       ) : null}
     </section>

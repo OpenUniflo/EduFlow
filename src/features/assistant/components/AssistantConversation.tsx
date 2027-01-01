@@ -22,7 +22,7 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   const [goalMode, setGoalMode] = useState(false);
   const [suggestionInsertion, setSuggestionInsertion] = useState<{ id: string; text: string } | null>(null);
   const ownsGoalPlanning = ownedCapabilities.includes("goal-planning");
-  const visible = runtime.chatMessages.slice(-8);
+  const visible = runtime.chatMessages;
   const unanswered = unansweredUserMessages(visible);
   const contextSnapshot = snapshotAssistantContext(context);
   const last = visible[visible.length - 1];
@@ -65,16 +65,19 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
           unanswered={unanswered.has(message.id)}
           isLast={message === last} onRetry={retry} onSuggestion={(text) => setSuggestionInsertion({ id: crypto.randomUUID(), text })} />
       }))}
+      composerNotice={goalMode && <div className="assistant-goal">
+        <span role="status">正在规划学习目标</span>
+        <Button size="32" variant="ghost" onClick={() => setGoalMode(false)}>退出规划</Button>
+      </div>}
       placeholder={goalMode ? "用自己的话描述你想做到什么…" : "询问 EduFlow…"}
       onSend={async (value) => {
         if (goalMode) return (await runtime.planGoal(value, contextSnapshot)).ok;
         return runtime.send(value, contextSnapshot);
       }}
       composerActions={ownsGoalPlanning ? undefined : (
-        <Button variant="secondary" size="32" icon={<Target size={13} />} aria-pressed={goalMode}
-          onClick={() => setGoalMode(value => !value)}>
-          {goalMode ? "目标规划模式" : "规划学习目标"}
-        </Button>
+        <Button variant="icon" size="32" className="assistant-plan" icon={<Target size={17} aria-hidden/>}
+          aria-label="规划学习目标" title={goalMode ? "退出规划" : "规划学习目标"}
+          aria-pressed={goalMode} onClick={() => setGoalMode(value => !value)}/>
       )}
     />
   </div>;

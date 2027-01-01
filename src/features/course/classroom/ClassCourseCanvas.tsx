@@ -74,6 +74,7 @@ export function ClassCourseCanvas({
   placement,
   selectedTask,
   nextPractice,
+  listedNext,
   practicePlan,
   receiptCounts,
   studentView = false,
@@ -112,6 +113,7 @@ export function ClassCourseCanvas({
   selected: string;
   selectedTask?: string;
   nextPractice?: ReactNode;
+  listedNext?: string;
   pending?: ReactNode;
   practicePlan?: StudentPractice;
   receiptCounts?: {submitted:number;accepted:number;total:number};
@@ -238,7 +240,7 @@ export function ClassCourseCanvas({
     if(place)inspect(place.nodeId,milestone,!!milestone,place);
   };
   const current = practicePlan ? practicePlan.current : route.current;
-  const next = learner && !edit && (nextPractice || current || status && status.state !== "empty") ? (
+  const next = learner && !edit && !(listedNext && opened) && (nextPractice || current || status && status.state !== "empty") ? (
     <div className="cw-route-next">
       <span><Flag size={14} aria-hidden />{status?.state === "complete" && !nextPractice ? "课程进度" : "下一步"}</span>
       {nextPractice ?? (current ? <>

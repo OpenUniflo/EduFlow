@@ -21,6 +21,7 @@ export function PracticeRouteNext({next,destination}:{next:PracticeNextAction;de
 type NextLinkProps={source:"my"|"archive";scope:string;rowAddress?:()=>string};
 
 export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps & {next:PracticeNextAction}){
+  const compact = source === "my" && next.links.length === 1;
   const location=useLocation();
   const navigate=useNavigate();
   if(!next.links.length)return null;
@@ -28,7 +29,7 @@ export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps &
     const state=courseEntryState(source,origin);
     return returnTo?{...state,returnTo}:state;
   }
-  return <nav className="ef-practice-next" aria-label={scope+" · 下一步"}>
+  return <nav className={compact ? "ef-practice-next is-inline" : "ef-practice-next"} aria-label={scope+" · 下一步"}>
     {next.links.length>1 && <small>选择「{next.title}」的学习位置</small>}
     {next.links.map(link=><Link key={link.path} to={link.path} state={entry(link.returnTo)}
       onClick={event=>{
@@ -40,7 +41,7 @@ export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps &
         navigate(link.path,{state:entry(link.returnTo,origin)});
       }}
       aria-label={[scope,next.action,next.title,link.label].filter(Boolean).join(" · ")}>
-      <span>{next.action} · {next.title}{link.label && <small>{link.label}</small>}</span>
+      <span>{compact ? "继续" : next.action} · {next.title}{!compact && link.label && <small>{link.label}</small>}</span>
       <ArrowRight size={15} aria-hidden/>
     </Link>)}
   </nav>;

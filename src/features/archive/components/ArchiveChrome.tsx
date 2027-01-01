@@ -3,7 +3,7 @@ import { hasWebGL2 } from "@/shared/browser/webgl";
 import {courseEditionLabel,directoryPointPath} from "@/features/course/classroom/courseDirectory";
 import { ArrowRight, BookOpen, ChevronRight, Lock, X } from "lucide-react";
 import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { archiveCourseProgress, type ArchiveCourse, type ArchiveEdge, type ArchiveModel, type ArchiveNode } from "../model/atlasModel";
 import { anchoredPopoverPosition, type PopoverAnchor } from "../model/anchoredPopover";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
@@ -37,27 +37,23 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
         const source = issued ? `班级课程 · ${issued.className} · v${issued.revision}`
           : [course.source==="personal"?"个人课程":course.source==="platform"?"平台课程":undefined,
             courseEditionLabel(course.revision),COURSE_STATE_LABEL[course.state]].filter(Boolean).join(" · ");
-        const next = issued ? !issued.nextPractice && issued.summary : !course.nextPractice && course.nextLabel;
+        const draft = course.state === "draft";
+        const action = draft ? "预览" : "进入";
+        const progress = !draft && archiveCourseProgress(course);
         const label = `${course.title} · ${source}`;
         const focusLabel = `${hasWebGL2() ? "在地图中定位" : "查看课程摘要"} ${label}`;
         return (
-        <Fragment key={course.id}>
-        <div className="ef-archive-course-mini-row">
+        <div key={course.id} className="ef-archive-course-mini-row">
           <button type="button" className="ef-archive-course-mini-main" onClick={event => onFocusCourse(course.id, event)}
             aria-label={focusLabel} title={focusLabel}>
             <b>{course.title}</b>
             <small>{source}</small>
-            {next && <small title={next}>{next}</small>}
           </button>
-          <em>{archiveCourseProgress(course) ?? "暂无进度"}</em>
+          {progress && <em title="必修学习点进度">{progress}</em>}
           <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter"
             onClick={event => onOpenCourse(course.id,event.currentTarget.getBoundingClientRect())}
-            aria-label={`进入课程 ${label}`}>进入<ArrowRight size={12} aria-hidden /></button>
+            aria-label={`${action}课程 ${label}`}>{action}<ArrowRight size={12} aria-hidden /></button>
         </div>
-        {course.nextPractice && <PracticeNextLinks source="archive" next={course.nextPractice} scope={"自主学习 · "+course.title}/>}
-        {course.classroom?.nextPractice && <ClassPracticeNextLinks source="archive" next={course.classroom.nextPractice}
-          scope={course.classroom.className+" · "+course.title}/>}
-        </Fragment>
       );})}
       {!courses.length ? <p className="ef-archive-muted">还没有可进入的课程。</p> : null}
   </>;

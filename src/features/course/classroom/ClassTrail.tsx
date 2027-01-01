@@ -71,6 +71,7 @@ export function ClassTrail({
   }));
   const positions = map.chapters.flatMap((c) => c.nodes);
   const nodes = pointsOnly ? [...new Map(positions.filter(n=>!optional?.has(n.id)).map(n=>[n.id,n])).values()] : positions;
+  const electiveCount = pointsOnly ? new Set(positions.map(n => n.id)).size - nodes.length : 0;
   const {current}=practicePlan??route;
   const steps=practicePlan?.steps??(pointsOnly?route.placements:route.steps);
   const layout = buildWindingRoute(steps, width, chapters, true);
@@ -278,10 +279,9 @@ export function ClassTrail({
                       .size +
                     ` ${practiceLabel}`
                   : !nodes.length ? "仅选学"
-                  : route.courseStatus.completedCount +
-                    " / " +
-                    nodes.length +
-                    " 已学"}
+                  : electiveCount
+                  ? `必修已学 ${route.courseStatus.completedCount} / ${nodes.length} · 另有 ${electiveCount} 个选学`
+                  : route.courseStatus.completedCount + " / " + nodes.length + " 已学"}
               </small>
             </section>
             {!actions && !current && !practicePlan && route.waiting.length>0 &&

@@ -569,9 +569,6 @@ function Editor({
         {withBack&&<button className="cw-primary" onClick={backToEditor}><ArrowLeft size={16}/>返回编辑</button>}
       </>) : (
         <>
-          <button disabled={busy||unsaved||!!connecting} onClick={()=>taskList("all")}>
-            <Flag size={16} aria-hidden/>{practiceLabel}
-          </button>
           <button disabled={busy||unsaved} onClick={()=>{
             saved.current={query:params.toString(),panel,node,task:taskId,scroll:detailScroll()?.scrollTop??0}
             // The mounted tree keeps its live pose. Its cleanup captures the
@@ -581,7 +578,7 @@ function Editor({
             next.set("student","1");if(node)next.set("node",node);
             connect("");open("");select("");selectTask("");
             setParams(next)
-          }}><Eye size={16}/>预览学生视角</button>
+          }} aria-label="预览学生视角" title="预览学生视角"><Eye size={16} aria-hidden/>预览</button>
           <button
             className="cw-primary"
             disabled={busy || !!connecting}
@@ -1060,6 +1057,9 @@ function Editor({
                 saving: busy, draftCount:orphan.length,
                 openChapterIds:owned.data?.learningPoints && !platform ? draft.openChapterIds??map.chapters.map(c=>c.id) : undefined,
                 options:<>
+          <button disabled={busy||unsaved||!!connecting} onClick={()=>taskList("all")}>
+            <Flag size={16} aria-hidden/>{practiceLabel}
+          </button>
           <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程信息</button>
           {owned.data?.learningPoints && !platform && <button disabled={busy || unsaved || !liveMap.chapters.length}
             onClick={()=>chooseScope(liveMap.chapters.filter(c=>!draft.openChapterIds || draft.openChapterIds.includes(c.id)).map(c=>c.id))}>开放章节</button>}

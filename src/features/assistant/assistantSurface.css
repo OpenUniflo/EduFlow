@@ -1,28 +1,65 @@
 .eduflow-assistant.course-design-assistant { flex-direction: column; align-items: flex-end; gap: 12px; }
-.eduflow-assistant .eduflow-assistant-panel { width: min(360px, calc(100vw - 48px)); max-width: 100%; min-width: 0; box-sizing: border-box; overflow-x: clip; padding: 18px; border: 1px solid var(--atlas-border, #dce3ed); background: var(--atlas-surface, #fff); transform-origin: bottom right; }
+.eduflow-assistant .eduflow-assistant-panel {
+  --panel-space: calc(var(--assistant-height, 100dvh) - var(--ef-mobile-nav-clearance) - 108px);
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 100vw - var(--sp-24));
+  max-width: 100%;
+  min-width: 0;
+  max-height: var(--panel-space);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: var(--sp-12);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transform-origin: bottom right;
+  margin-bottom: var(--assistant-inset, 0px);
+}
+.eduflow-assistant .eduflow-assistant-panel:has(.assistant-conversation) {
+  height: min(260px, var(--panel-space));
+  overflow: clip;
+}
+.eduflow-assistant .eduflow-assistant-panel:has(.conversation-message) {
+  height: min(520px, var(--panel-space));
+}
+.eduflow-assistant .eduflow-assistant-panel[data-expanded="true"] {
+  width: min(600px, 100vw - var(--sp-24));
+  height: min(760px, var(--panel-space));
+}
 .eduflow-assistant .eduflow-assistant-panel :is(.conversation-workspace,.conversation-timeline,.conversation-message,.conversation-message-content,.conversation-composer) { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.eduflow-assistant .eduflow-assistant-panel .conversation-timeline { overflow-x: clip; }
+.eduflow-assistant .eduflow-assistant-panel .conversation-timeline { position: relative; overflow-x: clip; overscroll-behavior: contain; }
 .eduflow-assistant .eduflow-assistant-panel .conversation-message-content { overflow-x: clip; }
-.eduflow-assistant .eduflow-assistant-panel > header { gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--atlas-border, #e3e8ef); }
+.eduflow-assistant .eduflow-assistant-panel > header {
+  flex: none;
+  gap: var(--sp-8);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--line);
+}
 .eduflow-assistant .eduflow-assistant-panel > header > div:first-child { min-width: 0; justify-content: flex-start; }
-.eduflow-assistant .eduflow-assistant-panel > header span { min-width: 0; gap: 5px; }
-.eduflow-assistant .eduflow-assistant-panel > header strong { font-size: 14px; color: var(--atlas-ink); }
-.eduflow-assistant .eduflow-assistant-panel > header small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font-size: 12px; line-height: 1.45; color: var(--atlas-muted); }
-.eduflow-assistant .assistant-window-controls { flex-shrink: 0; gap: 4px; }
-.eduflow-assistant .assistant-window-controls button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; color: var(--atlas-muted); background: transparent; cursor: pointer; }
-.eduflow-assistant .assistant-window-controls button:hover, .eduflow-assistant .assistant-window-controls button[aria-pressed="true"] { color: var(--atlas-brand); background: #eef1ff; }
+.eduflow-assistant .eduflow-assistant-panel > header svg { flex: none; }
+.eduflow-assistant .eduflow-assistant-panel > header span { min-width: 0; }
+.eduflow-assistant .eduflow-assistant-panel > header strong { font-size: var(--fs-14); color: var(--ink); }
+.eduflow-assistant .eduflow-assistant-panel > header small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); color: var(--muted); }
+.eduflow-assistant .assistant-window-controls { flex-shrink: 0; gap: var(--sp-4); }
+.eduflow-assistant .assistant-window-controls button {
+  display: grid;
+  place-items: center;
+  width: var(--ctl-32);
+  height: var(--ctl-32);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-8);
+  color: var(--ink-2);
+  background: transparent;
+  cursor: pointer;
+}
+.eduflow-assistant .assistant-window-controls button:hover { color: var(--brand-ink); background: var(--brand-soft); }
 .eduflow-assistant .assistant-primary-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px 0 6px; }
 .eduflow-assistant .assistant-primary-operation button { width: auto; padding: 9px 12px; font-size: 12px; }
 .eduflow-assistant .assistant-primary-operation small { color: var(--atlas-muted); font-size: 11px; }
 .eduflow-assistant .assistant-conversation-messages { max-height: 220px; }
 .eduflow-assistant .assistant-chat-message p, .eduflow-assistant .assistant-empty, .eduflow-assistant .assistant-error { font-size: 12px; line-height: 1.6; }
 .eduflow-assistant .assistant-input-mode button { font-size: 11px; }
-.eduflow-assistant .conversation-composer-actions button[aria-pressed="true"] {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  box-shadow: inset 0 0 0 1px var(--brand);
-}
 .eduflow-assistant .ef-assistant-card-foot,
 .eduflow-assistant .ef-assistant-card-actions,
 .eduflow-assistant .ef-assistant-card-choice { min-width: 0; max-width: 100%; }
@@ -47,11 +84,24 @@
 .eduflow-assistant button:focus-visible, .eduflow-assistant input:focus-visible { outline: 2px solid var(--atlas-brand); outline-offset: 3px; }
 .eduflow-assistant button:disabled { opacity: .5; cursor: not-allowed; }
 
-@media(max-width:900px) {
+@media (max-width: 900px) {
   .eduflow-assistant.course-design-assistant { bottom: var(--ef-mobile-nav-clearance); }
-  .eduflow-assistant .eduflow-assistant-panel { max-height: calc(100dvh - var(--ef-mobile-nav-clearance) - 80px); }
 }
-@media(max-width:620px) { .eduflow-assistant.course-design-assistant { right: 12px; bottom: var(--ef-mobile-nav-clearance); } .eduflow-assistant .eduflow-assistant-panel { width: calc(100vw - 24px); max-height: calc(100dvh - 170px); } }
+@media (max-width: 620px) {
+  .eduflow-assistant.course-design-assistant { right: var(--sp-12); }
+}
+@media (pointer: coarse) {
+  .eduflow-assistant .assistant-window-controls button { width: 44px; height: 44px; }
+}
+/* Keep the composer above the navigation even with the keyboard open. */
+.eduflow-assistant.course-design-assistant .eduflow-assistant-panel[data-short] {
+  --panel-bottom: max(var(--sp-8), var(--ef-mobile-nav-clearance) - var(--assistant-inset, 0px));
+  --panel-space: calc(var(--assistant-height, 100dvh) - var(--panel-bottom) - var(--sp-8));
+  position: fixed;
+  inset: auto var(--sp-12) var(--panel-bottom) auto;
+  height: var(--panel-space);
+  z-index: 1;
+}
 @media(prefers-reduced-motion:reduce) { .eduflow-assistant.course-design-assistant, .eduflow-assistant .course-design-assistant-trigger { transition: none; } .eduflow-assistant .course-design-assistant-trigger:hover { transform: none; } .eduflow-assistant .spin { animation: none; } }
 
 /* The full Workbench already owns a conversation and stable Composer. */

@@ -25,7 +25,7 @@ export function GuestAssistantCard({ onLogin, onRegister }: { onLogin: () => voi
   );
 }
 
-export function ArchiveAssistantPanel({ session, model, context, presentation, onOpenBrief, onReplan, onPlanningBound, open, onOpenChange, seedGoal }: {
+export function ArchiveAssistantPanel({ session, model, context, presentation, onOpenBrief, onReplan, onPlanningBound, open, onOpenChange }: {
   session: MockSession;
   model: ArchiveModel;
   context: AssistantContextSnapshot;
@@ -37,7 +37,6 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
   onPlanningBound: (planningMessageId: string | null) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  seedGoal?: { key: string; goal: string } | null;
 }) {
   const runtime = useAssistantRuntime();
   const navigate = useNavigate();
@@ -67,14 +66,6 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
     const step = bodyRef.current?.querySelector<HTMLElement>(`[data-assistant-step="${currentStep}"]`);
     step?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
   }, [currentStep, reducedMotion]);
-
-  useEffect(() => {
-    if (!seedGoal) return;
-    setGoal(seedGoal.goal);
-    setActiveGoal("");
-    setClarification("");
-    onReplan();
-  }, [onReplan, seedGoal]);
 
   async function findRoute(valueOverride?: string) {
     const value = (valueOverride ?? goal).trim();

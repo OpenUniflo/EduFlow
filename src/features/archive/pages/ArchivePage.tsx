@@ -154,11 +154,10 @@ function useArchiveData(session: MockSession | null, refreshToken: number) {
   return { ...data, model: built.model, layout, layoutElapsed, layoutCached, error: built.error };
 }
 
-function ArchiveAssistantBridge({ session, model, context, seedGoal, open, onOpenChange, onPresentation, onOpenBrief }: {
+function ArchiveAssistantBridge({ session, model, context, open, onOpenChange, onPresentation, onOpenBrief }: {
   session: MockSession;
   model: ArchiveModel;
   context: AssistantContextSnapshot;
-  seedGoal: { key: string; goal: string } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPresentation: (presentation: ArchiveAssistantPresentation) => void;
@@ -183,7 +182,6 @@ function ArchiveAssistantBridge({ session, model, context, seedGoal, open, onOpe
     model={model}
     context={context}
     presentation={presentation}
-    seedGoal={seedGoal}
     open={open}
     onOpenChange={onOpenChange}
     onOpenBrief={onOpenBrief}
@@ -253,7 +251,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [personPanelCollapsed, setPersonPanelCollapsed] = useState(false);
   const [assistant, setAssistant] = useState<ArchiveAssistantPresentation>(EMPTY_PRESENTATION);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [seedGoal, setSeedGoal] = useState<{ key: string; goal: string } | null>(null);
   const [personLayout, setPersonLayout] = useState<PersonLayout | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const courseFramedRef = useRef(false);
@@ -989,7 +986,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           }}
           onOpenCourse={openCourse}
           onSelectPerson={(person) => { closeSearch(); handlePersonSelect(person); }}
-          onAskAssistant={(goal) => { closeSearch(); handleAssistantOpenChange(true); setSeedGoal({ key: `${Date.now()}`, goal }); }}
         />
       ) : null}
 
@@ -1080,7 +1076,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
             session={session}
             model={model}
             context={context}
-            seedGoal={seedGoal}
             open={assistantOpen}
             onOpenChange={handleAssistantOpenChange}
             onPresentation={handlePresentation}

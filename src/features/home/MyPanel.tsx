@@ -35,7 +35,7 @@ type CourseRowProps = {
   source: string;
   next?: string;
   note?: string;
-  progress?: { learned: number; total: number; label: "已完成" | "已学" };
+  progress?: { learned: number; total: number; label: "必修学习点" | "全部学习点" | "已学" };
   status?: string;
   detail?: string;
   children?: ReactNode;
@@ -61,7 +61,7 @@ function MyCourseRow(props: CourseRowProps) {
   }
   const control = { className: "ef-my-row", "aria-current": selected, onClick: open };
   const count = progress && progress.total > 0 ? progress : undefined;
-  const summary = [count && `${count.label} ${count.learned} / ${count.total} 个学习点`, status].filter(Boolean).join(" · ");
+  const summary = [count && `${count.label} ${count.learned} / ${count.total}${count.label === "已学" ? " 个学习点" : ""}`, status].filter(Boolean).join(" · ");
   const content = <>
     <span className="ef-my-row-main">
       <BookOpen size={14} aria-hidden="true" />
@@ -190,7 +190,8 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
                   returning={returning} onOpenCourse={onOpenCourse} title={group.courseTitle} groupTitle={groupTitle}
                   source={`班级课程 · ${group.className} · v${group.revision}`}
                   next={!next ? count?.sections?.find(section => section.id === points?.nextPointId)?.title : undefined}
-                  progress={points && count ? { learned: count.learnedCount, total: count.knowledgeCount, label: "已完成" } : undefined}
+                  progress={status ? { learned: status.completedCount, total: status.requiredCount, label: "必修学习点" }
+                    : points && count ? { learned: count.learnedCount, total: count.knowledgeCount, label: "全部学习点" } : undefined}
                   status={state} detail={detail}>
                   {next && <ClassPracticeNextLinks source="my" rowAddress={() => rowAddress(target)} next={next} scope={group.className + " · " + group.courseTitle} />}
                 </MyCourseRow>;
@@ -208,7 +209,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
                 source={[source, selfStudy, courseEditionLabel(course.revision)].filter(Boolean).join(" · ")}
                 next={step && !next ? `${nextStepKindLabel(step.kind)}：${step.title}` : undefined}
                 note={course.unavailable ? "下一步暂时无法读取" : coursePreviewEnabled && step?.kind === "assignment" && !next ? "请进入课程核对版本和学习位置" : undefined}
-                progress={{ learned: course.learned, total: course.total, label: coursePreviewEnabled ? "已完成" : "已学" }}
+                progress={{ learned: course.learned, total: course.total, label: status ? "必修学习点" : "已学" }}
                 status={status && (!course.total || status.reasons.length > 0 || status.started) ? courseStatusLabel(status) : undefined}>
                 {next && <PracticeNextLinks next={next} source="my" rowAddress={() => rowAddress(target)} scope={"自主学习 · " + course.title} />}
               </MyCourseRow>;

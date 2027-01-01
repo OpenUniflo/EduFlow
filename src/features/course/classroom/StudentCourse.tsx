@@ -4,13 +4,14 @@ import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssista
 import { fallbackAssistantContext } from "@/features/assistant/presentationContext";
 import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { archiveHref } from "@/features/archive/model/atlasParams";
+import {ChevronDown} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
 import { ClassReadState } from "./ClassReadState";
 import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
-import type {ChapterLocation} from "@/shared/learning/courseLocations";
+import {matchesLocation, type ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { learningOrigin } from "@/features/learning/progress/useLearningReturn";
@@ -278,8 +279,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
   const recommendation=grant && grant.revision===grantedRevision && data.nextPractice?.accessId===grant.id &&
     data.nextPractice.revision===grant.revision?data.nextPractice:undefined;
-  if(recommendation && recommendation.pointId===point?.id)
-    taskStates?.set(recommendation.taskId,"下一步 · "+recommendation.action);
+  // Only merge a recommendation into the task list when it opens the exact same issue and placement.
+  const placement = selection.selected;
+  const listedNext = recommendation && !originalReceipt && placement && point &&
+    recommendation.pointId === point.id && point.tasks.some(task => task.id === recommendation.taskId) &&
+    recommendation.places.some(place => matchesLocation(place,placement)) &&
+    scoped.some(row => row.id === recommendation.deliveryId && row.roundId === recommendation.roundId &&
+      row.taskId === recommendation.taskId && row.revision === recommendation.revision &&
+      row.classId === recommendation.classId && row.courseId === recommendation.courseId &&
+      byId.get(row.taskId)?.deliveryId === row.id) ? recommendation : undefined;
+  if(listedNext) taskStates?.set(listedNext.taskId,"下一步 · "+listedNext.action);
   if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
   // On older authorized maps a point can have pending work alongside a
   // runnable step. Prefer the issued action decision whenever it is present.
@@ -422,11 +431,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
+            listedNext={listedNext?.taskId}
             nextPractice={recommendation && <PracticeRouteNext
               next={{...recommendation,title:byId.get(recommendation.taskId)?.title ?? recommendation.title,links:classNextLinks(recommendation,selection.selected)}}
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
-            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
+            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint} listedNext={listedNext?.taskId}
               progressView={showProgress?{relations,trace:relationLayer.trace,restricted:prerequisiteBlocked}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               independent={independent} taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
@@ -463,19 +473,22 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             relationControl={showPoints && <RelationSwitch layer={relationLayer} relations={relations}/>}
             tools={
-              <div className="cw-header-actions cw-class-actions">
+              <div className="cw-student-tools">
                 {resume && <Button size="32" className="cw-resume-task" title={resume.title}
                   onClick={()=>openDelivery(resume.id,lastVisit?.search)}>
                   {resume.latest && resume.latest.status!=="needs_revision"?"查看作业":resume.started && !resumeRestricted?"继续作答":"返回任务"}
                 </Button>}
                 <label className="cw-class-version">
-                  <span>课程版本</span>
+                  <span title={here.className}>{here.className}</span>
+                  <b aria-hidden="true">v{here.revision}</b>
+                  <ChevronDown size={14} aria-hidden/>
                   <select
                     value={here.revision}
                     onChange={(event) =>
                       changeVersion(Number(event.target.value))
                     }
                     aria-label="选择课程版本"
+                    title={`${here.className} · v${here.revision}`}
                   >
                     {versions.map((version) => (
                       <option key={version.revision} value={version.revision}>
@@ -487,7 +500,6 @@ export function StudentCourse({ session }: { session: MockSession }) {
                     ))}
                   </select>
                 </label>
-                <small>{here.className}</small>
                 {earlier.length ? (
                   <details className="cw-class-old">
                     <summary>旧任务 · {earlier.length}</summary>

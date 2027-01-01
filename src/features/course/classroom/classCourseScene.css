@@ -586,19 +586,66 @@
   .cw-task-scroll .course-authoring-inline-actions { grid-template-columns:1fr 1fr; }
 }
 
-.cw-course .cw-map.ef-course-page .ef-course-page-header { grid-template-columns: auto minmax(0,1fr) auto auto; align-items:center; }
-@media (max-width:900px) {
- .cw-course .cw-map.ef-course-page .ef-course-page-header { grid-template-columns: auto minmax(0,1fr); gap:6px; }
- .cw-course .ef-course-page-header .ef-course-page-title { grid-row:1; grid-column:2; }
- .cw-course .ef-course-page-header .ef-course-page-tabs { grid-row:2; grid-column:1; justify-self:start; }
- .cw-course .ef-course-page-header .cw-header-actions { grid-row:2; grid-column:2; justify-self:end; }
- .cw-course .cw-header-actions button,.cw-course .cw-header-actions summary { font-size:var(--fs-12); padding:5px; white-space:nowrap; }
+/* The same four slots serve the editor, the preview and the learner.
+   Reserve the title before adding tools, including on the narrow desktop rail. */
+.cw-course .cw-map.ef-course-page .ef-course-page-header {
+  grid-template-columns: auto minmax(0, 1fr) auto fit-content(45%);
+  grid-template-areas: "back title views tools";
+  align-items: center;
 }
-@media (max-width:580px) {
- .cw-course .cw-map.ef-course-page .ef-course-page-header { grid-template-columns: minmax(0,1fr) auto; padding:6px 8px; }
- .cw-course .ef-course-page-header .ef-course-page-title { grid-row:2; grid-column:1/-1; }
- .cw-course .ef-course-page-header .ef-course-page-tabs { grid-row:1; grid-column:2; }
- .cw-course .ef-course-page-header .cw-header-actions { grid-row:3; grid-column:1/-1; min-height:32px; }
+.cw-course .ef-course-page-header > .ef-course-page-back { grid-area: back; justify-self: start; }
+.cw-course .ef-course-page-header > .ef-course-page-title { grid-area: title; }
+.cw-course .ef-course-page-header > .ef-course-page-tabs { grid-area: views; justify-self: end; }
+.cw-course .ef-course-page-header > .cw-header-actions {
+  grid-area: tools;
+  justify-self: end;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.cw-course .cw-header-actions .cw-dock-group { min-width: 0; }
+.cw-course .cw-preview-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+  font-size: var(--fs-12);
+}
+.cw-course .ef-course-page-summary > span { white-space: nowrap; }
+.cw-course .cw-map .course-reading .cr-link[aria-current="step"] {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+@media (max-width: 1199px) {
+  .cw-course .cw-map.ef-course-page .ef-course-page-header:has(.cw-dock-group) {
+    grid-template-columns: auto minmax(0, 1fr) fit-content(66%);
+    grid-template-areas: "back title title" "views views tools";
+    gap: var(--sp-8) var(--sp-12);
+  }
+  .cw-course .ef-course-page-header:has(.cw-dock-group) > .ef-course-page-tabs { justify-self: start; }
+}
+@media (max-width: 640px) {
+  .cw-course .cw-map.ef-course-page .ef-course-page-header-region .ef-course-page-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "back views" "title title" "tools tools";
+    padding: var(--sp-8) var(--sp-12);
+    gap: var(--sp-8);
+  }
+  .cw-course .ef-course-page-header > .cw-header-actions { justify-self: start; }
+  .cw-course .ef-course-page-header .cw-header-actions:empty { display: none; }
+  .cw-course .ef-course-page-header .ef-course-page-progress { display: none; }
+  .cw-course .cw-header-actions .cw-student-tools { justify-content: flex-start; }
+  .cw-course .cw-header-actions .cw-preview-scope { flex-basis: 100%; }
+  .cw-course .ef-course-page-header .ef-course-page-back { min-height: var(--ctl-40); }
+  .cw-course .cw-header-actions :is(button,summary) { font-size: var(--fs-12); white-space: nowrap; }
+  .cw-course .ef-course-page-tabs button { padding-inline: var(--sp-8); }
+}
+@media (max-width: 400px) {
+  .cw-course .ef-course-page-back span { display: none; }
+  .cw-course .ef-course-page-header .ef-course-page-back { min-width: var(--ctl-40); justify-content: center; }
+}
+@media (pointer: coarse) {
+  .cw-course .ef-course-page-header :is(.ef-course-page-back,.cw-header-actions button,.cw-header-actions summary,.cw-class-version) { min-width: 44px; min-height: 44px; }
+  .cw-course .ef-course-page-tabs button { min-height: 36px; }
 }
 
 .cw-course .cw-task-scroll label { font-size:var(--fs-13); font-weight:var(--fw-600); line-height:1.45; margin:0; color:var(--ink-2); }

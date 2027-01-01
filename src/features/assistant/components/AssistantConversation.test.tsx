@@ -33,7 +33,24 @@ function render(ownedCapabilities?: readonly ("goal-planning")[]) {
 
 describe("floating Assistant capability ownership", () => {
   it("shows the goal-planning entry when no page owns it", () => {
-    expect(render()).toContain("规划学习目标");
+    const html = render();
+    expect(html).toContain('aria-label="规划学习目标"');
+    expect(html).toContain('rows="1"');
+    expect(html).not.toContain("正在规划学习目标");
+  });
+
+  it("provides a way back to earlier messages in long conversations", () => {
+    runtime.chatMessages = Array.from({length: 10}, (_, i) => ({
+      id: String(i), role: "user", parts: [{type: "text", text: "问题 " + i}]
+    }));
+    try {
+      const html = render();
+      expect(html).toContain("查看更早消息");
+      expect(html).toContain("问题 9");
+      expect(html).not.toContain("问题 0");
+    } finally {
+      runtime.chatMessages = [];
+    }
   });
 
   it("hides only the goal-planning entry when a page declares it owns that ability", () => {

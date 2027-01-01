@@ -25,7 +25,7 @@ import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {taskChoiceTitles} from "./labels";
 import {CourseExercise,CourseNodeReading} from "./CourseNodeReading";
 import {courseMap,teachingOrder} from "./courseMap";
-import {locationParams,type ChapterLocation} from "@/shared/learning/courseLocations";
+import {locationParams,matchesLocation,type ChapterLocation} from "@/shared/learning/courseLocations";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
@@ -99,6 +99,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   const originalAttempt=params.get("attemptId");
   if(originalTask && originalAttempt!==null && taskStates.has(originalTask))taskStates.set(originalTask,"查看指定提交");
+  const listedNext = next && !originalAttempt && next.links.length === 1 && point &&
+    selection.selected && matchesLocation(next.links[0].origin,selection.selected) &&
+    point.tasks.some(task => task.id === next.assignmentId) && current?.nextAction.nodeId === point.id &&
+    taskStates.has(next.assignmentId) && next.assignmentId === recommendation?.assignmentId ? next.assignmentId : undefined;
   const source=owner && runtime.revision ? preview?.milestones : undefined;
   const relations=relationView(map,source?.read(courseId,runtime.revision??""),
     source?.progress(courseId,runtime.revision??""),{...relationLayer,states:taskStates});
@@ -158,12 +162,13 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       optional={new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id))}
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
       milestones={relations} progress={showProgress}
+      listedNext={listedNext}
       nextPractice={next?<PracticeRouteNext next={next}
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       relationControl={readOnly?<span>草稿预览 · 只读</span>:owner && <RelationSwitch layer={relationLayer} relations={relations}/>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} unavailableLabel={readOnly?"草稿预览":undefined} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading listedNext={listedNext} milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} unavailableLabel={readOnly?"草稿预览":undefined} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
         progressView={showProgress?{relations,trace:relationLayer.trace,restricted:state?.wait==="prerequisite"}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={readOnly?undefined:openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={readOnly?null:owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}

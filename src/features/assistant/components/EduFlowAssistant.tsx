@@ -1,7 +1,7 @@
 import { deployment } from "@/shared/browser/deploymentFeatures";
 import { motion, useReducedMotion } from 'motion/react';
 import '../assistantSurface.css';
-import { Bot, Pin, X } from "lucide-react";
+import { Bot, Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { authGateState } from "@/features/auth/authRedirect";
@@ -27,13 +27,41 @@ export function AssistantSurface({ context, contextLabel, children, drawerOpen =
   const location = useLocation();
   const [hasOpened, setHasOpened] = useState(false);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const reducedMotion = useReducedMotion();
   const panelRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   function close() { setOpen(false); triggerRef.current?.focus(); }
-  function toggle() { setHasOpened(true); setOpen((value) => !value); }
+  function toggle() {
+    if (open) return close();
+    setHasOpened(true);
+    setOpen(true);
+  }
 
-  useEffect(() => { if (open) panelRef.current?.querySelector<HTMLInputElement>("input,button")?.focus(); }, [open]);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    const keyboard = window.matchMedia("(pointer: fine)").matches;
+    const field = keyboard && panel.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
+    (field || panel).focus({ preventScroll: true });
+    // Mobile keyboards can shrink the visual viewport without resizing the layout viewport.
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    function resize() {
+      if (!viewport || !panel) return;
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      panel.toggleAttribute("data-short", viewport.height <= 480);
+      panel.style.setProperty("--assistant-height", viewport.height + "px");
+      panel.style.setProperty("--assistant-inset", inset + "px");
+    }
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, [open]);
   useEffect(() => {
     const closeSurface = () => setOpen(false);
     const openSurface = () => { setHasOpened(true); setOpen(true); };
@@ -73,12 +101,23 @@ export function AssistantSurface({ context, contextLabel, children, drawerOpen =
   }, []);
 
   const locked = lockedProp || !context;
-  return <aside className={`eduflow-assistant course-design-assistant ${drawerOpen ? "drawer-open" : ""} ${open ? "open pinned" : ""} ${className}`} onKeyDown={event => { if(event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); close(); } }} aria-label="EduFlow Assistant" data-presentation={context?.presentation} data-workspace={context?.workspace ?? "locked"} data-experience-mode={context?.experienceMode ?? "learn"}>
-    {hasOpened ? <motion.section ref={panelRef} initial={false} animate={open?{opacity:1,scale:1,y:0}:{opacity:0,scale:reducedMotion?1:.97,y:reducedMotion?0:10}} transition={{duration:reducedMotion?0:.24,ease:'easeOut'}} style={{pointerEvents:open?'auto':'none'}} inert={!open} aria-hidden={!open} className="course-design-assistant-panel eduflow-assistant-panel glass-v2">
-      <header><div><Bot size={18}/><span><strong>EduFlow Assistant</strong><small title={contextLabel}>{locked ? '登录后使用 EduFlow Assistant' : contextLabel}</small></span></div><div className="assistant-window-controls"><button aria-label={open ? '收起 Assistant' : '展开 Assistant'} aria-pressed={open} onClick={toggle}><Pin size={15}/></button><button onClick={close} aria-label="关闭 EduFlow Assistant"><X size={16}/></button></div></header>
+  return <aside className={`eduflow-assistant course-design-assistant ${drawerOpen ? "drawer-open" : ""} ${open ? "open pinned" : ""} ${className}`} onKeyDown={event => { if(event.key === "Escape" && open && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }} aria-label="EduFlow Assistant" data-presentation={context?.presentation} data-workspace={context?.workspace ?? "locked"} data-experience-mode={context?.experienceMode ?? "learn"}>
+    {hasOpened ? <motion.section ref={panelRef} tabIndex={-1} data-expanded={expanded} initial={reducedMotion ? false : {opacity:0,scale:.98,y:6}} animate={open?{opacity:1,scale:1,y:0}:{opacity:0,scale:reducedMotion?1:.97,y:reducedMotion?0:10}} transition={{duration:reducedMotion?0:.16,ease:'easeOut'}} style={{pointerEvents:open?'auto':'none'}} inert={!open} aria-hidden={!open} className="course-design-assistant-panel eduflow-assistant-panel glass-v2">
+      <header>
+        <div><Bot size={18} aria-hidden/><span><strong>EduFlow Assistant</strong>
+          <small title={contextLabel}>{locked ? '登录后使用 EduFlow Assistant' : contextLabel}</small>
+        </span></div>
+        <div className="assistant-window-controls">
+          {!locked && <button type="button" aria-label={expanded ? "恢复助手大小" : "展开阅读"}
+            title={expanded ? "恢复助手大小" : "展开阅读"} onClick={() => setExpanded(value => !value)}>
+            {expanded ? <Minimize2 size={16} aria-hidden/> : <Maximize2 size={16} aria-hidden/>}
+          </button>}
+          <button type="button" onClick={close} aria-label="关闭 EduFlow Assistant"><X size={16} aria-hidden/></button>
+        </div>
+      </header>
       {deployment.embeddingEnabled && !locked && onUpdateCapabilities ? <div className="assistant-primary-operation"><button className="atlas-primary" onClick={()=>{close();onUpdateCapabilities();}}>更新我的能力</button><small>从你的资料中确认新的能力</small></div> : null}
       {locked ? <div className="course-design-assistant-actions"><p>Assistant 会读取个人对话与学习上下文，因此不为匿名访客创建会话。</p><button className="atlas-primary" onClick={() => navigate("/login", { state: authGateState(location) })}>登录后使用 Assistant</button></div> : (children ?? (session ? <AssistantRuntimeProvider key={assistantScope} session={session} scope={assistantScope}><AssistantConversation context={context!} open={open} composerDisabled={composerDisabled} ownedCapabilities={ownedCapabilities}/></AssistantRuntimeProvider> : null))}
     </motion.section> : null}
-    <button ref={triggerRef} className="course-design-assistant-trigger" onClick={toggle} aria-label="打开 EduFlow Assistant" aria-expanded={open}><Bot size={22}/>{open ? <Pin size={10}/> : null}</button>
+    <button ref={triggerRef} className="course-design-assistant-trigger" onClick={toggle} aria-label={open ? "收起 EduFlow Assistant" : "打开 EduFlow Assistant"} aria-expanded={open}><Bot size={22} aria-hidden/></button>
   </aside>;
 }
