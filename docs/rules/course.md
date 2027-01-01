@@ -84,7 +84,7 @@
 ## Course Presentation Stability
 
 - Switching 学习顺序 / 里程碑 or tracing a result is presentation-only. Reuse the full layout and camera in 3D and in the flat fallback. Preserve zoom, pan, selection and chapter progress. Rapid changes and Back must honor the latest navigation, including with reduced motion.
-- Learning order uses teaching relations. The teacher's plan may use dashed arrows for explicitly configured output references. The learner sees solid arrows only for actual saved uses. Follow the referenced version upstream, including branches. Both endpoints must be marked, authorized and uniquely located. Never infer a use from chapter order, a task dependency or a newer version. Preserve authorized history separately.
+- Learning order uses teaching relations. Teachers can connect marked practices on the canvas using the existing draft output references. Never add a teaching prerequisite from this gesture. Show explicit draft or authorized published references as dashed arrows. For learners, an actual saved use replaces the corresponding dashed arrow with a solid arrow. Follow the referenced version upstream, including branches. Both endpoints must be marked, authorized and uniquely located. Never infer a use from chapter order, a task dependency or a newer version. Preserve authorized history separately.
 
 ## Learner Course Membership and Context
 

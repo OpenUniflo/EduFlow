@@ -43,6 +43,7 @@ export type MapEdit = {
   reorderChapter(id: string, before: string): void;
   linkDraft(task: string, node: string): void;
   addNode(chapter: string, before?: string): void;
+  linkTools?:import("./MilestonePorts").LinkTools;
   addConnection(from: string, to: string): void;
   move(node: string, chapter: string, before?: string): void;
   options: ReactNode;

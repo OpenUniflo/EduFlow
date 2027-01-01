@@ -134,6 +134,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   useLayoutEffect(() => { opening.current = null; }, [location.key]);
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<Partial<ClassPointSummary> & {
+    outputPlan?:Pick<PracticeDelivery["task"],"id"|"outputContract">[];
     outputs?:import("../learningPoints/outputConnections").OutputSummary;
     map: ClassCourseMap;
     revision: number;
@@ -266,7 +267,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     }
   }
   const summary=mapQuery.checking?undefined:data.outputs;
-  const relations=relationView(data.map,summary,[], grant && preview?.milestones?.read(grant.courseId,grant.revision,grant.classId),{chain:relationLayer.chain});
+  const relations=relationView(data.map,summary,summary && grant?data.outputPlan:undefined, grant && preview?.milestones?.read(grant.courseId,grant.revision,grant.classId),{chain:relationLayer.chain});
   const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
   const outputView=showPoints && relationLayer.output && view==="tree";
   const selection=courseLocation(data.map,params);

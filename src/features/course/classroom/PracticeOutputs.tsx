@@ -23,9 +23,10 @@ import {taskChoiceTitles} from "./labels";
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
 // A local pointer only. The authorized list must still contain this version.
 export type SavedAnswer = {id:string;output:string;sources:Record<string,string>};
+export type SaveWithAnswer={name:string;save:()=>Promise<void>};
 type Props = {
   desk?: {
-    render(panel?:ReactNode, controls?:ReactNode, pending?:boolean):ReactNode;
+    render(panel?:ReactNode, controls?:ReactNode, pending?:boolean,prior?:ReactNode,option?:SaveWithAnswer):ReactNode;
     open():void;
     validate():boolean;
     busy:boolean;
@@ -147,7 +148,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     return {sources,...inputOperation(submissionReferences(contract.references,definition?"definition":undefined),sources)};
   }
 
-  async function prepare(output:OutputDeclaration) {
+  async function prepare(output:OutputDeclaration,confirmedAnswer=false) {
     show(undefined);
     const generatedAt=new Date().toISOString();
     let raw:unknown;
@@ -175,7 +176,10 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       return;
     }
     if(linked)await linked.verifySources(sources,workflowId);
-    if(mounted.current)show({output,body,sources,requestId:crypto.randomUUID()});
+    if(!mounted.current)return;
+    const prepared={output,body,sources,requestId:crypto.randomUUID()};
+    if(confirmedAnswer)await save(prepared);
+    else show(prepared);
   }
   function resume(item:PendingOutput) {
     const output=contract.outputs.find(o=>o.id===item.outputId);
@@ -184,7 +188,8 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     if(body.runId) chooseRun(body.runId);
     show({output,body,run:item.run,requestId:item.requestId,sources:item.sources,sourceVersions:item.sourceVersions});
   }
-  async function save() {
+  async function save(previewToSave=preview) {
+    const preview=previewToSave;
     if(!preview?.output || !preview.requestId) return;
     await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
       body:preview.body,run:preview.run,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
@@ -210,6 +215,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
   async function selectVersion(input:string,item:OutputVersion) {
     compare(undefined);
     const {body}=await read(item);
+    if(desk && !d.started && !d.platform && selectInput.current)await startDelivery(d);
     const select=selectInput.current;
     if (!mounted.current || !select) return;
     if(await select(input,item,body)===false)return;
@@ -403,7 +409,37 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       {error && <p role="alert">{error}</p>}
     </PracticeConfirmDialog>}
   </>;
-  return desk.render(panel,controls,pending);
+  const prior=!readOnly && contract.references.map(link=>{
+    if(!versions.data && !versions.error)return <div key={link.input} className="cw-prior" role="status">正在读取之前的产出…</div>;
+    const selected=linked?.selected[link.input]?.version;
+    const items=list.filter(item=>matchesSource(link,item,d.id));
+    // A version number is local to one output. Never rank alternative sources
+    // against each other or replace the student's existing pinned choice.
+    const single=items.every(item=>item.task_id===items[0].task_id && item.output_id===items[0].output_id &&
+      item.delivery_id===items[0].delivery_id);
+    const latest=single && items.reduce<OutputVersion|undefined>((best,item)=>
+      !best || item.version>best.version ? item : best,undefined);
+    const item=selected || latest;
+    return <div className="cw-prior" key={link.input}>
+      <span>{item?outputName(item,sources):"使用之前的产出"}
+        {selected && <small>已使用第 {selected.version} 版</small>}</span>
+      {!selected && latest && <Button variant="secondary" size="32"
+        disabled={!onSelect || pending || desk.busy || versions.checking}
+        onClick={()=>void perform(()=>selectVersion(link.input,latest))}>使用第 {latest.version} 版</Button>}
+      {versions.data && !versions.checking && !items.length && !selected && !link.allowSelf && link.required &&
+        <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
+      <Button size="32" variant="ghost" onClick={desk.open}>{item?"查看版本":"选择来源"}</Button>
+      {!d.started && error && <p role="alert">{error}</p>}
+    </div>;
+  });
+  const output=contract.outputs.length===1?contract.outputs[0]:undefined;
+  const option=output?.type==="text" && task.mode==="instruction" && answer && !readOnly && versions.data &&
+    !retry.items.some(row=>row.outputId===output.id) && !desk.saved?.some(row=>row.output===output.id &&
+      list.some(item=>item.id===row.id) && sameInput(row.sources,outputUse(output).sources)) ? {
+    name:output.name,
+    save:()=>prepare(output,true),
+  }:undefined;
+  return desk.render(panel,controls,pending,prior,option);
 }
 
 export function SelectedInputs({selected,definitionOnly=false,task,sources}:{selected:SelectedOutputs;definitionOnly?:boolean;task?:PracticeTask;sources?:OutputSources}) {

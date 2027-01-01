@@ -1,3 +1,4 @@
+import {MilestoneLink} from "./MilestoneLink";
 import {CourseMilestones,MilestoneButton} from "./CourseMilestones";
 import {usePracticePreview} from "./practicePreviewContext";
 import {IndependentPractice} from "./IndependentPractice";
@@ -471,6 +472,10 @@ function Editor({
   }
   const taskTitles=taskChoiceTitles(runtime.assignments);
   const relationLayer=useRelationLayer(params);
+  const [linkPair,setLinkPair]=useState<{from:string;to:string}>();
+  // The connection is only a proposal for the active view. Back and Forward
+  // must never reopen it or carry its endpoints across course editions.
+  useLayoutEffect(()=>setLinkPair(undefined),[params]);
   const sampleMarks=usePracticePreview()?.milestones;
   const [marks,setMarks]=useState(()=>new Map(sampleMarks?.read(base.course.id,"draft")));
   const outputNames=new Map(runtime.assignments.map(task=>[task.id,
@@ -627,6 +632,11 @@ function Editor({
     }}/>;
   const showOutputs=relationLayer.output && courseViewState(params,params.has("resume") ? memory.view??"tree" : "tree")==="tree";
   const relations=relationView(map,undefined,runtime.assignments,marks,{planned:true,chain:relationLayer.chain});
+  const endpoints=new Map<string,string[]>();
+  if(showOutputs && !unsaved && !relations.chain)for(const id of relations.cards.keys()){
+    const ids=relations.tasks.get(id)?.viewIds;
+    if(ids?.length===1)endpoints.set(ids[0],[...endpoints.get(ids[0])??[],id]);
+  }
   const pointTasks=selected?.tasks.filter(task=>!showOutputs || relations.cards.has(task.id))??[];
   const taskRows=selected && pointTasks.map(t=><div className="cw-point-task" key={t.id}>
     <button onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>
@@ -993,6 +1003,10 @@ function Editor({
           inspect={(id,place)=>inspect(id,"",undefined,place)}/>}
         edit={
           {
+                linkTools:!busy && endpoints.size>1 ? {
+                  labels:new Map([...endpoints].map(([id,tasks])=>[id,tasks.map(t=>relations.cards.get(t)?.title).join("、")])),
+                  connect:(from,to)=>{fail("");setLinkPair({from,to});}
+                }:undefined,
                 saving: busy, draftCount:orphan.length,
                 openChapterIds:owned.data?.learningPoints && !platform ? draft.openChapterIds??map.chapters.map(c=>c.id) : undefined,
                 options:<>
@@ -1046,6 +1060,10 @@ function Editor({
         }}
         nodeDetail={detail}
       />
+      {linkPair && endpoints.has(linkPair.from) && endpoints.has(linkPair.to) &&
+        <MilestoneLink assignments={runtime.assignments} from={endpoints.get(linkPair.from)!} to={endpoints.get(linkPair.to)!}
+          busy={busy} error={error} close={()=>setLinkPair(undefined)}
+          save={async assignments=>{if(await commit({...draft,assignments}))setLinkPair(undefined);}}/>}
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
         <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={node} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
           cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>

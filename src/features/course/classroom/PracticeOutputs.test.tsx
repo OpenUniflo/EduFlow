@@ -308,3 +308,39 @@ it("applies a slow snapshot to the live draft and discards callbacks removed dur
     vi.unstubAllGlobals();
   }
 });
+
+it("pins a single source on demand, rejects stale content and never chooses between alternative tasks",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const onSelect=vi.fn();
+  const body={type:"text" as const,value:"Sample",generatedAt:"2026-01-01T00:00:00Z"};
+  const newest={...snapshot(2),body},older={...snapshot(1),body};
+  const other={...snapshot(4),body,task_id:"another"};
+  const props={owner:"student",onSelect,linked:{selected:{}},desk:{
+    render:(_panel:unknown,_controls:unknown,_busy:unknown,prior:unknown)=>prior,
+  },d:{id:"task",releaseId:"edition",started:true,task:{mode:"instruction",outputContract:{outputs:[],references:[
+    {taskId:"source",outputId:"result",input:"answer",required:true,alternatives:[{taskId:"another",outputId:"result"}]},
+  ]}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
+  const render=async(outputs:OutputVersion[])=>{
+    list.mockReturnValue({data:{outputs},reload:vi.fn()});
+    await act(async()=>root.render(<PracticeOutputs {...props}/>));
+  };
+  pendingOutputs.mockReturnValue({items:[]});
+  request.mockReset().mockResolvedValueOnce({outputs:[{...newest,digest:"changed"}]}).mockResolvedValue({outputs:[newest]});
+  try {
+    await render([newest,older,other]);
+    expect(host.textContent).not.toContain("使用第");
+    await render([older,newest]);
+    expect(host.textContent).toContain("使用第 2 版");
+    expect(request).not.toHaveBeenCalled();
+    await act(async()=>host.querySelector("button")!.click());
+    expect(onSelect).not.toHaveBeenCalled();
+    await act(async()=>{host.querySelector("button")!.click();host.querySelector("button")!.click();});
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("answer",newest,body);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

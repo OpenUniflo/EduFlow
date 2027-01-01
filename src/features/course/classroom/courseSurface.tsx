@@ -88,9 +88,9 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
   // each output. An older note may still be the one that result actually used.
   const latest=new Map<string,OutputVersion[]>();
   const root=chain && marks?.has(chain) && projection.tasks.has(chain) ? chain : undefined;
-  // Authoring has no learner snapshots. Only resolve explicit references to
-  // declared ports in this edition, with an unambiguous position at both ends.
-  const plans=planned ? resolveConnections(id=>projection.tasks.get(id)?.viewIds,
+  // A draft or a released plan can only refer to explicitly configured,
+  // visible ports in this edition with a unique placement at both ends.
+  const plans=planned || summary ? resolveConnections(id=>projection.tasks.get(id)?.viewIds,
     definitions.flatMap(target=>!marks?.has(target.id) ? [] :
       (target.outputContract?.references??[]).flatMap(link=>candidates(link).flatMap(source=>
         marks.has(source.taskId) && expected.get(source.taskId)?.some(port=>port.id===source.outputId)
@@ -111,26 +111,33 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
   // task. A newer edit may have used an entirely different set of sources.
   const used=new Map<string,Set<OutputVersion>>();
   const linked=new Set<string>();
-  if(planned){
-    if(root)for(const id of visible)for(const link of plans)if(link.targetTask===id)visible.add(link.sourceTask);
-  }else{
-    const inputs=new Map<string,typeof projection.details>();
-    for(const row of projection.details){
-      if(!marks?.has(row.source.taskId) || row.source.outputId.startsWith("@input/") ||
-        row.sourceViews.length!==1 || row.targetViews.length!==1)continue;
-      const list=inputs.get(row.target.id)??[];
-      list.push(row);
-      inputs.set(row.target.id,list);
-    }
-    const versions=new Set([...visible].flatMap(id=>latest.get(id)??[]));
-    for(const result of versions)for(const {source,target} of inputs.get(result.id)??[]){
-      versions.add(source);
-      visible.add(source.taskId);
-      linked.add(JSON.stringify([source.taskId,target.taskId]));
-      for(const v of [source,target]){
-        const refs=used.get(v.taskId)??new Set();
-        refs.add(v);
-        used.set(v.taskId,refs);
+  const inputs=new Map<string,typeof projection.details>();
+  if(!planned)for(const row of projection.details){
+    if(!marks?.has(row.source.taskId) || row.source.outputId.startsWith("@input/") ||
+      row.sourceViews.length!==1 || row.targetViews.length!==1)continue;
+    const list=inputs.get(row.target.id)??[];
+    list.push(row);
+    inputs.set(row.target.id,list);
+  }
+  // Resolve saved inputs first. A planned step without a snapshot starts a
+  // new walk, but never substitutes a newer version for an already pinned one.
+  const visited=new Set<string>();
+  for(const id of visible){
+    if(root)for(const link of plans)if(link.targetTask===id)visible.add(link.sourceTask);
+    if(root && used.has(id))continue;
+    const versions=new Set(latest.get(id));
+    for(const result of versions){
+      if(visited.has(result.id))continue;
+      visited.add(result.id);
+      for(const {source,target} of inputs.get(result.id)??[]){
+        versions.add(source);
+        visible.add(source.taskId);
+        linked.add(JSON.stringify([source.taskId,target.taskId]));
+        for(const v of [source,target]){
+          const refs=used.get(v.taskId)??new Set();
+          refs.add(v);
+          used.set(v.taskId,refs);
+        }
       }
     }
   }
@@ -143,7 +150,8 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
       version:single?"第 "+single.version+" 版":versions.length?versions.length+" 个版本":summary?"未保存":"",
       saved:!!versions.length,focus:single});
   }
-  const links=planned ? plans.filter(link=>visible.has(link.targetTask)) : projection.links.filter(link=>linked.has(JSON.stringify([link.sourceTask,link.targetTask])));
+  const isUsed=(link:{sourceTask:string;targetTask:string})=>linked.has(JSON.stringify([link.sourceTask,link.targetTask]));
+  const links=[...projection.links.filter(isUsed),...plans.filter(link=>visible.has(link.targetTask) && !isUsed(link))];
   return {...projection,counts,expected,cards,links,chain:root};
 }
 
@@ -185,9 +193,18 @@ export function useRelationLayer(current:URLSearchParams) {
 }
 
 export function TaskChain({relations,id,trace}:{relations:Relations;id?:string;trace:(id?:string)=>void}){
-  if(id && (relations.chain || !relations.links.some(link=>link.targetTask===id)))return null;
-  return <Button variant="ghost" className="cw-trace" icon={<Waypoints size={15} aria-hidden/>} size="32"
-    onClick={()=>trace(id)}>{id?"只看这条任务链":"全部里程碑"}</Button>;
+  const names=(incoming:boolean)=>[...new Set(relations.links.flatMap(link=>{
+    if((incoming?link.targetTask:link.sourceTask)!==id)return [];
+    return relations.cards.get(incoming?link.sourceTask:link.targetTask)?.title??[];
+  }))].join("、");
+  const before=id && names(true),after=id && names(false);
+  if(id && !before && !after)return null;
+  return <>
+    {before && <small className="cw-chain-neighbor">来自 · {before}</small>}
+    {after && <small className="cw-chain-neighbor">用于 · {after}</small>}
+    {(!id || before && !relations.chain) && <Button variant="ghost" className="cw-trace" icon={<Waypoints size={15} aria-hidden/>} size="32"
+    onClick={()=>trace(id)}>{id?"只看这条任务链":"全部里程碑"}</Button>}
+  </>;
 }
 
 type RelationProps = {

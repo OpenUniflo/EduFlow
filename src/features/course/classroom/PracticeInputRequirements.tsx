@@ -14,6 +14,13 @@ export function PracticeInputRequirements({contract,sources=[],mode}:{
   const titles=taskChoiceTitles([...sources]);
   const named=sources.map(source=>({...source,title:titles.get(source.id)??source.title}));
   const forSubmission=submissionReferences(links,mode);
+  const answer=links.length===1 && links[0].input==="answer"?links[0]:undefined;
+  if(answer && !answer.allowSelf && !answer.alternatives?.length && named.some(item=>item.id===answer.taskId)){
+    const source=outputName({task_id:answer.taskId,output_id:answer.outputId},named);
+    return <section className="cw-input-requirements">
+      <h3>{answer.required?"作答时需要":"可选参考"}</h3><p>{source}。请选用已保存的版本，不可自行替代。</p>
+    </section>;
+  }
   return <section className="cw-input-requirements"><h3>需要的成果与输入</h3>
     <ul>{links.map((link,index)=>{
       const names=candidates(link).map(ref=>{

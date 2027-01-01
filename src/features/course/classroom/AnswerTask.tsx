@@ -1,10 +1,10 @@
 import { ReviewFeedback } from "../review/ReviewControls";
-import { inputName, missingQuotedText } from "./outputPresentation";
+import { missingQuotedText } from "./outputPresentation";
 import { AnswerFields } from "./AnswerFields";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
-import {AnswerReferenceAlerts, PracticeOutputs, SelectedInputs, type SavedAnswer} from "./PracticeOutputs";
+import {AnswerReferenceAlerts, PracticeOutputs, SelectedInputs, type SaveWithAnswer, type SavedAnswer} from "./PracticeOutputs";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {PracticeDialog,PracticeConfirmDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import { parsePracticeDraft } from "../practice/practiceDraftStorage";
@@ -75,6 +75,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const submitButton=useRef<HTMLButtonElement>(null);
   const {setSubmitTrigger,cancelSubmit}=useSubmitConfirmation();
   const [preview,setPreview]=useState<{answer:Answer;inputs:Record<string,string>}>();
+  const [alsoSave,setAlsoSave]=useState(false);
   const [withdrawId,setWithdrawId]=useState<string>();
   const withdrawal=d.history.find(item=>item.id===withdrawId && deliveryActions(d).canWithdraw(item));
   const {latest,task} = d;
@@ -118,7 +119,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     catch (e) { setError(e instanceof Error ? e.message : "操作失败，请刷新核对。"); }
     finally { pending.current=false; setBusy(false); }
   }
-  async function submit(confirmed?:typeof preview) {
+  async function submit(confirmed?:typeof preview,option?:SaveWithAnswer) {
     if (!ready || response?.kind!=="answer") return;
     assertSubmissionSafe(response);
     await linked.verify();
@@ -133,11 +134,22 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     }
     const current={answer,inputs:linked.inputs};
     if(!confirmed){
+      setAlsoSave(false);
       setSubmitTrigger(submitButton.current);
       setPreview(current);
       return;
     }
     assertPreviewUnchanged(confirmed,current);
+    if(alsoSave){
+      if(!option)throw Error("请先返回核对已存内容。");
+      try {await option.save();}
+      catch(error){
+        setPreview(undefined);
+        cancelSubmit();
+        throw Error("尚未提交。请在已存内容中核对保存结果。"+(error instanceof Error?error.message:""));
+      }
+      if(!live.current)return;
+    }
     try {
       await submitDelivery(owner,d,{version:2,response:answer},linked.inputs);
     } catch(error) {
@@ -146,6 +158,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       setPreview(undefined);
       cancelSubmit();
       if (error instanceof TypeError) recheck?.();
+      if(alsoSave)throw Error("个人版本已保存。请核对本次提交状态。"+(error instanceof Error?error.message:""));
       throw error;
     }
     setSubmitTrigger(null);
@@ -177,9 +190,21 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   </section>;
   const expected=isLearnerFacingExpectedOutput(task.expectedOutput)?task.expectedOutput?.trim():undefined;
   const hasReferences=!!task.outputContract?.references.length;
-  function desk(panel?:ReactNode,save?:ReactNode,saving=false) {
+  function desk(panel?:ReactNode,save?:ReactNode,saving=false,prior?:ReactNode,option?:SaveWithAnswer) {
     const saved=!!panel && reading==="saved";
     return <div className="cw-desk">
+      {preview && editable && <PracticeConfirmDialog native title="确认提交这份回答给教师批阅？"
+        kicker={[d.className,d.roundNumber && "第 "+d.roundNumber+" 轮",task.title,"题面 v"+d.revision].filter(Boolean).join(" · ")} cancelLabel="返回修改" confirmLabel="确认提交" busy={busy}
+        confirmDisabled={!ready} onCancel={()=>{setPreview(undefined);cancelSubmit();}} onConfirm={()=>void act(()=>submit(preview,option))}>
+        <p className="cw-answer-text">{preview.answer.text}</p>
+        <LinkedWorkDetails work={preview.answer.linkedWork} preview/>
+        <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
+        {option && <label className="cw-also-save">
+          <input type="checkbox" name="saveOutput" disabled={busy} checked={alsoSave} onChange={e=>setAlsoSave(e.target.checked)}/>
+          同时将这份回答存为「{option.name}」，供后续任务使用
+        </label>}
+        {error && <p role="alert">{error}</p>}
+      </PracticeConfirmDialog>}
       <section className="cw-reading">
         {panel ? <SegmentedControl sliding className="cw-desk-tabs" label="作答参考" value={reading}
           options={[
@@ -204,7 +229,8 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         <PenLine size={28} aria-hidden/>
         <h2>我的回答</h2>
         <p>{expected ? "请提交"+expected : "填写文字或作品链接，交给教师批阅。"}</p>
-        <Button variant="primary" loading={busy || checking} onClick={()=>void act(async()=>{
+        {prior}
+        <Button variant="primary" disabled={saving} loading={busy || checking} onClick={()=>void act(async()=>{
           await startDelivery(d);
           focusAfter.current="answer";
         })}>开始作答</Button>
@@ -214,6 +240,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
           if(!text){setEmptyAttempt(true);focusAnswer();return;}
           if(!saving)void act(submit);
         }}>
+        {prior}
         <AnswerFields draft={draft} busy={busy} edit={edit} desk={{expected,counter:
           <span role={overflow>0?"alert":undefined} className="cw-answer-length"
             title="按提交内容计数，包含换行、链接前缀和关联作品说明。">
@@ -236,8 +263,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
           focusAnswer();
         }}/>
         <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
-        {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>inputName(link.input,task)).join("、")}</p>}
-        {hasReferences && reading!=="saved" && <Button variant="secondary" size="32" onClick={openSaved}>选择或核对引用</Button>}
+
         <div className="cw-desk-actions">
           {save}
           <Button ref={submitButton} type="submit" variant="primary" icon={<Send size={16} aria-hidden/>}
@@ -268,8 +294,9 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         remember:record=>edit({saved:[record,...(draft.saved??[]).filter(row=>row.output!==record.output)]}),
         validate:()=>answerForm.current?.reportValidity()??false}}
       onMissingAnswer={editable && d.started ? ()=>{setEmptyAttempt(true);focusAnswer();}:undefined}
-      owner={owner} d={d} linked={linked} onSelect={editable && d.started && !busy && !preview ? (input,item,body)=>{
+      owner={owner} d={d} linked={linked} onSelect={editable && !busy && !preview ? (input,item,body)=>{
       if(body.type!=="text") throw Error("请选择文字成果。");
+      if(!d.started)focusAfter.current="answer";
       linked.select(input,item,body);
       focusAnswer();
       const value=String(body.value);
@@ -284,14 +311,6 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       <AnswerWorkPicker embedded title={task.title} choose={choose} close={()=>setPicker(undefined)}/>
     </PracticeDialog>}
     {editable && picker==="create" && <CreateAnswerWork close={()=>setPicker(undefined)} choose={choose} fail={setError}/>}
-    {preview && editable && <PracticeConfirmDialog native title="确认提交这份回答给教师批阅？"
-      kicker={[d.className,d.roundNumber && "第 "+d.roundNumber+" 轮",task.title,"题面 v"+d.revision].filter(Boolean).join(" · ")} cancelLabel="返回修改" confirmLabel="确认提交" busy={busy}
-      confirmDisabled={!ready} onCancel={()=>{setPreview(undefined);cancelSubmit();}} onConfirm={()=>void act(()=>submit(preview))}>
-      <p className="cw-answer-text">{preview.answer.text}</p>
-      <LinkedWorkDetails work={preview.answer.linkedWork} preview/>
-      <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
-      {error && <p role="alert">{error}</p>}
-    </PracticeConfirmDialog>}
     {error && !preview && <p role="alert">{error}</p>}
     {editable && receipts}
     {withdrawal && <PracticeConfirmDialog native

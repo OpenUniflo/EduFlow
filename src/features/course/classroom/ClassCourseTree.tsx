@@ -315,12 +315,12 @@ function TreeScene({
     }];
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const planned=connections?.[0]?.basis==="planned";
+  const actual=new Set(connectionEdges(connections?.filter(link=>link.basis!=="planned")??[]).map(edge=>edge.id));
   const edges = routed.map((edge) => ({
     ...edge,
     kind: outputs ? "practice" as const : edge.kind,
     directed: !practicePlan,
-    dashed: outputs ? planned : suggested.has(edge.id),
+    dashed: outputs ? !actual.has(edge.id) : suggested.has(edge.id),
     highlighted: !!active && (edge.source === selectedPoint || edge.target === selectedPoint),
   }));
   const locatable=path.filter(n=>byId.has(face(n.id)));
@@ -464,6 +464,10 @@ function TreeScene({
           role="toolbar"
           aria-label="课程树工具"
         >
+          {outputs && !!connections.length && <span className="st-chain-key">
+            {connections.some(link=>link.basis==="planned") && <span>计划使用</span>}
+            {!!actual.size && <span className="used">已使用</span>}
+          </span>}
           <label className="st-locate">
             <span>定位{practicePlan ? "任务" : "节点"}</span>
             <select

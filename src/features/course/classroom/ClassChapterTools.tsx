@@ -1,3 +1,4 @@
+import {MilestonePorts,type LinkTools} from "./MilestonePorts";
 import { pointLabel } from "./labels";
 import {
   useEffect,
@@ -12,6 +13,7 @@ import type { CourseMapNode } from "./courseMap";
 import type { PositionActions } from "./ClassRouteTools";
 
 export type ChapterActions = PositionActions & {
+  linkTools?:LinkTools;
   addConnection(from:string,to:string):void;
   create(after?: string): void;
   editName(name: string | null): void;
@@ -101,6 +103,7 @@ export function ChapterCanvasTools({
   }
   return (
     <>
+      {milestones && actions.linkTools && <MilestonePorts tools={actions.linkTools} points={points}/>}
       {frames.map((frame, index) => {
         const name = frame.title;
         const nodes = knowledge.filter((n) => n.chapterId === frame.id);

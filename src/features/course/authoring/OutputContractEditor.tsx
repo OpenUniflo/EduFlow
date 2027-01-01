@@ -7,6 +7,10 @@ type Props={
   value:OutputContract;change:(next:OutputContract)=>void;
 };
 
+export function answerOutput():OutputDeclaration {
+  return {id:crypto.randomUUID(),type:"text",field:"answer",name:"回答"};
+}
+
 export function OutputContractEditor({workflow,assignments,editing,value,change}:Props) {
   const taskTitles=taskChoiceTitles(assignments);
   const {outputs,references}=value;
@@ -18,7 +22,7 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
     change({...value,outputs:outputs.map((o,i)=>i===index ? output : o)});
   }
   return <details className="cw-output-settings">
-    <summary>成果设置 · 保留输出与引用 · {outputs.length} 项输出 · {references.length} 项引用</summary>
+    <summary>本次产出与来源 · {outputs.length} 项输出 · {references.length} 项引用</summary>
     <p>无需复用的练习可以留空。保存成果由学生确认，不会自动提交。</p>
     {!!references.length && <p>学生尚无成果时可进入学习。{empty.allowed
       ? "可以跳过引用，使用自己的输入。"
@@ -36,8 +40,7 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
       <button type="button" onClick={()=>change({...value,outputs:outputs.filter(o=>o.id!==output.id)})}>移除输出</button>
     </fieldset>)}
     {(workflow || !outputs.length) && <button type="button" onClick={()=>{
-      const id=crypto.randomUUID();
-      const item:OutputDeclaration=workflow ? {id,type:"workflow",name:"工作流"} : {id,type:"text",field:"answer",name:"回答"};
+      const item:OutputDeclaration=workflow ? {id:crypto.randomUUID(),type:"workflow",name:"工作流"} : answerOutput();
       change({...value,outputs:[...outputs,item]});
     }}>添加保留输出</button>}
     {references.map((link,i)=>{
@@ -70,6 +73,6 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
       </fieldset>;
     })}
     {!!sources.length && (workflow || !references.length) && <button type="button" onClick={()=>
-      change({...value,references:[...references,{input:workflow?"":"answer",taskId:"",outputId:"",required:false}]})}>引用其他实践的输出</button>}
+      change({...value,references:[...references,{input:workflow?"":"answer",taskId:"",outputId:"",required:false}]})}>使用之前的产出</button>}
   </details>;
 }

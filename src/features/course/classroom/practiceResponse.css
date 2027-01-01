@@ -241,3 +241,23 @@
     padding-inline-end: max(0px, calc(var(--ef-assistant-safe-right) - var(--desk-inset) - 3vw - max(0px, (100vw - 1326px) / 2)));
   }
 }
+
+.cw-prior, .cw-also-save {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-8);
+  color: var(--ink-2); font-size: var(--fs-14); line-height: 1.5;
+}
+.cw-prior {
+  padding: var(--sp-8) var(--sp-12); margin-block-end: var(--sp-12);
+  background: color-mix(in srgb, var(--practice) 6%, var(--surface));
+  border-radius: var(--r-12);
+}
+.cw-prior > span { flex: 1 1 150px; overflow-wrap: anywhere; }
+.cw-prior small { display: block; color: var(--ink); }
+.cw-prior ul { padding: 0; list-style: none; margin: 0; }
+.cw-prior a { color: var(--brand-ink); }
+.cw-also-save { margin-block-start: var(--sp-16); flex-wrap: nowrap; cursor: pointer; }
+.cw-also-save input { width: 18px; height: 18px; flex: none; accent-color: var(--brand); }
+@media (max-width: 600px) {
+  .cw-prior { justify-content: center; }
+  .cw-prior > span { flex-basis: 100%; text-align: center; }
+}

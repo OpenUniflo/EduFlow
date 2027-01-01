@@ -142,3 +142,23 @@ it("shows a plan only for explicitly declared, unambiguous and marked output pai
   marks.delete("a");
   expect(plan().links).toEqual([]);
 });
+
+it("connects an unfinished chain with the published plan and never doubles a saved use",()=>{
+  const ids=["a","b","c"];
+  const graph:ClassCourseMap={title:"Course",chapters:[{...map.chapters[0],
+    nodes:ids.map(id=>({...map.chapters[0].nodes[0],id,tasks:[{id,title:id}]}))}]};
+  const marks=new Map(ids.map(id=>[id,id]));
+  const tasks=ids.map((id,i)=>({id,outputContract:{outputs:definition.outputContract.outputs,
+    references:i?[{taskId:ids[i-1],outputId:"o",input:"answer",required:true}]:[]}}));
+  const versions=ids.map(id=>({...version,id,taskId:id}));
+  const uses=ids.slice(1).map((targetId,i)=>({targetId,sourceId:ids[i],input:"answer",basis:"text" as const}));
+  const before=relationView(graph,{versions:[],uses:[]},tasks,marks);
+  expect(before.links.map(link=>link.basis)).toEqual(["planned","planned"]);
+  expect(before.cards.get("a")?.saved).toBe(false);
+  const partly=relationView(graph,{versions:versions.slice(0,2),uses:uses.slice(0,1)},tasks,marks,{chain:"c"});
+  expect(partly.links.map(link=>link.basis)).toEqual(["text","planned"]);
+  expect(partly.cards.size).toBe(3);
+  expect(partly.cards.get("c")?.focus).toBeUndefined();
+  expect(relationView(graph,{versions,uses},tasks,marks).links.map(link=>link.basis)).toEqual(["text","text"]);
+  expect(relationView(graph,undefined,tasks,marks).links).toEqual([]);
+});
