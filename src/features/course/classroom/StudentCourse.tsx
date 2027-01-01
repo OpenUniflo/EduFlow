@@ -266,7 +266,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     }
   }
   const summary=mapQuery.checking?undefined:data.outputs;
-  const relations=relationView(data.map,summary,[], grant && preview?.milestones?.read(grant.courseId,grant.revision,grant.classId));
+  const relations=relationView(data.map,summary,[], grant && preview?.milestones?.read(grant.courseId,grant.revision,grant.classId),{chain:relationLayer.chain});
   const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
   const outputView=showPoints && relationLayer.output && view==="tree";
   const selection=courseLocation(data.map,params);
@@ -296,15 +296,13 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const prerequisiteBlocked=!!point && (waits[point.id]==="prerequisite" || data.blocked?.includes(point.id));
   const authorizedMap=data.map;
   function inspectPoint(id?: string,place?:ChapterLocation) {
-    setParams(previous => {
-      const next = new URLSearchParams(previous);
-      selectPlacement(next,authorizedMap,id,place);
-      next.delete("focus");
-      next.delete("station");
-      next.delete("receiptId");
-      next.delete("node");
-      return next;
-    }, { state: location.state });
+    const next = new URLSearchParams(relationLayer.params);
+    selectPlacement(next,authorizedMap,id,place);
+    next.delete("focus");
+    next.delete("station");
+    next.delete("receiptId");
+    next.delete("node");
+    setParams(next, { state: location.state });
   }
   const checking=!!(mine.checking || mapQuery.checking);
   const active = scoped.find(row => row.id === requested);
@@ -412,7 +410,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
-              outputs={outputView?{relations,issue,inspect:inspectPoint,focus:relationLayer.focus,locate:relationLayer.locate,
+              outputs={outputView?{relations,trace:relationLayer.trace,issue,inspect:inspectPoint,focus:relationLayer.focus,locate:relationLayer.locate,
                 renderText:version=>!checking && version.deliveryId && byId.get(version.taskId)?.deliveryId===version.deliveryId
                   ? <SavedText key={version.id} owner={owner} version={version} deliveryId={version.deliveryId}
                       courseId={here.courseId} revision={here.revision}/> : null}:undefined}

@@ -1,26 +1,31 @@
 import { hasWebGL2 } from "@/shared/browser/webgl";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
-import { coursePositionLabel, pointLabel, practiceLabel } from "./labels";
+import { coursePositionLabel, pointLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { createPortal } from "react-dom";
-import { Flag, BookOpen, Layers } from "lucide-react";
-import { TiltedCourseStage } from "../immersive/TiltedCourseStage";
+import { Layers } from "lucide-react";
+import { chapterTitleHtml, pointCardHtml, TiltedCourseStage } from "../immersive/TiltedCourseStage";
 import { useCourseTransition } from "../immersive/useCourseTransition";
-import { LAYER_SWAP_MS, REFLECTION_OFFSET } from "../immersive/courseTreeLayout";
 import type {
   CourseImmersiveStageHandle,
   StageChapter,
   StageNode,
 } from "../immersive/CourseImmersiveStage";
-import {connectionEdges,type OutputConnection} from "../learningPoints/outputConnections";
+import {connectionEdges,type CourseConnection} from "../learningPoints/outputConnections";
 import {coursePlacements} from "./coursePlacements";
 import { classPlane, classStructure, routeClassEdges } from "./classPlane";
 import { ChapterCanvasTools, type ChapterActions } from "./ClassChapterTools";
 import type { ClassCourseMap } from "./courseMap";
 import "../immersive/immersive.css";
+// Keep the same DOM children across mode changes so CSS can reverse an
+// in-progress transition. Both renderers use the same escaped markup.
+const PointContent=memo(function PointContent({html}:{html:string}){
+  return <span className="st-point-content" dangerouslySetInnerHTML={{__html:html}}/>;
+});
+
 export function ClassCourseTree(props: TreeProps) {
   const structure = props.practicePlan
     ? JSON.stringify({
@@ -29,7 +34,7 @@ export function ClassCourseTree(props: TreeProps) {
         })),
         edges: [],
       })
-    : classStructure(props.map,!!props.pointsOnly);
+    : classStructure(props.map);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof classPlane>>>();
   const [attempt, retry] = useState(0);
@@ -63,11 +68,10 @@ export function ClassCourseTree(props: TreeProps) {
 }
 type TreeProps = {
   sceneKey?:string;
-  connections?:readonly OutputConnection[];
+  connections?:readonly CourseConnection[];
   outputCounts?: ReadonlyMap<string, number>;
   displayOutputs?: import("./courseSurface").OutputDisplay;
   practicePlan?: StudentPractice;
-  pointsOnly?: boolean;
   route:ReturnType<typeof import("./courseStops").courseStops>;
   optional?: ReadonlySet<string>;
   courseId: string;
@@ -75,13 +79,10 @@ type TreeProps = {
   detailOpen: boolean;
   map: ClassCourseMap;
   taskStates?: ReadonlyMap<string, string>;
-  practice: boolean;
-  swap: (v: boolean) => void;
   anchor: string;
-  choose: (id: string, practice: boolean, locateOnly?: boolean) => void;
+  choose: (id: string) => void;
   close: () => void;
   learned: ReadonlySet<string>;
-  addTask?: (id: string) => void;
   chapterActions?: ChapterActions;
 };
 function TreeScene({
@@ -90,25 +91,20 @@ function TreeScene({
   outputCounts,
   displayOutputs,
   optional,
-  pointsOnly,
   route:trail,
   practicePlan,
   memory,
   detailOpen,
   map,
-  practice,
-  swap,
   anchor,
   choose,
   close,
   learned,
   taskStates,
-  addTask,
   chapterActions,
   layout,
 }: TreeProps & { layout: Awaited<ReturnType<typeof classPlane>> }) {
   const outputs = connections !== undefined;
-  const dual = pointsOnly && (outputCounts !== undefined || outputs);
   const routed = useMemo(() => connections === undefined
     ? layout.dependencies
     : routeClassEdges(layout, connectionEdges(connections)), [layout, connections]);
@@ -116,20 +112,15 @@ function TreeScene({
   const marker = useId();
   const knowledge = useMemo(
     () => practicePlan ? [] : coursePlacements(map)
-      .filter(place=>pointsOnly || place.viewId===place.node.id).map(place=>({
+      .map(place=>({
         ...place.node,id:place.viewId,nodeId:place.node.id,chapterId:place.chapterId,
         chapterNumber: place.chapterNumber,
-        location:coursePositionLabel(place.chapterTitle, place.lessonTitle),
+        location:coursePositionLabel(place.chapterTitle, place.lessonTitle===place.node.title?undefined:place.lessonTitle),
       })),
-    [map, practicePlan,pointsOnly],
+    [map, practicePlan],
   );
-  const editorPath=knowledge;
-  const path = practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? editorPath;
-  const kIds = new Set(path.map((n) => n.id));
-  // A projection key must never shadow a real point or its repeated placement.
-  let prefix = "mirror-";
-  while (dual && path.some(n => n.id.startsWith(prefix))) prefix = "_" + prefix;
-  const face = (id: string) => practice ? prefix + id : id;
+  const path = practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? knowledge;
+  const face = (id: string) => practicePlan ? "mirror-" + id : id;
   const frames: StageChapter[] = layout.frames.map((frame, i) => {
     const section = practicePlan?.chapters.find(c => c.id === frame.id);
     if (section) return {
@@ -137,9 +128,7 @@ function TreeScene({
       meta: section.completed + "/" + section.items.length,
     };
     const chapter = map.chapters.find((c) => c.id === frame.id);
-    const pointIds = pointsOnly
-      ? [...new Set(editorPath.filter(n => n.chapterId === chapter?.id).map(n => n.nodeId))]
-      : (chapter?.nodes ?? []).map(n => n.id);
+    const pointIds = [...new Set(knowledge.filter(n => n.chapterId === chapter?.id).map(n => n.nodeId))];
     const required = pointIds.filter(id => !optional?.has(id));
     return {
       ...frame,
@@ -147,8 +136,8 @@ function TreeScene({
       displayNumber: i + 1,
       title: chapter?.title ?? "",
       meta: chapterActions
-        ? required.length + ` 个${pointLabel}`
-        : required.length ? required.filter(id => learned.has(id)).length + "/" + required.length
+        ? pointIds.length + ` 个${pointLabel}`
+        : required.length ? "已学 " + required.filter(id => learned.has(id)).length + "/" + required.length
         : pointIds.length ? "选学" : chapter?.nodes.length ? "重复引用" : "",
     };
   });
@@ -162,8 +151,7 @@ function TreeScene({
     media.addEventListener("change", changed);
     return () => media.removeEventListener("change", changed);
   }, []);
-  const [route, R] = useState(memory.route ?? true),
-    [pose, Pose] = useState<"front" | "rotated">("front"),
+  const [pose, Pose] = useState<"front" | "rotated">("front"),
     [zoom, Z] = useState(100);
   const stage = useRef<CourseImmersiveStageHandle>(null),
     flat = useRef<HTMLDivElement>(null);
@@ -201,7 +189,6 @@ function TreeScene({
     return () => observer.disconnect();
   }, [detailOpen]);
   useLayoutEffect(() => {
-    R(memory.route ?? true);
     const api = stage.current;
     const canvas = host.current;
     if (!api || !canvas) return;
@@ -257,21 +244,22 @@ function TreeScene({
     });
     return () => cancelAnimationFrame(raf);
   }, [chapterFocus, plane]);
-  const tools = chapterActions && addTask && (
+  const tools = chapterActions && (
     <ChapterCanvasTools
       frames={geometry.frames}
       points={geometry.points}
-      knowledge={editorPath}
+      knowledge={knowledge.filter(n=>n.id===n.nodeId)}
       actions={chapterActions}
-      addTask={addTask}
-      practice={practice}
+      milestones={outputs}
     />
   );
   const current=trail.current;
   const labels=new Map(trail.steps.map(step=>[step.id,step.stateLabel]));
-  const active = detailOpen && anchor ? anchor : "";
-  // A layer change keeps the same placement, even when it changes the
-  // selected face. Only a new selection needs to reveal its position.
+  const markedTasks=(n:typeof knowledge[number])=>n.tasks.flatMap(t=>
+    !taskStates || taskStates.has(t.id) || outputCounts?.get(t.id) ? displayOutputs?.get(t.id)??[] : []);
+  const marksByPoint=new Map(knowledge.map(n=>[n.id,markedTasks(n)]));
+  const active = detailOpen && anchor && (!outputs || marksByPoint.get(anchor)?.length) ? anchor : "";
+  // Only a new selection needs to reveal its position.
   useLayoutEffect(() => {
     if (!active) return;
     const frame = requestAnimationFrame(() => {
@@ -308,104 +296,48 @@ function TreeScene({
     }];
     const n = knowledge.find((n) => n.id === p.id);
     if (!n) return [];
-    const tasks = dual ? n.tasks.filter(t => !taskStates || taskStates.has(t.id) || outputCounts?.get(t.id)) : n.tasks;
-    const stateLabel=labels.get(n.nodeId)??pointLabel;
-    const learningLabel = dual && !optional?.has(n.nodeId) ? "必修 · " + stateLabel : stateLabel;
-    const marks = dual ? tasks.flatMap(t => displayOutputs?.get(t.id) ?? []) : [];
-    const outputTitle = dual ? marks[0]?.title ?? n.title : tasks.length > 1
-      ? `${practiceLabel}组 · ${tasks.length} 项` : tasks[0]?.title ?? `暂无对应${practiceLabel}`;
-    const outputLabel = marks.map(m=>[m.title,m.version,m.task].filter(Boolean).join(" · ")).join("，");
-    const milestones = marks.slice(0,2).map(({title,version,saved},i)=>({
-      title,version:i===1 && marks.length>2 ? "另 "+(marks.length-2)+" 项" : version,saved,
-    }));
-    const related = adjacent.has(n.id) || (!outputs && adjacent.has(n.nodeId));
-    // Use the same placement ordinal as the route, including repeated points
-    // in a single lesson. Never expose projection keys as accessible names.
-    const cardLabel = (title: string, status: string) => dual
-      ? [title, status, chapterNumberLabel(n.chapterNumber), n.location, `第 ${index + 1} 处`].filter(Boolean).join(" · ")
-      : undefined;
-    const base = {
-      x: p.x,
-      y: p.y,
-      z: 0,
-      width: 184,
-      height: 64,
-      chapterId: n.chapterId,
-      dim: !!active && !related,
-      highlight: !!active && related,
-      status: "available",
-      tone: 1 as const,
-    };
-    return [
-      {
-        ...base,
-        id: n.id,
-        kind: "knowledge",
-        title: n.title,
-        flagged: !!marks.length,
-        ariaLabel: cardLabel(n.title, learningLabel + (marks.length ? " · 含里程碑" : "")),
-        index: index + 1,
-        step: route && !outputs ? index + 1 : undefined,
-        current: n.nodeId === current?.id,
-        status: learned.has(n.nodeId) ? "learned" : "available",
-        meta: learningLabel,
-        statusLine: learningLabel,
-        actions: n.tasks.length ? [`${practiceLabel} · ` + n.tasks.length + " 项"] : [],
-        ghost: outputs,
-        highlight: !outputs && base.highlight,
-        selected: !practice && active === n.id,
-      },
-      ...pointsOnly && !dual ? [] : [{
-        ...base,
-        id: prefix + n.id,
-        kind: "assignment" as const,
-        chapterId: n.id,
-        title: outputTitle,
-        milestones: dual ? milestones : undefined,
-        ariaLabel: cardLabel(n.title, outputLabel),
-        empty: !tasks.length,
-        count: dual ? undefined : tasks.length,
-        code: String(index + 1).padStart(2, "0"),
-        ghost: dual && !outputs,
-        highlight: (!dual || outputs) && base.highlight,
-        statusLine: dual ? (marks[0]?.task === outputTitle ? n.title : marks[0]?.task) :
-          tasks.length === 1 && taskStates
-            ? (taskStates.get(tasks[0].id) ?? "尚未布置")
-            : tasks.length
-              ? practiceLabel
-              : taskStates
-                ? "无任务"
-                : "待关联",
-        selected: practice && active === n.id,
-      }],
-    ];
+    const marks=marksByPoint.get(n.id)??[];
+    if(outputs && !marks.length)return [];
+    const state=labels.get(n.nodeId)??pointLabel;
+    const learning=optional?.has(n.nodeId) ? "选学" : chapterActions ? "必修" : "必修 · "+state;
+    const count=n.tasks.length ? n.tasks.length+" 项实践" : "";
+    const description=outputs ? marks.map(m=>coursePositionLabel(m.task,m.title,m.version)).join("，")
+      : [learning,count,marks.length?"含里程碑":""].filter(Boolean).join(" · ");
+    const related=adjacent.has(n.id) || (!outputs && adjacent.has(n.nodeId));
+    return [{
+      id:n.id,kind:"knowledge",chapterId:n.chapterId,title:n.title,index:index+1,
+      x:p.x,y:p.y,z:0,width:184,height:64,tone:1,
+      ariaLabel:[n.title,description,chapterNumberLabel(n.chapterNumber),n.location,`第 ${index+1} 处`].filter(Boolean).join(" · "),
+      status:learned.has(n.nodeId) ? "learned" : "available",
+      current:!outputs && n.nodeId===current?.id,
+      statusLine:learning,actions:count?[count]:[],milestones:marks,flagged:marks.length>0,
+      selected:active===n.id,dim:!!active && !related,highlight:!!active && related,
+    }];
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const planned=connections?.[0]?.basis==="planned";
   const edges = routed.map((edge) => ({
     ...edge,
     kind: outputs ? "practice" as const : edge.kind,
-    source: outputs ? face(edge.source) : edge.source,
-    target: outputs ? face(edge.target) : edge.target,
-    directed: pointsOnly,
-    dashed: !outputs && suggested.has(edge.id),
+    directed: !practicePlan,
+    dashed: outputs ? planned : suggested.has(edge.id),
     highlighted: !!active && (edge.source === selectedPoint || edge.target === selectedPoint),
   }));
-  const beam = outputs ? [] : path.flatMap(n => byId.get(face(n.id)) ?? []);
-  const label = practice ? practiceLabel : pointLabel;
-  function pick(k: string, kind: StageNode["kind"]) {
-    choose(kind === "assignment" ? k.slice(prefix.length) : k, kind === "assignment" || practice);
+  const locatable=path.filter(n=>byId.has(face(n.id)));
+  const beam = practicePlan ? nodes : [];
+  function pick(k: string) {
+    choose(practicePlan ? k.slice("mirror-".length) : k);
   }
   return (
     <div ref={host} inert={entering} className={`st-tree ef-imm-page ${entering?"is-entering":""} ${entering && enterPhase==="run"?"is-enter-run":""}`} data-view="tree"
-      data-relations={dual ? outputs ? "output" : "learning" : undefined}>
+      data-relations={practicePlan ? undefined : outputs ? "output" : "learning"} data-editing={!!chapterActions}>
       {enterOverlay}
       {hasWebGL2() ? (
         <>
-          {!dual && createPortal(tools, plane)}
+          {tools && createPortal(tools, plane)}
           <TiltedCourseStage
             ref={stage}
             rightInset={inset}
-            chapterActionWidth={chapterActions ? 72 : 0}
             detailOpen={detailOpen}
             keepTitleOnSelectedCard
             reducedMotion={reducedMotion}
@@ -415,7 +347,7 @@ function TreeScene({
             chapters={geometry.frames}
             edges={edges}
             beams={
-              route && beam.length > 1
+              beam.length > 1
                 ? [
                     {
                       id: "route",
@@ -426,15 +358,15 @@ function TreeScene({
                   ]
                 : []
             }
-            layer={practice ? "practice" : "skill"}
+            layer={practicePlan ? "practice" : "skill"}
             pose={pose}
             onPoseChange={Pose}
-            editingPlane={dual ? undefined : plane}
-            selectedId={active ? face(active) : null}
+            editingPlane={plane}
+            selectedId={active && byId.has(face(active)) ? face(active) : null}
             onBackground={close}
             onSelect={pick}
             onSemanticZoom={(_, p) => Z(p)}
-            aria-label="课程树映影画布"
+            aria-label="课程树画布"
           />
         </>
       ) : (
@@ -442,9 +374,6 @@ function TreeScene({
           <div
             className="st-flat-inner"
             style={{
-              "--layer-ms": LAYER_SWAP_MS + "ms",
-              "--layer-x": REFLECTION_OFFSET.x + "px",
-              "--layer-y": REFLECTION_OFFSET.y + "px",
               zoom: zoom / 100,
               width: Math.max(
                 240,
@@ -454,7 +383,7 @@ function TreeScene({
                 150,
                 ...geometry.frames.map((f) => f.y + f.height / 2 + 26),
               ),
-            } as CSSProperties}
+            }}
           >
             {tools}
             {geometry.frames.map((f) => (
@@ -468,9 +397,7 @@ function TreeScene({
                   height: f.height,
                 }}
               >
-                <small>第 {f.displayNumber} 章</small>
-                <b>{f.title}</b>
-                {practicePlan && <small>{f.meta}</small>}
+                <div className="ef-imm-chapter-label st-flat-title" dangerouslySetInnerHTML={{__html:chapterTitleHtml(f)}}/>
               </div>
             ))}
             <svg
@@ -487,7 +414,7 @@ function TreeScene({
               </defs>
               {edges.map((e) => (
                 <polyline
-                  key={e.id}
+                  key={e.id} className="st-dependency"
                   fill="none"
                   points={e.points.map((p) => p.x + "," + p.y).join(" ")}
                   markerEnd={e.directed ? "url(#" + marker + ")" : undefined}
@@ -497,7 +424,7 @@ function TreeScene({
                   strokeWidth="2"
                 />
               ))}
-              {route && beam.length > 1 && (
+              {beam.length > 1 && (
                 <polyline
                   points={beam.map((n) => n.x + "," + n.y).join(" ")}
                   fill="none"
@@ -512,54 +439,19 @@ function TreeScene({
               const step = practicePlan?.byId.get(p.id);
               if (step) return (
                 <button key={p.id} data-anchor={p.id} className="st-pair practice"
-                  style={{ left: p.x, top: p.y }} onClick={() => choose(p.id, true)}>
+                  style={{ left: p.x, top: p.y }} onClick={() => choose(p.id)}>
                   <span>{step.stateLabel}</span>
                   <b><Layers size={15} /> {step.title}</b>
                 </button>
               );
               const n = byId.get(p.id);
               if (!n) return null;
-              const reflection = byId.get(prefix + p.id);
-              if (dual && reflection) return (
-                <button key={n.id} type="button" data-anchor={n.id}
-                  className="st-layer-pair" aria-pressed={active === n.id} disabled={outputs && reflection.empty}
-                  aria-label={(outputs ? reflection : n).ariaLabel}
-                  tabIndex={outputs && reflection.empty ? -1 : undefined}
-                  data-dim={n.dim} style={{ left: p.x, top: p.y }}
-                  onClick={() => choose(n.id, practice)}>
-                  {[n, reflection].map(card => (
-                    <span key={card.id} className="st-layer-card" data-kind={card.kind}
-                      data-marked={card.milestones ? !!card.milestones.length : undefined} data-empty={card.empty} aria-hidden={card.ghost}>
-                      {card.kind === "assignment" ? !card.milestones?.length ? <strong>{card.title}</strong> :
-                        card.milestones.map((m,i)=><span className="st-mark-row" data-saved={m.saved} key={i}>
-                          <Flag size={15} aria-hidden/><strong>{m.title}</strong><em>{m.version}</em>
-                          {card.milestones?.length===1 && card.statusLine && <small>{card.statusLine}</small>}
-                        </span>) : <>
-                        {card.flagged ? <Flag size={15} aria-hidden/> : <BookOpen size={15} aria-hidden/>}
-                        <strong>{card.title}</strong>
-                        <small>{card.statusLine}</small>
-                      </>}
-                    </span>
-                  ))}
-                </button>
-              );
               return (
-                <button
-                  key={n.id}
-                  data-anchor={n.id}
-                  aria-pressed={n.id === anchor}
-                  className={"st-pair " + (practice ? "practice" : "")}
-                  style={{ left: p.x, top: p.y }}
-                  onClick={() => choose(n.id, practice)}
-                >
-                  <span>
-                    {practice ? reflection?.count === 1 && taskStates ? reflection.statusLine : n.title
-                      : pointsOnly ? n.statusLine : reflection?.title}
-                  </span>
-                  <b>
-                    {practice ? <Layers size={15} /> : <BookOpen size={15} />}{" "}
-                    {practice ? reflection?.title : n.title}
-                  </b>
+                <button key={n.id} type="button" data-anchor={n.id}
+                  className={`st-layer-pair st-point-card${n.flagged?" is-flagged":""}${n.current?" is-current":""}`}
+                  aria-pressed={active===n.id} aria-label={n.ariaLabel} data-dim={n.dim}
+                  style={{left:p.x,top:p.y}} onClick={()=>choose(n.id)}>
+                  <PointContent html={pointCardHtml(n)}/>
                 </button>
               );
             })}
@@ -572,40 +464,13 @@ function TreeScene({
           role="toolbar"
           aria-label="课程树工具"
         >
-          {!practicePlan && !pointsOnly && <div
-            className="ef-imm-segmented is-inline"
-            aria-label="课程树显示内容"
-          >
-            {[pointLabel, practiceLabel].map((v, i) => (
-              <button
-                key={v}
-                className={label === v ? "is-on" : ""}
-                aria-pressed={label === v}
-                onClick={() => swap(!!i)}
-              >
-                {v}
-              </button>
-            ))}
-          </div>}
-          {dual && !outputs && <span className="st-edge-key"><span>必修前置</span><span>建议</span></span>}
-          {!outputs && <button
-            type="button"
-            aria-pressed={route}
-            onClick={() => {
-              memory.route = !route;
-              R(!route);
-            }}
-          >
-            <span className="ef-imm-switch" aria-hidden="true" />
-            显示学习顺序线
-          </button>}
           <label className="st-locate">
             <span>定位{practicePlan ? "任务" : "节点"}</span>
             <select
-              value={kIds.has(anchor) ? anchor : ""}
+              value={byId.has(face(anchor)) ? anchor : ""}
               onChange={(e) => {
                 if (e.target.value) {
-                  if (!practicePlan) choose(e.target.value, practice, true);
+                  if (!practicePlan) choose(e.target.value);
                   stage.current?.reveal(face(e.target.value));
                   flat.current
                     ?.querySelector<HTMLElement>(
@@ -616,9 +481,9 @@ function TreeScene({
               }}
             >
               <option value="">选择{practicePlan ? "任务" : "节点"}</option>
-              {path.map((n) => (
+              {locatable.map((n) => (
                 <option key={n.id} value={n.id}>
-                  {"location" in n && pointsOnly ? n.location+" · "+n.title:n.title}
+                  {"location" in n ? n.location+" · "+n.title:n.title}
                 </option>
               ))}
             </select>

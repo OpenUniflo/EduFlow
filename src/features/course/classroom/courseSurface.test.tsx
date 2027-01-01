@@ -102,3 +102,43 @@ it("keeps the referenced source on a marked chain, with history available after 
   expect(hidden.tasks.get("a")?.versions).toHaveLength(2);
   expect(hidden.details).toEqual(view.details);
 });
+
+it("traces a result through the exact upstream versions, including branches, and skips unrelated edits",()=>{
+  const ids=["first","other","middle","last","extra"];
+  const graph:ClassCourseMap={title:"Course",chapters:[{id:"ch",title:"Section",
+    nodes:ids.map(id=>({...map.chapters[0].nodes[0],id,tasks:[{id,title:id}]}))}]};
+  const marks=new Map(ids.map(id=>[id,id]));
+  const versions=ids.map(id=>({...version,id,taskId:id}));
+  versions.push({...version,id:"later",taskId:"middle",version:4});
+  const use=(sourceId:string,targetId:string)=>({sourceId,targetId,basis:"text" as const,input:sourceId});
+  const summary={versions,uses:[use("first","middle"),use("extra","later"),use("middle","last"),use("other","last")]};
+  const trace=relationView(graph,summary,[],marks,{chain:"last"});
+  expect([...trace.cards.keys()]).toEqual(ids.slice(0,4));
+  expect(trace.cards.get("middle")?.version).toBe("第 3 版");
+  expect(trace.links.map(edge=>edge.sourceTask).sort()).toEqual(["first","middle","other"]);
+  expect(trace.tasks.get("middle")?.versions).toHaveLength(2);
+  expect(relationView(graph,summary,[],marks,{chain:"missing"}).cards.size).toBe(5);
+  marks.delete("middle");
+  expect(relationView(graph,summary,[],marks,{chain:"last"}).links.map(edge=>edge.sourceTask)).toEqual(["other"]);
+});
+
+it("shows a plan only for explicitly declared, unambiguous and marked output pairs",()=>{
+  const graph:ClassCourseMap={title:"Course",chapters:[{...map.chapters[0],nodes:[
+    map.chapters[0].nodes[0],{...map.chapters[0].nodes[0],id:"p2",tasks:[{id:"b",title:"Report"}]}]}]};
+  const target={id:"b",outputContract:{outputs:[],references:[
+    {taskId:"a",outputId:"o",input:"note",required:true},
+  ]}};
+  const marks=new Map([["a","Notes"],["b","Report"]]);
+  const plan=()=>relationView(graph,undefined,[definition,target],marks,{planned:true});
+  expect(plan().links).toEqual([expect.objectContaining({source:"p",target:"p2",basis:"planned"})]);
+  expect(plan().versions).toEqual([]);
+  expect(relationView(graph,undefined,[definition,target],marks).links).toEqual([]);
+  target.outputContract.references[0].outputId="removed";
+  expect(plan().links).toEqual([]);
+  target.outputContract.references[0].outputId="o";
+  graph.chapters.push(map.chapters[1]);
+  expect(plan().links).toEqual([]);
+  graph.chapters.pop();
+  marks.delete("a");
+  expect(plan().links).toEqual([]);
+});

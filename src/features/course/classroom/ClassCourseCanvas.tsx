@@ -79,14 +79,13 @@ export function ClassCourseCanvas({
   waits,
   pending,
   nodeDetail,
-  initialTaskLayer = false,
   learning = emptyIds,
   learned = emptyIds,
   optional = emptyIds,
   taskStates,
 }: {
   sceneKey?:string;
-  connections?:readonly import("../learningPoints/outputConnections").OutputConnection[];
+  connections?:readonly import("../learningPoints/outputConnections").CourseConnection[];
   /** Present for authorized dual-layer courses. Missing entries are unknown. */
   outputCounts?: ReadonlyMap<string, number>;
   displayOutputs?: import("./courseSurface").OutputDisplay;
@@ -118,11 +117,10 @@ export function ClassCourseCanvas({
   signedIn?:boolean;
   waits?: Readonly<Record<string,CourseWait>>;
   nodeDetail?: ReactNode;
-  initialTaskLayer?: boolean;
 }) {
   const navigate = useNavigate();
   const learner = studentView || !!practicePlan;
-  const pointsOnly=!edit && !practicePlan;
+  const pointsOnly=!practicePlan;
   const route=courseStops(map,learned,edit?"design":learner?"learner":"preview",taskStates,learning,true,optional,waits);
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -148,11 +146,7 @@ export function ClassCourseCanvas({
     params,
     !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
   );
-  const practice = pointsOnly ? false : !!practicePlan || (params.has("layer")
-    ? params.get("layer") === "practice"
-    : params.has("resume")
-      ? (memory.practice ?? initialTaskLayer)
-      : initialTaskLayer);
+  const practice = !!practicePlan;
   const original = practicePlan ? params.get("station") ?? "" : selected || params.get("anchor") || "";
   const anchor=placement?.viewId??original;
   const taskAnchor = selectedTask || params.get("station");
@@ -176,7 +170,7 @@ export function ClassCourseCanvas({
       original,
       taskAnchor || undefined,
     );
-    if(placement)selectPlacement(nextParams,map,placement.node.id,placement);
+    if(placement && !edit)selectPlacement(nextParams,map,placement.node.id,placement);
     if (
       anchor &&
       next === "route" &&
@@ -185,16 +179,6 @@ export function ClassCourseCanvas({
       memory.scroll = undefined;
     if (view === "route") memory.routeAnchor = focus;
     setParams(nextParams, { state: location.state });
-  }
-  function swap(next: boolean) {
-    if (next === practice) return;
-    memory.practice = next;
-    if (selected && opened) choose(selected, next);
-    else {
-      const changed = new URLSearchParams(params);
-      changed.set("layer", next ? "practice" : "knowledge");
-      setParams(changed, { replace: true, state: location.state });
-    }
   }
   useEffect(() => {
     if (!opened) return;
@@ -235,28 +219,18 @@ export function ClassCourseCanvas({
     };
   }, [opened, cancelConnection]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
-  const status=pointsOnly ? route.courseStatus : undefined;
+  const status=!edit && pointsOnly ? route.courseStatus : undefined;
   const total = practicePlan?.steps.length ?? status?.requiredCount ?? nodes.length;
   const completed = practicePlan?.completed ?? status?.completedCount ?? nodes.filter(node => learned.has(node.id)).length;
-  const choose = (id: string, practice: boolean) => {
+  const choose = (id: string) => {
     if (practicePlan) {
       const step = practicePlan.byId.get(id);
       if (step) inspect(step.nodeId, step.taskId);
       return;
     }
     if (collapsed) fold(false);
-    if(pointsOnly){
-      const place=route.placements.find(row=>row.id===id);
-      if(place)inspect(place.nodeId,undefined,false,place);
-      return;
-    }
-    const node = nodes.find((n) => n.id === id);
-    if (node)
-      inspect(
-        id,
-        practice && node.tasks.length === 1 ? node.tasks[0].id : undefined,
-        practice,
-      );
+    const place=route.placements.find(row=>row.id===id);
+    if(place)inspect(place.nodeId,undefined,false,place);
   };
   const current = practicePlan ? practicePlan.current : route.current;
   const next = learner && !edit && (nextPractice || current || status && status.state !== "empty") ? (
@@ -300,7 +274,7 @@ export function ClassCourseCanvas({
             currentChapter: null,
           }}
           authenticated={signedIn}
-          taskProgress={!!practicePlan || pointsOnly}
+          taskProgress={!edit}
           courseStatus={status}
           receiptCounts={receiptCounts}
           designStatus={designStatus}
@@ -387,21 +361,16 @@ export function ClassCourseCanvas({
                 courseId={courseId}
                 practicePlan={practicePlan}
                 optional={optional}
-                pointsOnly={pointsOnly} route={route}
+                route={route}
                 map={map}
                 taskStates={taskStates}
                 learned={learned}
                 anchor={anchor}
-                practice={practice || connections !== undefined}
                 memory={memory}
                 detailOpen={opened && !collapsed}
-                swap={swap}
                 choose={choose}
                 close={close}
                 chapterActions={actions}
-                addTask={
-                  edit ? (id) => inspect(id, undefined, true) : undefined
-                }
               />
             </Suspense>
           ) : (
@@ -409,7 +378,7 @@ export function ClassCourseCanvas({
               nextPractice={next}
               practicePlan={practicePlan}
               optional={optional}
-              pointsOnly={pointsOnly} route={route}
+              pointsOnly={!edit && pointsOnly} route={route}
               map={map}
               actions={actions}
               memory={memory}

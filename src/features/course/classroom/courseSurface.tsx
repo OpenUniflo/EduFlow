@@ -2,11 +2,11 @@ import {startTransition,useLayoutEffect,useOptimistic,useRef,useState,type React
 import {ArrowUpRight, Flag, Search, Waypoints, X} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
 import {ModalDialog} from "@/shared/ui/ModalDialog";
-import type {OutputContract} from "../learningPoints/outputContract";
+import {candidates,type OutputContract} from "../learningPoints/outputContract";
 import {flushSync} from "react-dom";
 import {useLocation,useNavigate,useSearchParams} from "react-router-dom";
 import {SegmentedControl} from "@/shared/ui/SegmentedControl";
-import {outputProjection,type OutputSummary,type OutputVersion} from "../learningPoints/outputConnections";
+import {outputProjection,resolveConnections,type OutputSummary,type OutputVersion} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
 
 import {coursePositionLabel} from "./labels";
@@ -73,7 +73,9 @@ export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:st
 type Relations = ReturnType<typeof relationView>;
 
 export function relationView(map:ClassCourseMap, summary?:OutputSummary,
-  definitions:readonly {id:string;outputContract?:OutputContract}[]=[], marks?:ReadonlyMap<string,string>){
+  definitions:readonly {id:string;outputContract?:OutputContract}[]=[], marks?:ReadonlyMap<string,string>,
+  {planned=false, chain}:{planned?:boolean;chain?:string}={}){
+
   const projection=outputProjection(map,summary);
   const counts=new Map<string,number>();
   if(summary)for(const [id,task] of projection.tasks)counts.set(id,task.versions.length);
@@ -85,7 +87,15 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
   // Keep the entire history searchable, but route only the current result of
   // each output. An older note may still be the one that result actually used.
   const latest=new Map<string,OutputVersion[]>();
-  const active=new Set<string>();
+  const root=chain && marks?.has(chain) && projection.tasks.has(chain) ? chain : undefined;
+  // Authoring has no learner snapshots. Only resolve explicit references to
+  // declared ports in this edition, with an unambiguous position at both ends.
+  const plans=planned ? resolveConnections(id=>projection.tasks.get(id)?.viewIds,
+    definitions.flatMap(target=>!marks?.has(target.id) ? [] :
+      (target.outputContract?.references??[]).flatMap(link=>candidates(link).flatMap(source=>
+        marks.has(source.taskId) && expected.get(source.taskId)?.some(port=>port.id===source.outputId)
+          ? [{source_task:source.taskId,target_task:target.id,basis:"planned" as const}] : [])))) : [];
+  const visible=new Set<string>();
   for(const [id,task] of projection.tasks){
     if(!marks?.has(id))continue;
     const outputs=new Map<string,OutputVersion>();
@@ -95,22 +105,37 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
     }
     const current=[...outputs.values()];
     latest.set(id,current);
-    for(const v of current)active.add(v.id);
+    if(!root || root===id)visible.add(id);
   }
+  // Walk exact input snapshots, not the newest version of an upstream
+  // task. A newer edit may have used an entirely different set of sources.
   const used=new Map<string,Set<OutputVersion>>();
   const linked=new Set<string>();
-  for(const {source,target,sourceViews,targetViews} of projection.details){
-    if(!marks?.has(source.taskId) || !active.has(target.id) || source.outputId.startsWith("@input/") ||
-      sourceViews.length!==1 || targetViews.length!==1)continue;
-    linked.add(JSON.stringify([source.taskId,target.taskId]));
-    for(const v of [source,target]){
-      const refs=used.get(v.taskId)??new Set();
-      refs.add(v);
-      used.set(v.taskId,refs);
+  if(planned){
+    if(root)for(const id of visible)for(const link of plans)if(link.targetTask===id)visible.add(link.sourceTask);
+  }else{
+    const inputs=new Map<string,typeof projection.details>();
+    for(const row of projection.details){
+      if(!marks?.has(row.source.taskId) || row.source.outputId.startsWith("@input/") ||
+        row.sourceViews.length!==1 || row.targetViews.length!==1)continue;
+      const list=inputs.get(row.target.id)??[];
+      list.push(row);
+      inputs.set(row.target.id,list);
+    }
+    const versions=new Set([...visible].flatMap(id=>latest.get(id)??[]));
+    for(const result of versions)for(const {source,target} of inputs.get(result.id)??[]){
+      versions.add(source);
+      visible.add(source.taskId);
+      linked.add(JSON.stringify([source.taskId,target.taskId]));
+      for(const v of [source,target]){
+        const refs=used.get(v.taskId)??new Set();
+        refs.add(v);
+        used.set(v.taskId,refs);
+      }
     }
   }
   for(const [id,task] of projection.tasks){
-    if(!marks?.has(id))continue;
+    if(!visible.has(id) || !marks?.has(id))continue;
     const versions=[...(used.get(id) ?? latest.get(id) ?? [])];
     const single=versions.length===1?versions[0]:undefined;
     const name=single && declaredName(single,expected);
@@ -118,30 +143,51 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
       version:single?"第 "+single.version+" 版":versions.length?versions.length+" 个版本":summary?"未保存":"",
       saved:!!versions.length,focus:single});
   }
-  const links=projection.links.filter(link=>linked.has(JSON.stringify([link.sourceTask,link.targetTask])));
-  return {...projection,counts,expected,cards,links};
+  const links=planned ? plans.filter(link=>visible.has(link.targetTask)) : projection.links.filter(link=>linked.has(JSON.stringify([link.sourceTask,link.targetTask])));
+  return {...projection,counts,expected,cards,links,chain:root};
 }
 
 /** Share the pending layer with cards, edges, details and the switch. Once
  * navigation commits, the URL owns it again (including Back and reload). */
-export function useRelationLayer(params:URLSearchParams) {
+export function useRelationLayer(current:URLSearchParams) {
   const location=useLocation();
   const navigate=useNavigate();
   const [focus,locate]=useState<OutputVersion>();
-  const [output,show]=useOptimistic(params.get("connections")==="output");
+  const [params,show]=useOptimistic(current);
+  const output=params.get("connections")==="output";
+  // A second action (e.g. Esc while clearing a chain) must start from the
+  // pending search, even before the nested router commits its transition.
+  function update(next:URLSearchParams){
+    flushSync(()=>startTransition(()=>{
+      show(next);
+      void navigate({search:next.toString(),hash:location.hash},{state:location.state,preventScrollReset:true});
+    }));
+  }
+  function trace(id?:string){
+    const next=new URLSearchParams(params);
+    if(id)next.set("chain",id);else next.delete("chain");
+    update(next);
+  }
   function change(value:boolean) {
     if(value===output)return;
     locate(undefined);
     const next=new URLSearchParams(params);
+    next.delete("chain");
+    next.delete("layer");
+    if(next.has("node") && !next.has("student")){
+      next.delete("tasks");
+      next.delete("task");
+    }
     if(value)next.set("connections","output");else next.delete("connections");
-    // App's nested <Routes> can defer the router update even with flushSync
-    // on navigation. Commit the visual intent before another animation frame.
-    flushSync(()=>startTransition(()=>{
-      show(value);
-      void navigate({search:next.toString(),hash:location.hash},{state:location.state,preventScrollReset:true});
-    }));
+    update(next);
   }
-  return {output,change,focus,locate};
+  return {params,output,change,focus,locate,trace,chain:output ? params.get("chain")??undefined : undefined};
+}
+
+export function TaskChain({relations,id,trace}:{relations:Relations;id?:string;trace:(id?:string)=>void}){
+  if(id && (relations.chain || !relations.links.some(link=>link.targetTask===id)))return null;
+  return <Button variant="ghost" className="cw-trace" icon={<Waypoints size={15} aria-hidden/>} size="32"
+    onClick={()=>trace(id)}>{id?"只看这条任务链":"全部里程碑"}</Button>;
 }
 
 type RelationProps = {
@@ -180,7 +226,8 @@ export function RelationSwitch(props:RelationProps){
       options={[{value:"learning",label:"学习顺序",icon:<Waypoints size={16} aria-hidden/>},
         {value:"output",label:"里程碑",icon:<Flag size={16} aria-hidden/>}]}
       onChange={value=>layer.change(value==="output")}/>
-    {open && (status || retry || simulation || relations.versions.length>0) && <div className="cw-output-caption">
+    {open && (status || retry || simulation || relations.chain || relations.versions.length>0) && <div className="cw-output-caption">
+      {relations.chain && <TaskChain relations={relations} trace={layer.trace}/>}
       {status && <span role="status">{status}</span>}
       {empty && <Button size="32" variant="ghost" onClick={()=>layer.change(false)}>查看学习顺序</Button>}
       {retry && <Button size="32" onClick={retry}>重试</Button>}
@@ -208,6 +255,7 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
   const [query,setQuery]=useState("");
   const places=new Map(coursePlacements(map).map(place=>[place.viewId,place]));
   const rows=[...relations.tasks].flatMap(([id,task])=>{
+    if(simulation && !relations.cards.has(id))return [];
     const entries:{key:string;name:string;version?:OutputVersion}[]=simulation
       ? (relations.expected.get(id)??[]).map(item=>({key:item.id,name:item.name}))
       : task.versions.map(version=>({key:version.id,name:versionLabel(version,relations),version}));

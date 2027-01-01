@@ -11,7 +11,7 @@ import { courseStops } from "./courseStops";
 
 vi.mock("@/shared/browser/webgl", () => ({ hasWebGL2: () => false }));
 
-it("names each course placement on both faces and skips empty practice targets", async () => {
+it("keeps every placement and title stable, removing unmarked targets from the milestone view", async () => {
   const lessons = ["导入", "复习", "复习"].map((title, order) => ({
     id: "lesson-" + order, courseId: "course", chapterId: "chapter", title, order,
   }));
@@ -39,8 +39,8 @@ it("names each course placement on both faces and skips empty practice targets",
   const root = createRoot(host);
   const render = async (practice: boolean, empty = false) => {
     await act(async () => root.render(<MemoryRouter><ClassCourseTree
-      map={map} courseId="course" pointsOnly anchor="" detailOpen={false} memory={{}}
-      practice={practice} choose={choose} close={vi.fn()} swap={vi.fn()} learned={new Set()}
+      map={map} courseId="course" anchor="" detailOpen={false} memory={{}}
+      choose={choose} close={vi.fn()} learned={new Set()}
       route={courseStops(map, new Set(), "preview")} taskStates={empty ? new Map() : undefined}
       displayOutputs={new Map([
         ["a",{title:"观察笔记",task:"A",version:"第 2 版",saved:true}],
@@ -51,17 +51,23 @@ it("names each course placement on both faces and skips empty practice targets",
     return [...host.querySelectorAll<HTMLButtonElement>(".st-layer-pair")];
   };
   try {
-    for (const practice of [false, true]) {
+    const original=await render(false);
+    const chapter=host.querySelector(".st-flat-title");
+    const content=original.map(card=>card.querySelector(".st-point-outputs"));
+    for (const practice of [false,true,false,true]) {
       const cards = await render(practice);
       expect(cards).toHaveLength(lessons.length);
-      const title = practice ? "观察笔记" : "示例";
+      const title = "示例";
+      expect(host.querySelector(".st-flat-title")).toBe(chapter);
       const places = coursePlacements(map);
       cards.forEach((card, index) => {
-        expect(card.querySelector('[aria-hidden="false"] strong')?.textContent).toBe(title);
+        expect(card).toBe(original[index]);
+        expect(card.querySelector(".st-point-outputs")).toBe(content[index]);
+        expect(card.querySelector('.st-point-title strong')?.textContent).toBe(title);
         const name = card.getAttribute("aria-label");
         expect(name).toContain(title);
         if(practice){
-          const rows=card.querySelectorAll('[aria-hidden="false"] .st-mark-row');
+          const rows=card.querySelectorAll('.st-mark-row');
           expect(rows).toHaveLength(2);
           expect(rows[1].textContent).toContain("报告未保存");
           expect(name).toContain("第 2 版");
@@ -70,17 +76,14 @@ it("names each course placement on both faces and skips empty practice targets",
         expect(name).toContain(`第 1 章 · 基础 · ${lessons[index].title} · 第 ${index + 1} 处`);
         expect(name).not.toContain("placement-");
         card.click();
-        expect(choose).toHaveBeenLastCalledWith(places[index].viewId, practice);
+        expect(choose).toHaveBeenLastCalledWith(places[index].viewId);
       });
     }
     choose.mockClear();
     const placeholders = await render(true, true);
-    expect(new Set(placeholders.map(card => card.getAttribute("aria-label"))).size).toBe(lessons.length);
-    for (const card of placeholders) {
-      expect(card.disabled).toBe(true);
-      expect(card.tabIndex).toBe(-1);
-      card.click();
-    }
+    expect(placeholders).toHaveLength(0);
+    expect(host.querySelector(".st-flat-title")).toBe(chapter);
+    expect(host.querySelectorAll(".st-locate option")).toHaveLength(1);
     expect(choose).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());

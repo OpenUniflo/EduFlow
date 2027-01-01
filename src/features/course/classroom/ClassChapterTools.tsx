@@ -1,11 +1,11 @@
-import { pointLabel, practiceLabel } from "./labels";
+import { pointLabel } from "./labels";
 import {
   useEffect,
   useRef,
   useState,
   type DragEvent,
 } from "react";
-import { GitBranch, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
+import { GitBranch, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import type { StageChapter } from "@/features/course/immersive/CourseImmersiveStage";
 import type { CourseMapNode } from "./courseMap";
 
@@ -26,12 +26,12 @@ export type ChapterActions = PositionActions & {
   insertAt(chapter: string, anchor: HTMLElement): void;
 };
 
-export function RemoveChapter({actions,id,name}:{actions:ChapterActions;id:string;name:string}){
+export function RemoveChapter({actions,id,name,label}:{actions:ChapterActions;id:string;name:string;label?:string}){
   const remove=actions.removeChapter;
   if(!remove)return null;
   return <button type="button" disabled={remove.disabled} title="从课程移除章节"
     aria-label={"从课程移除章节："+name} onClick={()=>remove.apply(id)}>
-    <Trash2 size={14}/>
+    <Trash2 size={14}/>{label}
   </button>;
 }
 
@@ -44,20 +44,37 @@ export function ChapterCanvasTools({
   points,
   knowledge,
   actions,
-  practice,
-  addTask,
+  milestones,
 }: {
   frames: StageChapter[];
   points: CardPoint[];
   knowledge: (CourseMapNode & { chapterId: string })[];
   actions: ChapterActions;
-  practice: boolean;
-  addTask: (id: string) => void;
+  milestones: boolean;
 }) {
   const [drag, setDrag] = useState<{
     kind: "chapter" | "node" | "relation";
     id: string;
   } | null>(null);
+  const menu=useRef<HTMLDetailsElement|null>(null);
+  useEffect(()=>{
+    function dismiss(event:PointerEvent|KeyboardEvent){
+      const current=menu.current;
+      if(!current?.open)return;
+      if(event instanceof KeyboardEvent){
+        if(event.key!=="Escape")return;
+        event.preventDefault();
+        current.querySelector("summary")?.focus();
+      }else if(current.contains(event.target as Node))return;
+      current.open=false;
+    }
+    document.addEventListener("pointerdown",dismiss,true);
+    document.addEventListener("keydown",dismiss,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",dismiss,true);
+      document.removeEventListener("keydown",dismiss,true);
+    };
+  },[]);
   const [target, setTarget] = useState("");
   const pointById = new Map(points.map((p) => [p.id, p]));
   function start(event: DragEvent, kind: "chapter" | "node" | "relation", id: string) {
@@ -117,35 +134,27 @@ export function ChapterCanvasTools({
                 setTarget("");
             }}
           >
-            <button
-              type="button"
-              className="st-chapter-title-hit"
-              aria-label={"重命名章节：" + name}
-              title="编辑章名"
-              onClick={() => actions.editName(frame.id)}
-            />
-            {actions.openChapterIds && <small className="st-scope" data-open={actions.openChapterIds.includes(frame.id)}>
-              {actions.openChapterIds.includes(frame.id)?"草稿开放":"草稿未开放"}
-            </small>}
-            <div className="st-chapter-heading-controls">
-              <button
-                draggable
-                aria-label={"拖动章节：" + name}
-                title="拖动调整章序"
-                onDragStart={(e) => start(e, "chapter", frame.id)}
-                onDragEnd={end}
-              >
-                <GripVertical size={16} />
-              </button>
-              <RemoveChapter actions={actions} id={frame.id} name={name}/>
-              <button
-                aria-label={"编辑章名：" + name}
-                title="编辑章名"
-                onClick={() => actions.editName(frame.id)}
-              >
-                <Pencil size={14} />
-              </button>
-            </div>
+            <details className="st-chapter-heading-controls" name="chapter-actions" onToggle={event=>{
+              if(event.currentTarget.open)menu.current=event.currentTarget;
+            }}>
+              <summary aria-label={"管理章节："+name} title="管理章节"><MoreHorizontal size={18}/></summary>
+              <div onClick={event=>{
+                if((event.target as Element).closest("button") && menu.current)menu.current.open=false;
+              }}>
+                {actions.openChapterIds && <small>{actions.openChapterIds.includes(frame.id)?"草稿开放":"草稿未开放"}</small>}
+                <button draggable aria-label={"拖动章节："+name} title="拖动调整章序"
+                  onDragStart={e=>start(e,"chapter",frame.id)} onDragEnd={end}>
+                  <GripVertical size={16}/>拖动调整章序
+                </button>
+                <button aria-label={"编辑章名："+name} onClick={()=>actions.editName(frame.id)}>
+                  <Pencil size={14}/>编辑章名
+                </button>
+                <button aria-label={"在"+name+"后添加章节"} onClick={()=>actions.create(frame.id)}>
+                  <Plus size={14}/>添加下一章
+                </button>
+                <RemoveChapter actions={actions} id={frame.id} name={name} label="移除章节"/>
+              </div>
+            </details>
             {actions.naming === frame.id && (
               <ChapterName
                 name={name}
@@ -161,7 +170,7 @@ export function ChapterCanvasTools({
               drag.id !== frame.id && (
                 <span className="st-drop-caption">移到第 {index + 1} 章</span>
               )}
-            {!practice &&
+            {!milestones &&
               nodes.map((node, i) => {
                 const point = pointById.get(node.id);
                 if (!point) return null;
@@ -223,7 +232,7 @@ export function ChapterCanvasTools({
                   </div>
                 );
               })}
-            {actions.draggedTask && nodes.map((node) => {
+            {!milestones && actions.draggedTask && nodes.map((node) => {
               const point = pointById.get(node.id);
               return point && <button key={node.id} className="st-draft-target"
                 style={{ left: point.x - originX - 92, top: point.y - originY - 32 }}
@@ -235,28 +244,7 @@ export function ChapterCanvasTools({
                     actions.linkTask(node.id, actions.draggedTask);
                 }}>{node.title}</button>;
             })}
-            {practice &&
-              nodes.map((node) => {
-                const p = pointById.get(node.id);
-                return (
-                  p && (
-                    <button
-                      key={node.id}
-                      className="st-mirror-link"
-                      style={{
-                        left: p.x - originX + 77,
-                        top: p.y - originY - 11,
-                      }}
-                      aria-label={`关联${practiceLabel}：` + node.title}
-                      title={`关联${practiceLabel}`}
-                      onClick={() => addTask(node.id)}
-                    >
-                      <Plus size={14} />
-                    </button>
-                  )
-                );
-              })}
-            {!practice && (
+            {!milestones && (
               <button
                 className={
                   "st-chapter-insert" + (!nodes.length ? " empty" : "")
@@ -272,15 +260,6 @@ export function ChapterCanvasTools({
                   : `添加${pointLabel}`}
               </button>
             )}
-            <button
-              className="st-next-chapter"
-              title="在此章后添加章节"
-              aria-label={"在" + name + "后添加章节"}
-              onClick={() => actions.create(frame.id)}
-            >
-              <Plus size={14} />
-              <span>下一章</span>
-            </button>
           </section>
         );
       })}

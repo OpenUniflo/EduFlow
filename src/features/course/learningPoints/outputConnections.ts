@@ -4,8 +4,8 @@ import {deliveriesForEdition} from "../../../shared/learning/deliveryVersion.js"
 
 export type OutputUse={source_delivery:string;target_delivery:string;basis:"text"|"local_run"|"workflow_copy"};
 export type PlatformUse={source_task:string;target_task:string;basis:OutputUse["basis"]};
-export type OutputConnection={
-  source:string;target:string;sourceTask:string;targetTask:string;basis:OutputUse["basis"];
+export type OutputConnection<Basis=OutputUse["basis"]>={
+  source:string;target:string;sourceTask:string;targetTask:string;basis:Basis;
 };
 /** Metadata only. Opening a snapshot still requires the original task's authorized reader. */
 export type OutputVersion={
@@ -89,8 +89,11 @@ export function platformConnections(points:readonly {id:string;assignmentIds:rea
   return resolveConnections(id=>[...positions.get(id)??[]],uses);
 }
 
-function resolveConnections(positions:(task:string)=>string[]|undefined,uses:readonly PlatformUse[]){
-  const links=new Map<string,OutputConnection>();
+export function resolveConnections<Basis extends OutputUse["basis"]|"planned">(
+  positions:(task:string)=>string[]|undefined,
+  uses:readonly {source_task:string;target_task:string;basis:Basis}[],
+){
+  const links=new Map<string,OutputConnection<Basis>>();
   for(const use of uses) {
     const {source_task:sourceTask,target_task:targetTask}=use;
     if(!sourceTask || !targetTask) continue;
@@ -103,7 +106,9 @@ function resolveConnections(positions:(task:string)=>string[]|undefined,uses:rea
   return [...links.values()];
 }
 
-export function connectionEdges(links:readonly OutputConnection[]) {
+export type CourseConnection=OutputConnection | OutputConnection<"planned">;
+
+export function connectionEdges(links:readonly CourseConnection[]) {
   const edges=new Map<string,{id:string;source:string;target:string;relation:string}>();
   for(const {source,target} of links) {
     if(source===target) continue;

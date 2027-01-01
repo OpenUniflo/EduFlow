@@ -24,7 +24,9 @@ import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateRef
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
-import {changeSurface, panelParams,storedView,rememberView} from "./editorView"
+import type {ChapterLocation} from "@/shared/learning/courseLocations";
+import {courseLocation,RelationSwitch,relationView,selectPlacement,TaskChain,useRelationLayer} from "./courseSurface";
+import {courseViewState,changeSurface, panelParams,storedView,rememberView} from "./editorView"
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { CoursePageHeader } from "../pages/CoursePageHeader";
 import { ClassReadState } from "./ClassReadState";
@@ -259,8 +261,9 @@ function Editor({
     retainCourseEditorInputs(inputScope,revision,runtime.course,{info,buffers});
   },[inputScope,revision,runtime.course,info,buffers]);
   const map:ClassCourseMap=catalog?base.editionMap! : past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;
+  const placement=node && params.get("node")===node ? courseLocation(map,params).selected : undefined;
   const nodes = map.chapters.flatMap((c) => c.nodes),
-    selected = nodes.find((n) => n.id === node);
+    selected = placement?.node ?? nodes.find((n) => n.id === node);
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
   const [copySource,setCopySource]=useState<string>();
   const reference=draft.pointReferences?.[node];
@@ -398,23 +401,23 @@ function Editor({
     }
     if(!route.has("student")&&route.has("info")){open("info");return}
     if(!route.has("student")&&!platform&&route.has("resume")&&resume.node&&nodes.some(n=>n.id===resume.node)){
-      setParams({view:resume.view==="route"?"route":"course",layer:resume.practice?"practice":"knowledge",node:resume.node,...(resume.task?{task:resume.task}:resume.panel==="tasks"?{tasks:"1"}:{})},{replace:true});return
+      setParams({view:resume.view==="route"?"route":"course",node:resume.node,...(resume.task?{task:resume.task}:resume.panel==="tasks"?{tasks:"1"}:{})},{replace:true});return
     }
     const next=new URLSearchParams(panelRoute), id=next.get("node") ?? "", task=next.get("task") ?? "";
     select(id);selectTask(task);
     open(task ? "task" : id ? (next.has("tasks") ? "tasks" : "node") : "");
 
   },[panelRoute,map,resume,setParams,nodes,platform]);
-  function inspect(id: string, task = "", taskLayer=false) {
+  function inspect(id: string, task = "", _layer?:boolean, place?:ChapterLocation) {
     if(!preview && connecting && id){addConnection(connecting,id);return;}
     const next=panelParams(params);
     if(id) next.set("anchor",id);
-    if(next.get("view")!=="route")next.set("layer",taskLayer?"practice":"knowledge");
+    next.delete("layer");
+    selectPlacement(next,map,id,place);
+    next.delete("point");
     if(id)next.set("node",id);
     if(task)next.set("task",task);
-    if(taskLayer && !task)next.set("tasks","1");
     if(next.toString()!==panelRoute)setParams(next);
-    if(taskLayer&&!task&&id){select(id);selectTask("");open("tasks");return;}
     setLinkPicker(false);
     name("");
     select(id);
@@ -467,6 +470,7 @@ function Editor({
     });
   }
   const taskTitles=taskChoiceTitles(runtime.assignments);
+  const relationLayer=useRelationLayer(params);
   const sampleMarks=usePracticePreview()?.milestones;
   const [marks,setMarks]=useState(()=>new Map(sampleMarks?.read(base.course.id,"draft")));
   const outputNames=new Map(runtime.assignments.map(task=>[task.id,
@@ -507,6 +511,7 @@ function Editor({
   function switchEdition(revision:number,group?:string,publicVersion=false){
     const next=panelParams(params);
     next.set("student","1");
+    next.delete("chain");
     next.delete("anchor");
     if(publicVersion)next.set("catalog","1");else next.delete("catalog");
     if(revision)next.set("revision",String(revision));else next.delete("revision");
@@ -559,7 +564,7 @@ function Editor({
             // The mounted tree keeps its live pose. Its cleanup captures the
             // editor camera after this click, so an earlier snapshot is stale.
             setStudentView({...memory,camera:memory.view === "route" ? memory.camera : undefined})
-            const next=changeSurface(params,memory.view??"tree",!!memory.practice,node||params.get("anchor")||"",taskId);
+            const next=changeSurface(params,memory.view??"tree",false,node||params.get("anchor")||"",taskId);
             next.set("student","1");if(node)next.set("node",node);
             connect("");open("");select("");selectTask("");
             setParams(next)
@@ -620,6 +625,18 @@ function Editor({
       next.set("student","1");
       setParams(next);
     }}/>;
+  const showOutputs=relationLayer.output && courseViewState(params,params.has("resume") ? memory.view??"tree" : "tree")==="tree";
+  const relations=relationView(map,undefined,runtime.assignments,marks,{planned:true,chain:relationLayer.chain});
+  const pointTasks=selected?.tasks.filter(task=>!showOutputs || relations.cards.has(task.id))??[];
+  const taskRows=selected && pointTasks.map(t=><div className="cw-point-task" key={t.id}>
+    <button onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>
+    {outputNames.has(t.id) && <MilestoneButton id={t.id} title={t.title} marks={marks}
+      disabled={busy || unsaved} filtered={showOutputs} toggle={toggleMark}/>}
+    {showOutputs && <>
+      {relations.cards.get(t.id)?.title!==t.title && <small>{relations.cards.get(t.id)?.title}</small>}
+      <TaskChain id={t.id} relations={relations} trace={relationLayer.trace}/>
+    </>}
+  </div>);
   const taskActions = selected && <div className="cw-task-actions">
     <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
     <button onClick={()=>setTaskForm({})}>新建任务</button>
@@ -788,7 +805,7 @@ function Editor({
         if(saved)open("resources");
         return !!saved;
       }}/>;
-  if (panel === "node" && selected)
+  if (panel === "node" && selected && !showOutputs)
     detail = (
       <>
         <h2>{selected.title}</h2>
@@ -886,10 +903,10 @@ function Editor({
             </details><h3>{practiceLabel} · {selected.tasks.length}</h3>{taskActions}
           </>
         )}
-        {selected.tasks.map(t => <button key={t.id} onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>)}
+        {taskRows}
       </>
     );
-  if(panel==="node" && selected){
+  if(panel==="node" && selected && !showOutputs){
     detail=<>{detail}<section className="cw-relations"><h3>学习前置</h3>
     {map.relations?.filter(r=>r.source===node||r.target===node).map(r=>{
       const edge=draft.addedDependencies.find(e=>e.id===r.id);
@@ -919,7 +936,11 @@ function Editor({
       <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
     </section></>;
   }
-  if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的{practiceLabel}</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应{practiceLabel}</p>}{!preview&&taskActions}</>;
+  if(selected && (panel==="tasks" || (panel==="node" && showOutputs)))detail=<>
+    <h2>{selected.title}</h2>{taskRows}
+    {!pointTasks.length && <p>{showOutputs?"这个学习点还没有里程碑。":"暂无实践任务"}</p>}
+    {showOutputs ? !pointTasks.length && <button onClick={()=>relationLayer.change(false)}>查看学习顺序</button> : taskActions}
+  </>;
   if (panel === "task" && activeTask && !past) detail=<>
     <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
@@ -966,7 +987,10 @@ function Editor({
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
         map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":
           recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
-        initialTaskLayer={params.get("view")!=="route" && (panel==="task" || panel==="tasks")}
+        placement={placement} displayOutputs={relations.cards}
+        connections={showOutputs?relations.links:undefined}
+        relationControl={<RelationSwitch layer={relationLayer} simulation relations={relations} map={map}
+          inspect={(id,place)=>inspect(id,"",undefined,place)}/>}
         edit={
           {
                 saving: busy, draftCount:orphan.length,
@@ -1012,7 +1036,8 @@ function Editor({
         selected={node} selectedTask={taskId}
         inspect={inspect}
         close={() => {
-          const next=panelParams(params);
+          const next=panelParams(relationLayer.params);
+          selectPlacement(next,map);
           if(node)next.set("anchor",node);
           if(next.toString()!==panelRoute)setParams(next,{replace:true});
           open("");

@@ -222,11 +222,12 @@ function nodeColor(node: StageNode) {
 }
 
 function cardSignature(node: StageNode) {
+  if(node.milestones)return JSON.stringify([node.index,node.title,node.statusLine,node.actions,node.milestones]);
   return [
     node.id, node.title, node.kind, node.status ?? "", node.meta ?? "", node.statusLine ?? "", node.code ?? "", node.count ?? "",
     node.current ? "1" : "", node.target ? "1" : "", node.ghost ? "1" : "", node.empty ? "1" : "",
     node.selected ? "1" : "", node.highlight ? "1" : "", node.dim ? "1" : "", node.step ?? "",
-    node.actions?.join("|") ?? "", node.height, node.flagged, JSON.stringify(node.milestones)
+    node.actions?.join("|") ?? "", node.height, node.flagged
   ].join("\u0001");
 }
 
@@ -240,7 +241,8 @@ function cardClass(node: StageNode) {
     node.ghost ? "is-ghost" : "",
     node.empty ? "is-empty" : "",
     node.flagged ? "is-flagged" : "",
-    node.milestones ? node.milestones.length ? "is-marked" : "is-landmark" : "",
+    node.milestones ? "st-point-card" : "",
+    node.milestones?.length ? "is-marked" : "",
     node.dim ? "is-dim" : "",
     node.mirror ? "is-mirror" : "",
     node.highlight ? "is-hl" : "",
@@ -264,19 +266,31 @@ function actionChips(node: StageNode) {
   return `<span class="ef-imm-node-actions">${node.actions.map((action) => `<span>${escapeHtml(action)}</span>`).join("")}</span>`;
 }
 
+// The CSS3D renderer and the flat fallback share one card. All authored
+// strings are escaped here. Switching the view only crossfades the two rows.
+export function pointCardHtml(node: StageNode) {
+  const marks=node.milestones??[];
+  const rows=marks.slice(0,2).map((mark,i)=>{
+    const label=i===1 && marks.length>2 ? "另 "+(marks.length-1)+" 项" : mark.title;
+    const version=i===1 && marks.length>2 ? "" : mark.version;
+    return `<span class="st-mark-row" data-saved="${mark.saved}"><span>${escapeHtml(label)}</span><em>${escapeHtml(version)}</em></span>`;
+  }).join("");
+  return `<span class="st-point-index">${escapeHtml(String(node.index))}</span>
+    <span class="st-point-body">
+      <span class="st-point-title"><strong>${escapeHtml(node.title)}</strong>${node.flagged ? '<i class="st-flag"></i>' : ""}</span>
+      <span class="st-point-summary"><span>${escapeHtml(node.statusLine??"")}</span>
+        <span>${escapeHtml(node.actions?.[0]??"")}</span></span>
+      <span class="st-point-outputs">${marks.length===1 && marks[0].task!==marks[0].title ? "<span>"+escapeHtml(marks[0].task)+"</span>" : ""}${rows}</span>
+    </span>`;
+}
+
 function cardHtml(node: StageNode) {
+  if (node.milestones) return pointCardHtml(node);
   const step = node.step ? `<i class="ef-imm-step">${node.step}</i>` : "";
   const badge = node.kind === "knowledge" && (node.current || node.target)
     ? `<em class="ef-imm-badge ${node.current ? "is-current" : "is-target"}">${node.current ? "当前" : "目标"}</em>`
     : "";
   if (node.kind === "assignment") {
-    if (node.milestones) {
-      if (!node.milestones.length) return `<strong>${escapeHtml(node.title)}</strong>`;
-      const subtitle = node.milestones.length === 1 && node.statusLine ? `<small>${escapeHtml(node.statusLine)}</small>` : "";
-      return node.milestones.map(m => `<span class="st-mark-row" data-saved="${m.saved}">
-        <i class="st-flag"></i><strong>${escapeHtml(m.title)}</strong><em>${escapeHtml(m.version)}</em>${subtitle}
-      </span>`).join("");
-    }
     const code = node.empty ? "" : `<i class="ef-imm-node-index">${escapeHtml(node.code ?? node.meta ?? "")}</i>`;
     return `${code}
       <span class="ef-imm-node-copy">
@@ -305,7 +319,7 @@ function cardHtml(node: StageNode) {
     ${ghostPeekHtml(node)}`;
 }
 
-function chapterTitleHtml(chapter: StageChapter) {
+export function chapterTitleHtml(chapter: StageChapter) {
   return `<b>${escapeHtml(chapterNumberLabel(chapter.displayNumber))} ·</b><span>${escapeHtml(chapter.title)}</span><em>${escapeHtml(chapter.meta ?? "")}</em>`;
 }
 
@@ -2140,12 +2154,15 @@ export function TiltedCourseStage({
           runtime = { chapter, panel, panelObject, title, titleObject, quad: [] };
           engine.chapters.set(chapter.id, runtime);
         }
+        const titleText=[chapterNumberLabel(chapter.displayNumber),chapter.title,chapter.meta].filter(Boolean).join(" · ");
+        if(runtime.title.title!==titleText){
+          runtime.title.innerHTML=chapterTitleHtml(chapter);
+          runtime.title.title=titleText;
+        }
         runtime.chapter = chapter;
         runtime.panel.style.width = `${chapter.width}px`;
         runtime.panel.style.height = `${chapter.height}px`;
         runtime.panel.dataset.chapterId = chapter.id;
-        runtime.title.innerHTML = chapterTitleHtml(chapter);
-        runtime.title.title = [chapterNumberLabel(chapter.displayNumber), chapter.title, chapter.meta].filter(Boolean).join(" · ");
         // The chapter title follows its column width and may use two lines.
         runtime.title.style.width = `${Math.max(160, chapter.width - 12)}px`;
         runtime.title.style.maxWidth = `${Math.max(160, chapter.width - 12)}px`;
@@ -2153,6 +2170,9 @@ export function TiltedCourseStage({
     }
 
     function rebuildEdges() {
+      // A selection refresh must not restart the fade on an existing link.
+      const starts=new Map(engine.edgeGroup.children.map(line=>[line.userData.edgeId,line.userData.entered]));
+      const now=performance.now();
       engine.edgeGroup.children.slice().forEach((child) => {
         engine.edgeGroup.remove(child);
         if (child instanceof THREE.Line) {
@@ -2221,6 +2241,7 @@ export function TiltedCourseStage({
         if (line instanceof THREE.Line) {
           line.userData.highlighted = Boolean(edge.highlighted);
           line.userData.edgeId = edge.id;
+          if(edge.directed)line.userData.entered=starts.get(edge.id)??now;
           line.userData.sourceId = edge.source;
           line.userData.targetId = edge.target;
         }
@@ -2283,9 +2304,8 @@ export function TiltedCourseStage({
         if (!points) continue;
         const kind = child.userData.kind as StageEdge["kind"];
         if (child.userData.directed) {
-          // The plane router already avoided every card. Translate its entire
-          // path with the active face so intermediate bends remain intact.
-          const offset = kind === "practice" ? offsets.practice : offsets.knowledge;
+          // Both dependency and output paths use the learning point plane.
+          const offset = offsets.knowledge;
           child.position.set(offset.x, -offset.y, offset.z);
           continue;
         }
@@ -2743,7 +2763,8 @@ export function TiltedCourseStage({
         const hasSelection = Boolean(selected);
         if (child.userData.directed) {
           const hovered = hover && (hover === child.userData.sourceId || hover === child.userData.targetId);
-          material.opacity = !hasSelection && hovered ? 1 : base;
+          const progress=engine.reduced ? 1 : Math.min(1,(performance.now()-child.userData.entered)/160);
+          material.opacity = (!hasSelection && hovered ? 1 : base)*(1-(1-progress)**3);
           return;
         }
         if (kind === "capability") {

@@ -78,7 +78,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     revision:runtime.revision??""},0,showOutputs && !personal,owner);
   const summary=personal || output.checking?undefined:output.data?.outputs;
   const preview=usePracticePreview();
-  const relations=relationView(map,summary,runtime.assignments, runtime.revision ? preview?.milestones?.read(courseId,runtime.revision) : undefined);
+  const relations=relationView(map,summary,runtime.assignments, runtime.revision ? preview?.milestones?.read(courseId,runtime.revision) : undefined,{chain:relationLayer.chain});
   const issue=personal?"个人课程暂不提供已保存的成果版本":output.status===403 || output.status===404?"无权读取或版本已变更":output.error ||
     (!output.data || output.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined);
   const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
@@ -120,7 +120,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     return true;
   }
   function inspect(id?:string,place?:ChapterLocation){
-    const next=new URLSearchParams(params);
+    const next=new URLSearchParams(relationLayer.params);
     for(const name of ["node","focus","station","point","layer","closed","attemptId","resultId"])next.delete(name);
     selectPlacement(next,map,id,place);
     if(!id && chapterId)next.set("closed","1");
@@ -176,7 +176,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       relationControl={owner && <RelationSwitch layer={relationLayer} relations={relations} map={map}
         inspect={inspect} issue={issue} retry={!personal && output.error?output.reload:undefined}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
-        outputs={showOutputs?{relations,issue,inspect,focus:relationLayer.focus,locate:relationLayer.locate}:undefined}
+        outputs={showOutputs?{relations,trace:relationLayer.trace,issue,inspect,focus:relationLayer.focus,locate:relationLayer.locate}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}

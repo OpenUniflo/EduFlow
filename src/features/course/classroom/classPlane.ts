@@ -14,10 +14,10 @@ type Structure = {
   chapters: { id: string; ids: string[] }[];
   edges: { id: string; source: string; target: string; relation: string }[];
 };
-export function classStructure(map: ClassCourseMap,positions=true) {
+export function classStructure(map: ClassCourseMap) {
   const locations=coursePlacements(map);
   const chapters=map.chapters.map(ch=>({
-    id:ch.id,ids:locations.filter(p=>p.chapter===ch && (positions || p.node.id===p.viewId)).map(p=>p.viewId),
+    id:ch.id,ids:locations.filter(p=>p.chapter===ch).map(p=>p.viewId),
   }));
   return JSON.stringify({
     chapters,

@@ -38,8 +38,14 @@ it("reverses the course layer in the input frame inside the app's nested routes"
   function Control(){
     const [params]=useSearchParams();
     const layer=useRelationLayer(params);
-    const map={title:"Course",chapters:[]};
-    return <RelationSwitch layer={layer} map={map} inspect={vi.fn()} relations={relationView(map)}/>;
+    const map={title:"Course",chapters:[{id:"ch",title:"Chapter",nodes:[
+      {id:"b",title:"Point",content:"",materials:[],tasks:[{id:"t",title:"Report"}]},
+    ]}]};
+    const relations=relationView(map,undefined,[],new Map([["t","Report"]]),{chain:layer.chain});
+    return <>
+      <RelationSwitch layer={layer} map={map} inspect={vi.fn()} relations={relations}/>
+      <output>{layer.params.toString()}</output>
+    </>;
   }
   const router=createMemoryRouter([{path:"*",element:<Routes>
     <Route path="/classwork/:deliveryId/course" element={<Control/>}/>
@@ -61,6 +67,13 @@ it("reverses the course layer in the input frame inside the app's nested routes"
     await act(async()=>{await router.navigate(-1);});
     expect(router.state.location).toMatchObject({pathname,search:outputs,state,hash:"#intro"});
     expect(buttons[1].ariaChecked).toBe("true");
+    await act(async()=>{await router.navigate({pathname,search:outputs+"&chain=t",hash:"#intro"},{state});});
+    await act(async()=>{
+      host.querySelector<HTMLButtonElement>(".cw-trace")!.click();
+      // Closing a panel before the next frame must not restore the old filter.
+      expect(host.querySelector("output")?.textContent).toBe(outputs.slice(1));
+      expect(router.state.location).toMatchObject({pathname,search:outputs,state,hash:"#intro"});
+    });
   }finally{
     await act(async()=>root.unmount());
     router.dispose();
