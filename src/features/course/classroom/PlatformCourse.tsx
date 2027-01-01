@@ -30,7 +30,7 @@ import {useClassData} from "./client";
 import {courseMap,teachingOrder} from "./courseMap";
 import {locationParams,type ChapterLocation} from "@/shared/learning/courseLocations";
 import {practiceDestination} from "@/shared/learning/practiceLink";
-import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,outputDisplay,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
 import "./classCourseExperience.css";
@@ -167,6 +167,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
       receiptCounts={owner && formal.length?{total:formal.length,
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
+      displayOutputs={showOutputs && !issue ? outputDisplay({relations,layer:relationLayer,map,inspect}):undefined}
       connections={showOutputs?relations.links:undefined} outputCounts={owner?relations.counts:undefined}
       nextPractice={next?<PracticeRouteNext next={next}
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:

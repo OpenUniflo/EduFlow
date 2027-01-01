@@ -80,7 +80,7 @@ export function CourseNodeReading({
         {coursePositionLabel(map.chapters[chapter]?.title, lessonTitle === node.title ? undefined : lessonTitle)}
       </div>
       <h2>{node.title}</h2>
-      {outputs ? <small>{outputs.issue ?? (tasks.length?"选择实践查看作品、提交和评价":"本学习点暂无已发放的实践任务")}</small> :
+      {outputs ? <small>{outputs.issue ?? (tasks.length?"展开已存版本查看来源和用途，点击任务查看原文和作业。":"本学习点暂无已发放的实践任务")}</small> :
         <>{progress && <small>{progress}</small>}{notices}</>}
       {!tasksOnly && !outputs && (
         <>

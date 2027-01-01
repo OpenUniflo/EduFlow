@@ -1,5 +1,5 @@
 import {startTransition,useLayoutEffect,useOptimistic,useRef,useState} from "react";
-import {GitFork, Search, Waypoints, X} from "lucide-react";
+import {NotebookText, Search, Waypoints, X} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
 import {ModalDialog} from "@/shared/ui/ModalDialog";
 import type {OutputContract} from "../learningPoints/outputContract";
@@ -116,6 +116,54 @@ type RelationProps = {
   simulation?:boolean;
 };
 
+function outputTitle(version:OutputVersion,relations:Relations) {
+  if(version.outputId.startsWith("@input/"))return "自行提供的内容";
+  const name=relations.expected.get(version.taskId)?.find(item=>item.id===version.outputId)?.name;
+  // The class summary can contain only an opaque port id. Prefer the
+  // authorized task title to exposing generated identifiers to students.
+  return name || (/[\u4e00-\u9fff]/.test(version.outputId)?version.outputId:
+    relations.tasks.get(version.taskId)?.title || "已存内容");
+}
+
+function useLabel(detail:Relations["details"][number],relations:Relations) {
+  return outputTitle(detail.target,relations)+"用到了"+outputTitle(detail.source,relations)+"第 "+detail.source.version+" 版";
+}
+
+export type OutputDisplay = {
+  cards:Map<string,string[]>;
+  labels:Map<string,{text:string;open():void}>;
+};
+
+/** Attach labels to the routed pairs without changing their positions or
+ * guessing a placement for an ambiguous version. */
+export function outputDisplay({relations,layer,inspect,map}:RelationProps):OutputDisplay {
+  const cards=new Map<string,string[]>();
+  for(const [id,task] of relations.tasks){
+    const groups=new Map<string,OutputVersion[]>();
+    for(const v of task.versions){
+      const group=groups.get(v.outputId)??[];
+      group.push(v);
+      groups.set(v.outputId,group);
+    }
+    cards.set(id,[...groups.values()].map(group=>outputTitle(group[0],relations)+
+      (group.length>1?" · 共 "+group.length+" 版":" · 第 "+group[0].version+" 版")));
+  }
+  const places=new Map(coursePlacements(map).map(place=>[place.viewId,place]));
+  const labels:OutputDisplay["labels"]=new Map();
+  for(const detail of relations.details){
+    if(detail.sourceViews.length!==1 || detail.targetViews.length!==1)continue;
+    const place=places.get(detail.targetViews[0]);
+    if(!place)continue;
+    const key=JSON.stringify([detail.sourceViews[0],place.viewId]);
+    if(labels.has(key))continue;
+    labels.set(key,{text:useLabel(detail,relations),open(){
+      layer.locate(detail.target);
+      inspect(place.node.id,place);
+    }});
+  }
+  return {cards,labels};
+}
+
 export function RelationSwitch(props:RelationProps){
   const {layer,relations,issue,retry,simulation}=props;
   const {key}=useLocation();
@@ -123,11 +171,13 @@ export function RelationSwitch(props:RelationProps){
   const count=relations.details.length;
   const ambiguous=relations.unresolved.length;
   const status=simulation?"预期成果 · 只读模拟，不读取学生作品":issue ||
-    (!relations.versions.length?"尚无已保存的成果":count ? count+" 项实际引用"+(ambiguous?" · "+ambiguous+" 项待定位":"") : "已保存，尚无引用");
+    (!relations.versions.length?"在任务里保存笔记或报告后，就能在这里看到。":count ?
+      "你在任务里保存的笔记和报告，都是本课的成果。沿箭头看它们用在了哪里。"+(ambiguous?"另有 "+ambiguous+" 处需要确认位置。":"") :
+      "这里是你在任务里保存的内容，还没有被其他任务使用。");
   return <div className="cw-relation-switch">
     <SegmentedControl sliding label="课程关系" value={open?"output":"learning"}
-      options={[{value:"learning",label:"学习关系",icon:<Waypoints size={16} aria-hidden/>},
-        {value:"output",label:"成果关系",icon:<GitFork size={16} aria-hidden/>}]}
+      options={[{value:"learning",label:"学习顺序",icon:<Waypoints size={16} aria-hidden/>},
+        {value:"output",label:simulation?"预期成果":"我的成果",icon:<NotebookText size={16} aria-hidden/>}]}
       onChange={value=>layer.change(value==="output")}/>
     {open && <div className="cw-output-caption">
       <span role="status">{status}</span>
@@ -142,15 +192,14 @@ export function RelationSwitch(props:RelationProps){
 function OutputSearch(props:RelationProps){
   const [searching,search]=useState(false);
   return <>
-    <Button size="32" variant="ghost" icon={<Search size={14} aria-hidden/>}
-      onClick={()=>search(true)}>{props.simulation?"查找预期成果":"查找成果"}</Button>
+    <Button size="32" className="cw-find-saved" icon={<Search size={15} aria-hidden/>}
+      onClick={()=>search(true)}>{props.simulation?"查找预期成果":"搜索已存内容"}</Button>
     {searching && <OutputLookup {...props} close={()=>search(false)}/>}
   </>;
 }
 
 function versionLabel(version:OutputVersion,relations:Relations) {
-  const name=relations.expected.get(version.taskId)?.find(item=>item.id===version.outputId)?.name;
-  return (version.outputId.startsWith("@input/")?"自行提供":name || version.outputId)+" · v"+version.version;
+  return outputTitle(version,relations)+" · 第 "+version.version+" 版";
 }
 
 function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationProps & {close:()=>void}) {
@@ -171,11 +220,11 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
   const matches=rows.filter(row=>[row.name,row.task,row.location].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <ModalDialog className="cw-output-lookup" aria-labelledby="output-lookup-title" onDismiss={close}>
     <header className="ef-create-heading">
-      <h2 id="output-lookup-title">{simulation?"查找预期成果":"查找成果"}</h2>
-      <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭查找" onClick={close}><X size={18}/></Button>
+      <h2 id="output-lookup-title">{simulation?"查找预期成果":"搜索已存内容"}</h2>
+      <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭查找" onClick={close}><X size={18} aria-hidden/></Button>
     </header>
-    <p>{simulation?"预期成果说明任务要求，不代表学生已提交。":"选择成果版本，查看所在学习点及实际引用。"}</p>
-    <input type="search" autoFocus aria-label="搜索成果" placeholder="成果名称、任务或学习点" value={query}
+    <p>{simulation?"预期成果说明任务要求，不代表学生已提交。":"选一个版本，在课程树里查看它来自哪项任务，又用在了哪里。"}</p>
+    <input type="search" name="output-search" autoComplete="off" autoFocus aria-label="搜索成果" placeholder="搜索名称、任务或学习点…" value={query}
       onKeyDown={event=>{
         if(event.key!=="Escape" || event.nativeEvent.isComposing)return;
         event.preventDefault();
@@ -215,12 +264,12 @@ export function TaskOutputs({id,relations,map,inspect,issue,focus}:{
     return expected?.length?<small>预期成果 · {expected.map(item=>item.name).join("、")}</small>:null;
   }
   const versions=relations.tasks.get(id)?.versions;
-  if(!versions?.length)return <small>尚无已保留的成果</small>;
+  if(!versions?.length)return <small>还没有保存内容</small>;
   const places=coursePlacements(map);
   return <div className="cr-outputs">{versions.map(version=>{
     const refs=relations.details.filter(link=>link.source.id===version.id || link.target.id===version.id);
     return <details key={version.id} ref={focus?.id===version.id?selected:undefined}>
-      <summary>{versionLabel(version,relations)} · {refs.length?refs.length+" 项引用":"暂无引用"}</summary>
+      <summary>{versionLabel(version,relations)} · {refs.length?refs.length+" 处使用记录":"尚未用在其他任务中"}</summary>
       <small>{version.roundNumber!=null && "第 "+version.roundNumber+" 轮 · "}
         {new Date(version.createdAt).toLocaleString()}</small>
       {refs.map(link=>{
@@ -229,8 +278,8 @@ export function TaskOutputs({id,relations,map,inspect,issue,focus}:{
         const views=incoming?link.sourceViews:link.targetViews;
         const targets=places.filter(place=>views.includes(place.viewId));
         return <div key={JSON.stringify([link.target.id,link.input,link.source.id])}>
-          <p>{incoming?"来源":"用于"} · {relations.tasks.get(other.taskId)?.title} · {versionLabel(other,relations)}</p>
-          <small>{link.input} · {link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</small>
+          <p>{useLabel(link,relations)}</p>
+          <small>{incoming?"来自":"用于"}「{relations.tasks.get(other.taskId)?.title}」 · {link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</small>
           {targets.length!==1 && <p>{targets.length?"请选择学习位置":"暂时无法定位"}</p>}
           {targets.map(place=><button type="button" className="cr-link" key={place.viewId}
             onClick={()=>inspect(place.node.id,place)}>

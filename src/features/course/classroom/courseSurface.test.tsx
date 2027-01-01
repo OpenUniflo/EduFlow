@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider, useSearchParams } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import { relationView, RelationSwitch, useRelationLayer } from "./courseSurface";
+import { outputDisplay, relationView, RelationSwitch, useRelationLayer } from "./courseSurface";
 import type { ClassCourseMap } from "./courseMap";
 
 const map: ClassCourseMap = {
@@ -62,7 +62,7 @@ it("finds an output by its declared name and lets the learner choose its exact p
     });
     const rows = host.querySelectorAll<HTMLButtonElement>("dialog > div button");
     expect(rows).toHaveLength(2);
-    expect(rows[1].textContent).toContain("Report · v3");
+    expect(rows[1].textContent).toContain("Report · 第 3 版");
     act(() => rows[1].click());
     expect(inspect).toHaveBeenCalledWith("p", expect.objectContaining({chapterId: "two"}));
     expect(host.querySelector("dialog")).toBeNull();
@@ -71,4 +71,30 @@ it("finds an output by its declared name and lets the learner choose its exact p
     host.remove();
     router.dispose();
   }
+});
+
+it("uses the exact saved source version on the arrow and skips ambiguous placements", () => {
+  const twoPoints:ClassCourseMap={title:"Course",chapters:[{
+    id:"ch",title:"Section",nodes:[
+      map.chapters[0].nodes[0],
+      {...map.chapters[0].nodes[0],id:"last",tasks:[{id:"b",title:"Conclusion"}]},
+    ],
+  }]};
+  const result={...version,id:"result",outputId:"分析",taskId:"b",version:1};
+  const summary={versions:[{...version,id:"new",version:4},version,result],
+    uses:[{targetId:result.id,sourceId:version.id,input:"answer",basis:"text" as const}]};
+  const inspect=vi.fn(),locate=vi.fn();
+  function display(course:ClassCourseMap){
+    const relations=relationView(course,summary,[definition]);
+    return outputDisplay({map:course,relations,layer:{locate,focus:undefined,output:true,change:vi.fn()},inspect});
+  }
+  const view=display(twoPoints);
+  expect(view.cards.get("a")).toEqual(["Report · 共 2 版"]);
+  const labels=[...view.labels.values()];
+  expect(labels).toHaveLength(1);
+  expect(labels[0].text).toBe("分析用到了Report第 3 版");
+  labels[0].open();
+  expect(locate).toHaveBeenCalledWith(result);
+  expect(inspect).toHaveBeenCalledWith("last",expect.objectContaining({chapterId:"ch"}));
+  expect(display({...twoPoints,chapters:[...twoPoints.chapters,map.chapters[1]]}).labels.size).toBe(0);
 });

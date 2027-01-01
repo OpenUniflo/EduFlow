@@ -55,6 +55,8 @@ type Props = {
   keepTitleOnSelectedCard?: boolean;
   /** Optional editing controls in the same world coordinates as the course cards. */
   editingPlane?: HTMLElement;
+  /** Course annotations share the camera transform without enabling editor framing. */
+  annotationPlane?: HTMLElement;
   nodes: StageNode[];
   chapters?: StageChapter[];
   edges: StageEdge[];
@@ -314,7 +316,7 @@ function makeIconTexture() {
 }
 
 export function TiltedCourseStage({
-  keepTitleOnSelectedCard = false, editingPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
+  keepTitleOnSelectedCard = false, editingPlane, annotationPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
   reducedMotion = false, detailOpen = false, fitKey = "", instantFit = false, externalHoverId = null, rightInset = 0, chapterActionWidth = 0,
   onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady,
   className = "", ref, "aria-label": ariaLabel
@@ -3254,23 +3256,24 @@ export function TiltedCourseStage({
     };
   }, []);
 
+  const overlayPlane = editingPlane ?? annotationPlane;
   useEffect(() => {
     const engine = runtimeRef.current;
-    if (!engine || !editingPlane) return;
-    const plane = new CSS3DObject(editingPlane);
+    if (!engine || !overlayPlane) return;
+    const plane = new CSS3DObject(overlayPlane);
     plane.position.z = 5;
-    editingPlane.style.pointerEvents = "none";
+    overlayPlane.style.pointerEvents = "none";
     engine.cssScene.add(plane);
     // Controls own their gestures. OrbitControls continues to own the blank canvas.
     const stop = (event: Event) => event.stopPropagation();
-    editingPlane.addEventListener("pointerdown", stop);
-    editingPlane.addEventListener("dblclick", stop);
+    overlayPlane.addEventListener("pointerdown", stop);
+    overlayPlane.addEventListener("dblclick", stop);
     return () => {
-      editingPlane.removeEventListener("pointerdown", stop);
-      editingPlane.removeEventListener("dblclick", stop);
+      overlayPlane.removeEventListener("pointerdown", stop);
+      overlayPlane.removeEventListener("dblclick", stop);
       engine.cssScene.remove(plane);
     };
-  }, [editingPlane]);
+  }, [overlayPlane]);
 
   // Keep the imperative engine in sync with React data without rebuilding it.
   useLayoutEffect(() => {

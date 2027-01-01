@@ -4,8 +4,8 @@ import { AnswerFields } from "./AnswerFields";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
-import {AnswerReferenceAlerts, PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {AnswerReferenceAlerts, PracticeOutputs, SelectedInputs, type SavedAnswer} from "./PracticeOutputs";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {PracticeDialog,PracticeConfirmDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import { parsePracticeDraft } from "../practice/practiceDraftStorage";
 import { Link } from "react-router-dom";
@@ -17,7 +17,10 @@ import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import { freezeAnswerWork } from "../practice/answerSelection";
 import type {WorkSelection} from "../practice/linkedAnswer";
 import { assertPreviewUnchanged } from "../practice/practiceCommand";
-import { workFields, buildPracticeResponse, draftFromPracticeResult, practiceWithdrawConfirmation } from "../practice/practiceModel";
+import { BookOpen, NotebookText, Send, Info, PenLine } from "lucide-react";
+import { Button } from "@/shared/ui/Button";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { isLearnerFacingExpectedOutput, workFields, buildPracticeResponse, draftFromPracticeResult, practiceWithdrawConfirmation } from "../practice/practiceModel";
 import { classRequest, statusText } from "./client";
 import type { PracticeDelivery } from "./model";
 import { TaskBrief } from "./PublishPanel";
@@ -25,12 +28,14 @@ import { receiptUrl } from "./receiptLinks";
 import { PracticeLocation, TaskAccessContext, TaskRound } from "./TaskRound";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
-type Draft = {note:string;link:string;linkedWork?:WorkSelection};
+type Draft = {note:string;link:string;linkedWork?:WorkSelection;saved?:SavedAnswer[]};
 type Answer = Extract<AssignmentResponse,{kind:"answer"}>;
 function readDraft(key:string):Draft {
   try {
-    const saved = parsePracticeDraft(JSON.parse(sessionStorage.getItem(key) ?? "null"));
-    if (saved) return {note:saved.note,link:saved.link,linkedWork:saved.linkedWork};
+    const value=JSON.parse(sessionStorage.getItem(key) ?? "null");
+    const draft=parsePracticeDraft(value);
+    if(draft)return {note:draft.note,link:draft.link,linkedWork:draft.linkedWork,
+      saved:Array.isArray(value.saved)?value.saved.filter((row:SavedAnswer)=>typeof row?.id==="string" && typeof row.output==="string"):[]};
   } catch { /* A private tab may disallow storage. */ }
   return {note:"",link:""};
 }
@@ -43,6 +48,13 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const pending = useRef(false);
   const answerForm=useRef<HTMLFormElement>(null);
   const outputs=useRef<HTMLDivElement>(null);
+  const [reading,setReading]=useState<"brief"|"saved">("brief");
+  const [details,setDetails]=useState(false);
+  const [expanded,expand]=useState(false);
+  function openSaved(){
+    setReading("saved");
+    requestAnimationFrame(()=>reveal(outputs.current?.querySelector(".cw-practice-outputs")));
+  }
   const history=useRef<HTMLElement>(null);
   const [emptyAttempt,setEmptyAttempt]=useState(false);
   const [replaceDraft,setReplaceDraft]=useState<Draft>();
@@ -81,7 +93,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     }
   },[checking,busy,editable,d.started,d.latest,replaceDraft]);
   function edit(value:Partial<Draft>) {
-    const next = {...draft,...value};
+    const next = {...draft,saved:undefined,...value};
     setPreview(undefined);
     setDraft(next);
     if(next.note.trim() || next.link.trim() || next.linkedWork)setEmptyAttempt(false);
@@ -159,10 +171,94 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         onClick={()=>setWithdrawId(item.id)}>撤回提交</button>}
     </section>)}
   </section>;
-  return <main className="cw-page"><article className="cw-answer">
+  const expected=isLearnerFacingExpectedOutput(task.expectedOutput)?task.expectedOutput?.trim():undefined;
+  const hasReferences=!!task.outputContract?.references.length;
+  function desk(panel?:ReactNode,save?:ReactNode,saving=false) {
+    const saved=!!panel && reading==="saved";
+    return <div className="cw-desk">
+      <section className="cw-reading">
+        {panel ? <SegmentedControl sliding className="cw-desk-tabs" label="作答参考" value={reading}
+          options={[
+            {value:"brief",label:"任务说明",icon:<BookOpen size={16} aria-hidden/>},
+            {value:"saved",label:hasReferences?"可用内容":"已存笔记",icon:<NotebookText size={16} aria-hidden/>},
+          ]} onChange={setReading}/> : <h2>任务说明</h2>}
+        <div hidden={saved}>
+          <p className="cw-prompt">{task.description}</p>
+          <Button variant="ghost" size="32" className="cw-reading-toggle" aria-expanded={expanded}
+            onClick={()=>expand(!expanded)}>{expanded?"收起资料和自查项":"查看资料和自查项"}</Button>
+          <div className="cw-reading-more" data-expanded={expanded}>
+            <TaskBrief task={task} sources={d.outputSources} selfCheck/>
+          </div>
+        </div>
+        <div hidden={!saved} ref={outputs}>{panel}</div>
+      </section>
+      {!editable ? <section className="cw-writing-side">
+        <h2>{latest?"我的提交":"提交要求"}</h2>
+        {expected && <p>{expected}</p>}
+        {receipts}
+      </section> : !d.started ? <section className="cw-writing-side cw-before-start">
+        <PenLine size={28} aria-hidden/>
+        <h2>我的回答</h2>
+        <p>{expected ? "请提交"+expected : "填写文字或作品链接，交给教师批阅。"}</p>
+        <Button variant="primary" loading={busy} onClick={()=>void act(async()=>{
+          await startDelivery(d);
+          focusAfter.current="answer";
+        })}>开始作答</Button>
+      </section> : <form ref={answerForm} className="cw-writing-side"
+        onSubmit={event=>{
+          event.preventDefault();
+          if(!text){setEmptyAttempt(true);focusAnswer();return;}
+          if(!saving)void act(submit);
+        }}>
+        <AnswerFields draft={draft} busy={busy} edit={edit} desk={{expected,counter:
+          <span role={overflow>0?"alert":undefined} className="cw-answer-length"
+            title="按提交内容计数，包含换行、链接前缀和关联作品说明。">
+            {text.length.toLocaleString("zh-CN")} / 12,000 字符{overflow>0 && "，超出 "+overflow+" 字"}
+          </span>}}/>
+        {emptyAttempt && !text && <p role="alert">请先填写回答或作品链接。</p>}
+        {coursePreviewEnabled && <details className="ef-practice-work" open={draft.linkedWork?true:undefined}>
+          <summary>关联我的作品（可选）</summary>
+          {draft.linkedWork?<div className="ef-practice-linked-work">
+            <strong>{draft.linkedWork.name} · v{draft.linkedWork.revision}</strong>
+            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>更换</button>
+            <button type="button" disabled={busy} onClick={()=>choose()}>取消关联</button>
+          </div>:<div className="ef-practice-work-actions">
+            <button type="button" disabled={busy} onClick={()=>setPicker("create")}>新建工作流并关联</button>
+            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>从我的作品选择</button>
+          </div>}
+        </details>}
+        <AnswerReferenceAlerts missing={invalid} sources={d.outputSources} append={value=>{
+          edit({note:[draft.note,value].filter(Boolean).join("\n")});
+          focusAnswer();
+        }}/>
+        <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
+        {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>inputName(link.input,task)).join("、")}</p>}
+        {hasReferences && reading!=="saved" && <Button variant="secondary" size="32" onClick={openSaved}>选择或核对引用</Button>}
+        <div className="cw-desk-actions">
+          {save}
+          <Button ref={submitButton} type="submit" variant="primary" icon={<Send size={16} aria-hidden/>}
+            className="cw-primary" loading={busy && !preview} disabled={busy || saving || !ready}>
+            {latest?.status==="needs_revision"?"预览并重新提交":"预览并提交"}
+          </Button>
+        </div>
+      </form>}
+    </div>;
+  }
+  return <main className="cw-page cw-answer-page"><article className="cw-answer">
     <PracticeLocation delivery={d} close={close}/>
-    <TaskRound delivery={d} hideStatus={!!latest}/>
-    <h1>{task.title}</h1>
+    <div className="cw-desk-heading">
+      <h1>{task.title}</h1>
+      <TaskRound delivery={d} hideStatus={!!latest}/>
+      <Button size="32" variant="ghost" icon={<Info size={16} aria-hidden/>} aria-label="任务详情"
+        onClick={()=>setDetails(true)}><span>任务详情</span></Button>
+    </div>
+    {details && <PracticeDialog label="任务详情" close={()=>setDetails(false)}>
+      <h2>{task.title}</h2>
+      <p>{d.className} · 题面 v{d.revision}</p>
+      <p>提交文字或作品链接后由教师批阅。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
+      <p>提交内容最多 12,000 字符，包含换行、链接前缀和关联作品说明。自查仅供参考，不影响提交或评分。</p>
+      <Button onClick={()=>setDetails(false)}>关闭</Button>
+    </PracticeDialog>}
     <PracticeBlock delivery={d}/>
     {latest && <section className="cw-card cw-answer-result" aria-label="当前回执">
       <h2>{statusText(latest.status)}</h2>
@@ -173,41 +269,10 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         <p>本次修改只影响新草稿，已交版本及其引用保留在原回执。</p>
       </>}
     </section>}
-    {!editable && receipts}
-    <section className="cw-card"><TaskBrief task={task} sources={d.outputSources}/></section>
-    {editable && (!d.started
-      ? <button className="cw-primary" disabled={busy} onClick={()=>void act(async()=>{
-          await startDelivery(d);
-          focusAfter.current="answer";
-        })}>开始作答</button>
-      : <form ref={answerForm} className="cw-card" onSubmit={event=>{event.preventDefault();void act(submit);}}>
-        <h2>我的回答</h2>
-        <AnswerFields draft={draft} busy={busy} edit={edit}/>
-        {emptyAttempt && !text && <p role="alert">请先填写回答或作品链接，再预览保存。</p>}
-        <p role={overflow>0?"alert":undefined} className="cw-answer-length">{text.length} / 12000 字{overflow>0 && "，超出 "+overflow+" 字"}。按提交内容计数，包含换行、链接前缀「链接：」和关联作品说明。</p>
-        {coursePreviewEnabled && <div className="ef-practice-work">
-          <h3>关联作品（可选）</h3>
-          {draft.linkedWork?<div className="ef-practice-linked-work">
-            <strong>{draft.linkedWork.name} · v{draft.linkedWork.revision}</strong>
-            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>更换</button>
-            <button type="button" disabled={busy} onClick={()=>choose()}>取消关联</button>
-          </div>:<div className="ef-practice-work-actions">
-            <button type="button" disabled={busy} onClick={()=>setPicker("create")}>新建工作流并关联</button>
-            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>从我的作品选择</button>
-          </div>}
-        </div>}
-        <p>至少填写一项。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
-        <AnswerReferenceAlerts missing={invalid} sources={d.outputSources} append={value=>{
-          edit({note:[draft.note,value].filter(Boolean).join("\n")});
-          focusAnswer();
-        }}/>
-        <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
-        {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>inputName(link.input,task)).join("、")}</p>}
-        {!!task.outputContract?.references.length && <button type="button" onClick={()=>reveal(outputs.current?.querySelector(".cw-practice-outputs"))}>选择或核对引用</button>}
-        <button ref={submitButton} className="cw-primary" disabled={busy || !ready}>{latest?.status==="needs_revision"?"重新提交回答":"提交回答"}</button>
-      </form>)}
-    <div ref={outputs}>
-    <PracticeOutputs onMissingAnswer={editable && d.started ? ()=>{setEmptyAttempt(true);focusAnswer();}:undefined}
+    <PracticeOutputs desk={{render:desk,open:openSaved,busy,saved:draft.saved,
+        remember:record=>edit({saved:[record,...(draft.saved??[]).filter(row=>row.output!==record.output)]}),
+        validate:()=>answerForm.current?.reportValidity()??false}}
+      onMissingAnswer={editable && d.started ? ()=>{setEmptyAttempt(true);focusAnswer();}:undefined}
       owner={owner} d={d} linked={linked} onSelect={editable && d.started && !busy && !preview ? (input,item,body)=>{
       if(body.type!=="text") throw Error("请选择文字成果。");
       linked.select(input,item,body);
@@ -215,7 +280,6 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       const value=String(body.value);
       edit({link:draft.link,note:draft.note.includes(value) ? draft.note : [draft.note,value].filter(Boolean).join("\n")});
     } : undefined} answer={text || undefined}/>
-    </div>
     {replaceDraft && editable && <PracticeConfirmDialog native title="替换当前草稿？" kicker={task.title}
       cancelLabel="保留当前草稿" confirmLabel="载入所选回答" onCancel={()=>setReplaceDraft(undefined)}
       onConfirm={()=>{focusAfter.current="answer";edit(replaceDraft);setReplaceDraft(undefined);}}>

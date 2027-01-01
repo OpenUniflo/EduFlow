@@ -1,10 +1,10 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import "./ui.css";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "icon";
 export type ButtonSize = "32" | "40";
 
-export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
+export type ButtonProps = Omit<ComponentPropsWithRef<"button">, "className"> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;

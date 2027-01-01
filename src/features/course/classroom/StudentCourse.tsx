@@ -3,13 +3,14 @@ import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssista
 import { fallbackAssistantContext } from "@/features/assistant/presentationContext";
 import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { archiveHref } from "@/features/archive/model/atlasParams";
+import {Button} from "@/shared/ui/Button";
 import { ClassReadState } from "./ClassReadState";
 import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,outputDisplay,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { learningOrigin } from "@/features/learning/progress/useLearningReturn";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
@@ -157,19 +158,28 @@ export function StudentCourse({ session }: { session: MockSession }) {
   // A route change invalidates the roster before the task itself loads. Carry
   // only the clicked label through that gap, never an old task or its actions.
   const scope = JSON.stringify([owner, deliveryId, mapQuery.data?.revision]);
+  const [lastVisit,setLastVisit]=useState<{scope:string;id:string;search:string}>();
+  const visited=activeId && mapQuery.data && rows.some(row=>row.id===activeId) ? activeId : undefined;
+  useEffect(()=>{
+    if(visited)setLastVisit({scope,id:visited,search:location.search});
+  },[scope,visited,location.search]);
   const [intent, setIntent] = useState<{scope: string; id: string; title: string}>();
   useEffect(() => {
     if (mine.data || mine.error || mapQuery.error) setIntent(undefined);
   }, [mine.data, mine.error, mapQuery.error]);
   const openDelivery = useCallback(
-    (id: string) => {
+    (id: string, resumeFrom?:string) => {
       if (id === activeId || id === opening.current) return;
       opening.current = id;
       const target = mine.data?.deliveries.find(row => row.id === id);
       if (target) setIntent({scope, id, title: practiceHeading(target)});
       setParams(
         (previous) => {
-          const next = courseParams(previous);
+          const next = courseParams(resumeFrom ? new URLSearchParams(resumeFrom) : previous);
+          if(resumeFrom)for(const key of ["connections","view"]){
+            const value=previous.get(key);
+            if(value)next.set(key,value);else next.delete(key);
+          }
           next.set("task", id);
           if(next.has("receiptId")){
             next.delete("receiptId");
@@ -295,6 +305,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
   }
   const checking=!!(mine.checking || mapQuery.checking);
   const active = scoped.find(row => row.id === requested);
+  const resume=lastVisit?.scope===scope && !activeId && !originalReceipt && !checking
+    ? scoped.find(row=>row.id===lastVisit.id && row.revision===here.revision):undefined;
   const advice=params.has("nextRound");
   const same=!!grant && grant.id===deliveryId && grant.revision===grantedRevision && !!active &&
     byId.get(active.taskId)?.deliveryId===active.id && sameClassTarget(params,grant,active);
@@ -386,6 +398,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             receiptCounts={showPoints && practice.total ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.total,
             } : undefined}
+            displayOutputs={outputView && !issue ? outputDisplay({relations,layer:relationLayer,map:data.map,inspect:inspectPoint}):undefined}
             connections={outputView ? relations.links : undefined} outputCounts={showPoints?relations.counts:undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
@@ -434,6 +447,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
               inspect={inspectPoint} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
             tools={
               <div className="cw-header-actions cw-class-actions">
+                {resume && <Button size="32" className="cw-resume-task" title={resume.title}
+                  onClick={()=>openDelivery(resume.id,lastVisit?.search)}>
+                  {resume.latest && resume.latest.status!=="needs_revision"?"查看作业":resume.started?"继续作答":"返回任务"}
+                </Button>}
                 <label className="cw-class-version">
                   <span>课程版本</span>
                   <select

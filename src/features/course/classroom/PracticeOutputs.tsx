@@ -6,7 +6,9 @@ import {bindRun,type RunBinding} from "../learningPoints/runBinding";
 import {deliveryActions,startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
-import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
+import {BookmarkCheck,BookmarkPlus,RefreshCw} from "lucide-react";
+import {Button} from "@/shared/ui/Button";
 import {resolveRunSources} from "../learningPoints/runSources";
 import {candidates,fieldSchema,inputOperation,matchesSource,selfPort,submissionReferences,type OutputDeclaration,type OutputReference} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,selfInputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
@@ -19,7 +21,17 @@ import "./practiceResponse.css";
 import {taskChoiceTitles} from "./labels";
 
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
+// A local pointer only. The authorized list must still contain this version.
+export type SavedAnswer = {id:string;output:string;sources:Record<string,string>};
 type Props = {
+  desk?: {
+    render(panel?:ReactNode, controls?:ReactNode, pending?:boolean):ReactNode;
+    open():void;
+    validate():boolean;
+    busy:boolean;
+    saved?:SavedAnswer[];
+    remember(record:SavedAnswer):void;
+  };
   sources?:OutputSources;
   onMissingAnswer?():void;
   courseRevision?:string;
@@ -41,7 +53,7 @@ export function AnswerReferenceAlerts({missing,sources,append}:{
 
 export function PracticeOutputs(props:Props) {
   const {owner,d}=props;
-  if(!d.task.outputContract || d.blocked) return null;
+  if(!d.task.outputContract || d.blocked) return props.desk?.render() ?? null;
   return <OutputPanel key={JSON.stringify([owner,d.id,d.releaseId,deliveryActions(d).viewOnly])} {...props}/>;
 }
 
@@ -67,7 +79,7 @@ function SourceLinks({d,sources,courseRevision,link}:Pick<Props,"d"|"sources"|"c
     <li key={JSON.stringify([target.to,target.outputId])}><SourceLink {...target}/></li>)}</ul>;
 }
 
-function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,workflowId,runs=[],onSelect,linked,onMissingAnswer}:Props) {
+function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,workflowId,runs=[],onSelect,linked,onMissingAnswer,desk}:Props) {
   const {task,releaseId}=d;
   const contract=task.outputContract!;
   const retry=usePendingOutputs(owner,d.id,releaseId);
@@ -177,8 +189,11 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
       body:preview.body,run:preview.run,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
     if(!d.started&&!d.platform) await startDelivery(d);
-    await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
+    const receipt=await classRequest<{id:string}>("save-output",scope,{releaseId,requestId:preview.requestId,
       outputId:preview.output.id,body:preview.body,run:preview.run,sources:preview.sources,confirmed:true});
+    if(mounted.current && desk && receipt?.id && preview.body.value===answer){
+      desk.remember({id:receipt.id,output:preview.output.id,sources:preview.sources??{}});
+    }
     await retry.change(preview.requestId);
     versions.reload();show(undefined);report("成果版本已保存到本课程的个人空间。本次保存不提交作业。");
   }
@@ -198,7 +213,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     const select=selectInput.current;
     if (!mounted.current || !select) return;
     if(await select(input,item,body)===false)return;
-    report("已选用 v"+item.version+"，后续新版本不会自动替换。");
+    report("已选用第 "+item.version+" 版，后续新版本不会自动替换。");
   }
   function row(item:OutputVersion,input?:string) {
     const selected=input && linked && Object.prototype.hasOwnProperty.call(linked.selected,input)
@@ -211,8 +226,9 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       <button type="button" disabled={pending} onClick={event=>{
         opener.current=event.currentTarget;
         void perform(async()=>{show(undefined);show({version:item,...await read(item)});});
-      }}>查看 v{item.version} · {new Date(item.created_at).toLocaleString()}</button>
-      {input && onSelect && !readOnly && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+      }}>{desk ? <>第 {item.version} 版 <small>{new Date(item.created_at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}</small></> :
+        <>查看 v{item.version} · {new Date(item.created_at).toLocaleString()}</>}</button>
+      {input && onSelect && !readOnly && <button type="button" disabled={pending || !!desk && selected?.id===item.id} onClick={()=>void perform(async()=>{
         if(!replacing) return selectVersion(input,item);
         compare(undefined);
         const [current,candidate]=await Promise.all([
@@ -220,7 +236,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
           read(item),
         ]);
         compare({input,current:{version:selected,body:current.body},candidate:{version:item,body:candidate.body}});
-      })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : "选用此版"}</button>}
+      })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : desk && selected?.id===item.id ? "已选用" : "选用此版"}</button>}
       {input && onSelect && !readOnly && reviewing && <OutputComparison sources={sources} task={task} change={change} pending={pending}
         cancel={()=>compare(undefined)} confirm={()=>void perform(()=>selectVersion(input,item))}/>}
       {!readOnly && (!input || item.output_id===selfPort(input)) && <button type="button" disabled={pending}
@@ -245,17 +261,43 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
   const missingSource=!readOnly && contract.references.some(link=>!link.allowSelf && !Object.prototype.hasOwnProperty.call(linked?.selected??{},link.input) && !list.some(item=>
     matchesSource(link,item,d.id)));
   const previewPanel=preview && <section ref={viewer} tabIndex={-1} className="cw-output-preview" aria-label="成果预览">
-      <h3>{preview.output?.name ?? "已保存成果 v"+preview.version?.version}</h3>
+      <h3>{preview.output?.name ?? (desk ? "已存内容 · 第 "+preview.version?.version+" 版" : "已保存成果 v"+preview.version?.version)}</h3>
       {savingRun && <p>来源案例 · {caseName(savingRun.caseId)} · {new Date(savingRun.generatedAt).toLocaleString()}
         {missingRun && " · 本机练习记录已移除，确认后将保存上次选定的内容。"}</p>}
       <pre className="cw-answer-text">{outputText(preview.body.value)}</pre>
       {preview.sources && Object.keys(preview.sources).length>0 && <p>同时记录来源字段 · {Object.keys(preview.sources).map(key=>preview.sourceVersions?.[key] ? key+" · v"+preview.sourceVersions[key] : key).join("、")}</p>}
-      {preview.trace && <OutputHistory trace={preview.trace}/>}
+      {preview.trace && (!desk || !!preview.trace.length) && <OutputHistory trace={preview.trace}/>}
       {preview.output && <><p>确认后将此版本保存到本课程的个人空间。请先检查内容，不要包含密码或私密数据。</p>
         <button type="button" disabled={pending} onClick={()=>void perform(save)}>确认保存到云端</button></>}
       <button type="button" disabled={pending} onClick={closePreview}>关闭预览</button>
     </section>;
-  return <section tabIndex={-1} className="cw-card cw-practice-outputs" aria-label="个人成果版本">
+  function saveButton(output:OutputDeclaration) {
+    const use=outputUse(output);
+    const match=desk?.saved?.find(item=>item.output===output.id && sameInput(item.sources,use.sources));
+    const version=match && list.find(item=>item.id===match.id && item.delivery_id===d.id && item.output_id===output.id);
+    const queued=desk && retry.items.some(item=>item.outputId===output.id);
+    const open=(event:React.MouseEvent<HTMLButtonElement>)=>{
+      if(queued){desk?.open();return;}
+      opener.current=event.currentTarget;
+      if(version){
+        desk?.open();
+        void perform(async()=>show({version,...await read(version)}));
+        return;
+      }
+      if(!answer && task.mode==="instruction" && onMissingAnswer){onMissingAnswer();return;}
+      if(desk && !desk.validate())return;
+      void perform(()=>prepare(output));
+    };
+    if(!desk)return <button type="button" disabled={pending || !use.allowed} onClick={open}>预览并保存 · {output.name}</button>;
+    const Icon=version?BookmarkCheck:BookmarkPlus;
+    return <Button key={output.id} variant="ghost" className="cw-desk-save" aria-live="polite" disabled={pending || desk.busy || (!queued && !version && (!use.allowed || !!match && (!versions.data || versions.checking)))}
+      icon={<Icon size={19} aria-hidden/>} onClick={open}>
+      <span>{queued?"核对保存结果":version?"查看第 "+version.version+" 版":"存为"+output.name}
+        <small>{queued?output.name:version?"已保存，作业未交":"留给后面的任务用"}</small>
+      </span>
+    </Button>;
+  }
+  const panel=<section tabIndex={-1} className="cw-card cw-practice-outputs" aria-label="个人成果版本">
     {removing && <PracticeConfirmDialog native title={"version" in removing ? "撤销成果版本" : "移除本机记录"}
       kicker={task.title} cancelLabel="取消" confirmLabel={"version" in removing ? "确认撤销" : "确认移除"}
       busy={pending} onCancel={()=>setRemoving(undefined)}
@@ -279,12 +321,13 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       {error && <p role="alert">{error}</p>}
     </PracticeConfirmDialog>}
     {readOnly && d.latest && !!contract.references.length && <p>本次交件的引用可在回执中核对。修改个人版本不会改变已交内容。</p>}
-    {!!((!readOnly && contract.references.length) || contract.outputs.length) && <button type="button" disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
+    {!!((!readOnly && contract.references.length) || contract.outputs.length) && <Button size="32" variant="ghost"
+      icon={<RefreshCw size={14} aria-hidden/>} disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
       compare(undefined);
       if(preview?.version) show(undefined);
       fail("");report("");
       refresh(value=>value+1);
-    }}>刷新成果版本</button>}
+    }}>{desk?"刷新已存内容":"刷新成果版本"}</Button>}
     {!versions.data && !versions.error && <p role="status">正在读取成果版本…</p>}
     {versions.data && (missingLocal || missingSource) && <p>
       若有仅保存在其他设备上的成果，请在原设备确认并保存到云端，再刷新成果版本。
@@ -312,10 +355,10 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
             done();versions.reload();report("已保存自行提供的版本，请核对后选用。");
           })}/>}
         {unavailable && <p role="alert">原引用 v{selected.version} 已不在可用版本中，请取消引用后重新选择。</p>}
-        {linked && selected && <p>已选 {outputName(selected,sources)} · v{selected.version}
+        {linked && selected && <p className="cw-reference-choice">已选 {outputName(selected,sources)} · 第 {selected.version} 版
           {onSelect && <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);report("");fail("");show(undefined);}}>取消引用</button>}</p>}
         {items.map(o=><div key={o.id}>
-          <strong>{outputName(o,sources)}</strong>
+          {(!desk || selected?.id!==o.id) && <strong>{outputName(o,sources)}</strong>}
           {row(o,link.input)}
         </div>)}
         {versions.data && !selected && !items.length && <p>{link.allowSelf?"可自行提供，也可以从来源实践保存成果。":link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
@@ -323,7 +366,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
           <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
       </div>;
     })}
-    {!!contract.outputs.length && <h3>个人成果版本</h3>}
+    {!desk && !!contract.outputs.length && <h3>个人成果版本</h3>}
     {!readOnly && runs.length>0 && contract.outputs.some(o=>o.type!=="workflow") && <label>选择运行
       <select value={savingRun?.runId ?? run?.runId} disabled={pending} onChange={e=>{chooseRun(e.target.value);show(undefined);}}>
         {missingRun && <option value={savingRun.runId} disabled>{caseName(savingRun.caseId)} · 待同步快照</option>}
@@ -334,12 +377,10 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     {contract.outputs.map(output=>{
       const use=outputUse(output);
       return <div key={output.id}>
-        {readOnly ? <strong>{output.name}</strong> : <button type="button" disabled={pending || !use.allowed} onClick={event=>{
-          if(!answer && task.mode==="instruction" && onMissingAnswer){onMissingAnswer();return;}
-          opener.current=event.currentTarget;
-          void perform(()=>prepare(output));
-        }}>预览并保存 · {output.name}</button>}
-        {!readOnly && preview?.output?.id===output.id && previewPanel}
+        {readOnly || desk ? <strong>{output.name}</strong> : saveButton(output)}
+        {desk && versions.data && !list.some(o=>o.delivery_id===d.id && o.output_id===output.id) &&
+          <p>还没有保存过。{!readOnly && "写好回答后可以在作答区保存，供后面的任务使用。"}</p>}
+        {!desk && !readOnly && preview?.output?.id===output.id && previewPanel}
         {!readOnly && !use.allowed && <p role="status">保存前需核对本次实际使用的输入 · {[...use.missing.map(m=>inputName(m.input,task)),...use.unexpected].join("、")}</p>}
         {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}
       </div>;
@@ -348,6 +389,21 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     {!readOnly && message && <p role="status">{message}</p>}
     {(error || versions.error) && <p role="alert">{error || versions.error}</p>}
   </section>;
+  if(!desk)return panel;
+  const controls=!readOnly && <>
+    {contract.outputs.map(saveButton)}
+    {error && !preview?.output && !removing && <p role="alert">{error}</p>}
+    {preview?.output && <PracticeConfirmDialog native title={"存为"+preview.output.name+"？"} kicker={task.title}
+      cancelLabel="返回修改" confirmLabel="确认保存" busy={pending} onCancel={closePreview}
+      onConfirm={()=>void perform(save)}>
+      <p>这份内容会保存在本课程，供以后使用。保存不会把作业交给教师。</p>
+      <pre className="cw-answer-text">{outputText(preview.body.value)}</pre>
+      {preview.sources && Object.keys(preview.sources).length>0 &&
+        <p>同时保存来源信息 · {Object.keys(preview.sources).map(key=>inputName(key,task)).join("、")}</p>}
+      {error && <p role="alert">{error}</p>}
+    </PracticeConfirmDialog>}
+  </>;
+  return desk.render(panel,controls,pending);
 }
 
 export function SelectedInputs({selected,definitionOnly=false,task,sources}:{selected:SelectedOutputs;definitionOnly?:boolean;task?:PracticeTask;sources?:OutputSources}) {
@@ -358,7 +414,7 @@ export function SelectedInputs({selected,definitionOnly=false,task,sources}:{sel
   </section>;
   return <section><h3>以下引用内容也将提交给教师</h3>
     {Object.entries(selected).map(([field,item])=><details key={field}>
-      <summary>{inputName(field,task)} · {outputName(item.version,sources)} · v{item.version.version}</summary>
+      <summary>{inputName(field,task)} · {outputName(item.version,sources)} · 第 {item.version.version} 版</summary>
       <pre className="cw-answer-text">{outputText(item.body.value)}</pre>
     </details>)}
   </section>;
@@ -367,7 +423,7 @@ export function SelectedInputs({selected,definitionOnly=false,task,sources}:{sel
 function OutputHistory({trace}:{trace:TraceRow[]}) {
   const nodes=new Map(trace.map(item=>[item.id,item]));
   const relations=trace.filter(item=>item.source_id && nodes.has(item.source_id));
-  if(!relations.length) return <p>没有可核对的上游记录。</p>;
+  if(!relations.length) return <p>没有可查看的来源记录。</p>;
   return <section><h3>成果来源 · {nodes.size} 个版本</h3>
     <ol>{Array.from(nodes.values()).map(node=><li key={node.id}>{node.title} · v{node.version}
       {relations.filter(edge=>edge.id===node.id).map(edge=>{

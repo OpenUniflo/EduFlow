@@ -181,3 +181,41 @@ it("moves focus only after both course and task access checks finish",async()=>{
     vi.unstubAllGlobals();
   }
 });
+
+it("preserves text when adding and removing a link and keeps invalid links flagged until fixed", async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const delivery={id:"links",releaseId:"r",started:true,history:[],latest:null,
+    task:{id:"t",title:"Sample",mode:"instruction",courseId:"c"}} as unknown as PracticeDelivery;
+  const fill=(field:HTMLTextAreaElement|HTMLInputElement,value:string)=>act(()=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),"value")!.set!.call(field,value);
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  try {
+    await act(async()=>root.render(<MemoryRouter><AnswerTask owner="owner" d={delivery} close={()=>{}}/></MemoryRouter>));
+    const text=host.querySelector("textarea")!;
+    fill(text,"My draft");
+    const toggle=host.querySelector<HTMLButtonElement>(".cw-desk-toolbar button")!;
+    act(()=>toggle.click());
+    const url=host.querySelector<HTMLInputElement>('input[type="url"]')!;
+    fill(url,"broken");
+    act(()=>{url.checkValidity();});
+    fill(url,"broken again");
+    expect(url.getAttribute("aria-invalid")).toBe("true");
+    fill(url,"https://example.org/");
+    expect(url.getAttribute("aria-invalid")).toBe("false");
+    act(()=>host.querySelector<HTMLButtonElement>('[aria-label="移除作品链接"]')!.click());
+    expect(document.activeElement).toBe(toggle);
+    expect(url.value).toBe("");
+    expect(host.querySelector("textarea")).toBe(text);
+    expect(text.value).toBe("My draft");
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    await act(async()=>root.unmount());
+    host.remove();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});

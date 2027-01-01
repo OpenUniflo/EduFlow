@@ -93,7 +93,7 @@ it("opens private practice only at an authorized sample placement and keeps deli
     expect(independentPlatformPractice(source,session.userId,task.courseId,"v5",task.id)?.read()?.note).toBe("private note");
     expect(independentPlatformPractice(source,session.userId,task.courseId,"v5",task.id,"submitted")).toBeUndefined();
     expect(independentPlatformPractice(undefined,session.userId,task.courseId,"v5",task.id)).toBeUndefined();
-    expect(button("提交回答")).toBeUndefined();
+    expect(button("预览并提交")).toBeUndefined();
     granted=false;
     await visit(url("a"));
     expect(input()).toBeNull();
@@ -104,14 +104,14 @@ it("opens private practice only at an authorized sample placement and keeps deli
     await visit(url("b"));
     await act(async()=>vi.dynamicImportSettled());
     expect(input().value).toBe("");
-    expect(button("提交回答")?.disabled).toBe(true);
+    expect(button("预览并提交")?.disabled).toBe(true);
     fill("formal answer");
-    await click("提交回答");
+    await click("预览并提交");
     await click("返回修改");
     expect(input().value).toBe("formal answer");
     expect(mock.write).not.toHaveBeenCalled();
     mock.write.mockResolvedValue({id:"receipt"});
-    await click("提交回答");
+    await click("预览并提交");
     await click("确认提交");
     await act(async () => { await vi.waitFor(() => expect(mock.write).toHaveBeenCalledTimes(1)); });
     expect(mock.write.mock.calls[0][2]).toMatchObject({releaseId:"published",artifact:{response:{kind:"answer",text:"formal answer"}}});
