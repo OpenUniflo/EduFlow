@@ -4,6 +4,10 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { SubmittedWorkRoute } from "./SubmittedWorkRoute";
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
+import { RoundContext } from "./TaskRound";
+import { SubmissionHistory } from "./SubmissionHistory";
+import type { PracticeDelivery } from "./model";
 
 const { read } = vi.hoisted(() => ({read: vi.fn()}));
 vi.mock("./client", () => ({useClassData: read, statusText: (value:string) => value}));
@@ -79,6 +83,46 @@ it("refuses a stale explicit run even for a valid answer receipt",async()=>{
     expect(host.textContent).not.toContain("Confidential answer");
     expect(host.querySelector("output")?.textContent).toContain("run=stale");
   }finally{
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("treats reopening a receipt after cancelling draft replacement as a new gesture", async()=>{
+  const reuse=vi.fn();
+  vi.stubGlobal("scrollBy",vi.fn());
+  const submission={id:"old",delivery_id:"new",created_at:"2026-01-01",withdrawn_at:"2026-01-02",
+    status:"submitted",response:{text:"Past answer"}};
+  const delivery={id:"new",releaseId:"release",started:true,history:[submission],
+    task:{title:"Sample",mode:"instruction"}} as unknown as PracticeDelivery;
+  read.mockImplementation((action)=>({data:action==="my-receipts"?{receipts:[]}:
+    {submission,releaseId:"release",versions:[submission],revision:1,task:delivery.task}}));
+  function Flow(){
+    const id=new URLSearchParams(useLocation().search).get("receipt");
+    const acceptBack=useActivationGuard(id);
+    return <RoundContext.Provider value={{items:[],open:vi.fn(),acceptBack}}>
+      {id?<SubmittedWorkRoute owner="user" expectedDelivery="new" submissionId={id}/>:
+        <SubmissionHistory owner="user" d={delivery} onReuse={reuse} onWithdraw={vi.fn()}/>}
+    </RoundContext.Provider>;
+  }
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const click=async(selector:string,x:number)=>{
+    const event=new MouseEvent("click",{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:100,button:0});
+    Object.defineProperty(event,"timeStamp",{value:performance.now()});
+    await act(async()=>{host.querySelector(selector)!.dispatchEvent(event);});
+  };
+  try {
+    await act(async()=>root.render(<MemoryRouter><Flow/></MemoryRouter>));
+    for(let turn=1;turn<=2;turn++){
+      await click(".cw-attempt-link",300);
+      await click(".cw-receipt-tools button",740);
+      expect(window.scrollBy).toHaveBeenCalledTimes(turn);
+      expect(reuse).toHaveBeenCalledTimes(turn);
+      expect(reuse).toHaveBeenLastCalledWith("old");
+    }
+  } finally {
     await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }

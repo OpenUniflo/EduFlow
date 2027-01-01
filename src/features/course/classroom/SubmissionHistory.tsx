@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, type RefObject} from "react";
+import {useContext, useLayoutEffect, useRef, type RefObject} from "react";
 import {Link, useLocation} from "react-router-dom";
 import {ChevronRight, CircleAlert, CircleCheck, Clock3, ReceiptText, RotateCcw, Undo2} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
@@ -6,6 +6,7 @@ import {useActivationGuard} from "@/shared/ui/useActivationGuard";
 import {statusText} from "./client";
 import type {PracticeDelivery, PracticeSubmission} from "./model";
 import {deliveryActions} from "./practiceCommands";
+import {RoundContext} from "./TaskRound";
 import {receiptUrl} from "./receiptLinks";
 import "./submissionHistory.css";
 
@@ -36,6 +37,7 @@ export function SubmissionHistory({owner,d,historyRef,busy,onReuse,onWithdraw,wi
 }){
   const list=useRef<HTMLOListElement>(null);
   const {key}=useLocation();
+  const round=useContext(RoundContext);
   const activate=useActivationGuard();
   const actions=deliveryActions(d);
   const reusable=onReuse && d.started && actions.canStart;
@@ -64,7 +66,9 @@ export function SubmissionHistory({owner,d,historyRef,busy,onReuse,onWithdraw,wi
             state={{fromReceiptButton:true,receiptOrigin:"task",historyKey:key,canReuse:!!reusable}}
             onClick={event=>{
               if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;
-              if(!activate(event)){event.preventDefault();return;}
+              // Opening a row starts a new gesture in the same navigation
+              // slot. A previous return must not swallow the next draft tap.
+              if(!(round?.acceptBack??activate)(event)){event.preventDefault();return;}
               origin={key,owner,delivery:d.id,release:d.releaseId,id:item.id,top:event.currentTarget.getBoundingClientRect().top};
             }}>
             <ReceiptText size={18} aria-hidden/>
