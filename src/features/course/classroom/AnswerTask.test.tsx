@@ -169,11 +169,19 @@ it("moves focus only after both course and task access checks finish",async()=>{
     await act(async()=>Array.from(host.querySelectorAll("button")).find(b=>b.textContent==="开始作答")!.click());
     expect(send).toHaveBeenCalledOnce();
     await show(true,true,true);
+    expect(host.querySelector(".cw-before-start button[aria-busy=true]:disabled")).toBeTruthy();
+    expect(host.querySelector("textarea")).toBeNull();
     expect(document.activeElement).not.toBe(host.querySelector("textarea"));
     await show(true,true,false);
+    expect(host.querySelector("textarea")).toBeNull();
     expect(document.activeElement).not.toBe(host.querySelector("textarea"));
     await show(true,false,false);
-    expect(document.activeElement).toBe(host.querySelector("textarea"));
+    const field=host.querySelector("textarea");
+    expect(field).toBeTruthy();
+    expect(document.activeElement).toBe(field);
+    await show(true,true,true);
+    expect(host.querySelector("textarea")).toBe(field);
+    expect(document.activeElement).toBe(field);
   } finally {
     await act(async()=>root.unmount());
     host.remove();

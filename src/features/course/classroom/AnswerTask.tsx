@@ -58,6 +58,10 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const [emptyAttempt,setEmptyAttempt]=useState(false);
   const [replaceDraft,setReplaceDraft]=useState<Draft>();
   const checking=useContext(TaskAccessContext);
+  // A newly started form cannot take input while either access check is
+  // pending. Keep an existing editor mounted during background rechecks.
+  const [opened,setOpened]=useState(false);
+  const opening=!opened && (busy || checking);
   const focusAfter=useRef<"answer"|"receipt"|null>(null);
   function reveal(target?:HTMLElement|null){
     target?.focus({preventScroll:true});
@@ -83,6 +87,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const ready=linked.actions.canSubmit && !!text && overflow<=0 && !invalid.length;
   useLayoutEffect(()=>{
     if(checking || busy || replaceDraft)return;
+    if(answerForm.current)setOpened(true);
     if(focusAfter.current==="answer" && answerForm.current){
       focusAfter.current=null;
       focusAnswer();
@@ -195,11 +200,11 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         <h2>{latest?"我的提交":"提交要求"}</h2>
         {expected && <p>{expected}</p>}
         {receipts}
-      </section> : !d.started ? <section className="cw-writing-side cw-before-start">
+      </section> : !d.started || opening ? <section className="cw-writing-side cw-before-start">
         <PenLine size={28} aria-hidden/>
         <h2>我的回答</h2>
         <p>{expected ? "请提交"+expected : "填写文字或作品链接，交给教师批阅。"}</p>
-        <Button variant="primary" loading={busy} onClick={()=>void act(async()=>{
+        <Button variant="primary" loading={busy || checking} onClick={()=>void act(async()=>{
           await startDelivery(d);
           focusAfter.current="answer";
         })}>开始作答</Button>
