@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {Link} from "react-router-dom";
+import {TeachingHeader} from "../classroom/TeachingHeader";
 import type {ClassTextDraft,ClassTextGrant,CourseAuthoringDraftRepository} from "./CourseAuthoringDraftRepository";
 
 export type ClassTextScope={
@@ -32,8 +32,7 @@ export function ClassTextEditor({courseId,scope,store}:{
     }finally{setBusy(false);}
   }
   return <main className="cw-page">
-    <Link to="/teaching">返回教学管理</Link>
-    <h1>{scope.draft.title}</h1>
+    <TeachingHeader title={scope.draft.title}/>
     <p role="status">临时维护 · {scope.editable?"可修改课内文字":"只读"} · 草稿第 {revision} 版</p>
     <p>许可截止于 <time dateTime={scope.grant.expiresAt}>{new Date(scope.grant.expiresAt).toLocaleString("zh-CN")}</time>。仅显示获准的学习点。</p>
     {error && <p role="alert">{error}</p>}

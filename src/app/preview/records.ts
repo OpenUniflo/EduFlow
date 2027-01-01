@@ -24,7 +24,7 @@ export function records(room:Classroom,q:URLSearchParams):RecordsResponse{
     type:"practice",id:"classwork:"+r.id,occurredAt:r.time,title:r.title,courseId:r.courseId,courseTitle:r.course,
     status:classSubmissionRecordStatus(r.status,!!r.withdrawnAt),meta:{activity:activityScope(r.courseId,r.taskId,r.classId),
       attemptNumber:r.attempt,roundNumber:r.roundNumber,className:r.className,taskRevision:r.revision,withdrawnAt:r.withdrawnAt??undefined},
-    links:[{to:receiptUrl(r.delivery,r.id),kind:"classwork",label:"打开回执",state:{receiptOrigin:"records"}}],
+    links:[{to:receiptUrl(r.delivery,r.id),kind:"classwork",label:"查看提交详情",state:{receiptOrigin:"records"}}],
   })).sort(compareRecordEventsDesc);
   const courses=new Map<string,RecordsResponse["courses"][number]>();
   for(const e of events)if(e.courseId && e.courseTitle){

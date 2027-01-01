@@ -1,7 +1,7 @@
 import { Button } from "@/shared/ui/Button";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ChevronLeft, Plus, Users, X } from "lucide-react";
+import { TeachingHeader } from "./TeachingHeader";
+import { Plus, Users, X } from "lucide-react";
 import { readFailureMessage } from "@/shared/api/apiClient";
 import { classRequest, useClassData } from "./client";
 import { ClassReissuePanel } from "./PublishPanel";
@@ -160,22 +160,12 @@ export default function ClassesPage() {
   }, [data, editing]);
   return (
     <main className="cw-page ct-classes">
-      <Link className="cw-back" to="/teaching">
-        <ChevronLeft size={16} />
-        教学管理
-      </Link>
-      <header>
-        <h1>班级管理</h1>
+      <TeachingHeader title="班级管理">
         {!editing && (
-          <button
-            className="cw-primary"
-            onClick={() => edit({ id: "", name: "", students: [] })}
-          >
-            <Plus size={17} />
-            新建班级
-          </button>
+          <Button variant="primary" icon={<Plus size={16} aria-hidden/>}
+            onClick={()=>edit({id:"",name:"",students:[]})}>新建班级</Button>
         )}
-      </header>
+      </TeachingHeader>
       {!editing && result && <section className="cw-card">
         <p role="status">已保存「{result.group.name}」，新增 {result.added.length} 人。保存班级不会自动补发。</p>
         {result.group.students.length>0 && <button onClick={()=>showReissue(true)}>选择历史补发范围</button>}

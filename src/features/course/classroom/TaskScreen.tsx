@@ -13,7 +13,7 @@ export function TaskScreen({task, context, tools, work, receipt, footer, preview
     context={context} badge={preview ? "教师只读预览" : undefined} tools={tools}
     inspectorTitle="任务与评估" inspector={<TaskBrief task={task} showDescription={false} showSubmission={showSubmission} sources={sources}/>}
     stage={<><ObjectShellSection title="任务说明"><p>{task.description}</p></ObjectShellSection>
-      {receipt && <ObjectShellSection title="提交回执">{receipt}</ObjectShellSection>}
+      {receipt && <ObjectShellSection title="提交情况">{receipt}</ObjectShellSection>}
       {work && <ObjectShellSection title="我的提交草稿">{work}</ObjectShellSection>}</>}
     footer={footer} />;
 }

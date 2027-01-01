@@ -8,7 +8,8 @@ import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
-import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { TeachingHeader } from "./TeachingHeader";
+import { ChevronRight, FileText } from "lucide-react";
 import { statusText, useClassData } from "./client";
 import { type ClassSubmission as Submission, type ClassReview } from "./SubmittedWorkflow";
 import { RunSummary } from "./FrozenRunViewer";
@@ -29,7 +30,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
   const target=reviewDestination(query);
   if(target.kind==="redirect")return <Navigate replace to={{pathname:"/teaching/submissions",search:target.search}}/>;
   if(target.kind==="history")return <main className="cw-page cw-roster">
-    <Link className="cw-back" to="/teaching/submissions"><ChevronLeft size={16}/>班级提交</Link>
+    <TeachingHeader to="/teaching/submissions" back="班级提交"/>
     <HistoricalReview key={JSON.stringify([owner,target.attemptId])} attemptId={target.attemptId}/>
   </main>;
   return <ClassSubmissions key={owner} owner={owner}/>;
@@ -73,13 +74,11 @@ function ClassSubmissions({owner}:{owner:string}) {
       roundId={preview.roundId} revision={preview.version} close={()=>setPreview(undefined)} />;
   return (
     <main className="cw-page cw-roster">
-      <Link className="cw-back" to={query.get("course") ? "/teaching/courses/"+query.get("course")+"?"+new URLSearchParams({task:query.get("task") ?? "",node:query.get("node") ?? ""}) : "/teaching"}>
-        <ChevronLeft size={16} />
-        {query.get("course") ? "返回课程" : "教学管理"}
-      </Link>
-      <header className="cw-roster-head"><div>{group && <small>{group.courseTitle} / 班级提交</small>}<h1>{group ? group.taskTitle + " · 作业汇总" : "班级提交"}</h1></div>
+      <TeachingHeader to={query.get("course") ? "/teaching/courses/"+query.get("course")+"?"+new URLSearchParams({task:query.get("task") ?? "",node:query.get("node") ?? ""}) : "/teaching"}
+        back={query.get("course")?"课程":"教学管理"} context={group ? group.courseTitle+" / 班级提交" : undefined}
+        title={group ? group.taskTitle+" · 作业汇总" : "班级提交"}>
        {group && <label>班级与发布轮次<select aria-label="发布轮次" value={group.id} onChange={e=>chooseGroup(e.target.value)}>{inCourse.filter(g=>g.taskId===group.taskId).map(g=><option key={g.id} value={g.id}>{g.className} · 第 {g.roundNumber} 轮 · v{g.revision}</option>)}</select></label>}
-      </header>
+      </TeachingHeader>
       {!groups ? (
         <Notice error={error} />
       ) : !group ? (
@@ -174,7 +173,7 @@ function Roster({ group, owner, onPreview }: { owner:string; group: PracticeGrou
             对比两份提交
           </Link>
         ) : (
-          <button disabled title="选择两份提交，或在回执中对比同一学生的历史版本">对比所选提交（{selected.length}/2）</button>
+          <button disabled title="选择两份提交，或在提交详情中对比同一学生的历史版本">对比所选提交（{selected.length}/2）</button>
         )}
       </header>
 
@@ -224,7 +223,7 @@ function Roster({ group, owner, onPreview }: { owner:string; group: PracticeGrou
               .map((r) => {
                 const s = r.latest;
                 const to=s && teacherSubmissionUrl(s.id,s.work,new URLSearchParams({...Object.fromEntries(query),group:group.id}));
-                const label=s?.review?.canGrade?"批阅":"打开回执";
+                const label=s?.review?.canGrade?"批阅":"查看详情";
                 return (
                   <tr key={s?.id??r.id}>
                     <td>
@@ -292,7 +291,7 @@ export function ComparePage() {
   const a = left.data && !("audit" in left.data) ? left.data : undefined,
     b = right.data && !("audit" in right.data) ? right.data : undefined;
   if ((left.data && "audit" in left.data)||(right.data && "audit" in right.data))
-    return <main className="cw-page"><Link className="cw-back" to={back}><ChevronLeft size={16} aria-hidden/>返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
+    return <main className="cw-page"><TeachingHeader to={back} back="班级提交"/><p>提交已撤回，无法对比。</p></main>;
   if(query.has("group") && !scope.data)return <Notice error={scope.error}/>;
   const comparable =
     a &&
@@ -317,15 +316,11 @@ export function ComparePage() {
   const sample=caseId===null?samples[0]:samples.find(c=>c.id===caseId);
   return (
     <main className="cw-page">
-      <Link className="cw-back" to={back}>
-        <ChevronLeft size={16} />
-        班级提交
-      </Link>
-      <h1>{comparable && a.studentId===b.studentId ? "同一学生的版本对比":"对比学生提交"}</h1>
+      <TeachingHeader to={back} back="班级提交" title={comparable && a.studentId===b.studentId ? "同一学生的版本对比":"对比学生提交"}/>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
       ) : !comparable || (caseId!==null && !sample) ? (
-        <p role="alert">指定轮次、回执或测试案例不可对比。</p>
+        <p role="alert">指定轮次、提交或测试案例不可对比。</p>
       ) : (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact || a.submission.selectedResults || b.submission.selectedResults) ? (
         <section className="cw-grid cw-review-compare" aria-label="作品对比">{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;

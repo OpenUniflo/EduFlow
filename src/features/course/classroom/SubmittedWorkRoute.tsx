@@ -1,4 +1,6 @@
-import { ArrowLeft } from "lucide-react";
+import { draftFromReceipt, SubmissionStatus } from "./SubmissionHistory";
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
+import { ArrowLeft, BookOpen, ChevronDown, FileText, MessageSquareText, RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
@@ -70,8 +72,10 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const backLabel = fromPoint?"返回学习点":teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "works" ? "返回作品" : origin === "records" || entry?.historyOnly ? "返回记录" : "返回任务";
   const delivery = expectedDelivery ?? entry?.submission.delivery_id;
   const round = useContext(RoundContext);
-  function back(event?: React.MouseEvent) {
-    if (round?.acceptBack && !round.acceptBack(event)) return;
+  const guard=useActivationGuard(submissionId);
+  function back(event?: React.MouseEvent, before?:()=>void) {
+    if (!(round?.acceptBack??guard)(event))return;
+    before?.();
     if(fromPoint){
       const next=new URLSearchParams(query);
       for(const key of ["task","receipt","run"])next.delete(key);
@@ -131,7 +135,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       }}/>
   </> : undefined;
   const withdrawal=!teacher && entry && !entry.historyOnly && practiceLifecycle().canWithdraw(entry.submission) ?
-    <div><button type="button" disabled={busy} onClick={()=>{setProblem("");confirm(true);}}>撤回提交</button>
+    <div><Button variant="ghost" size="32" disabled={busy} onClick={()=>{setProblem("");confirm(true);}}>撤回提交</Button>
       {confirming && <PracticeConfirmDialog native {...practiceWithdrawConfirmation()}
         cancelLabel="保留提交" confirmLabel="确认撤回" busy={busy}
         onCancel={()=>confirm(false)} onConfirm={async()=>{
@@ -156,26 +160,67 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const artifact=entry?.submission.artifact;
   if ((entry?.submission.response || entry?.submission.selectedResults) && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
     const {task,submission,student,revision} = entry;
-    return <main className="cw-page"><article className="cw-answer cw-work-receipt">
-      <Button icon={<ArrowLeft size={16} />} onClick={back}>{backLabel}</Button>
-      {(versions ?? entry.versions).length > 1 &&
-        <SubmissionVersionSelect teacher={teacher} entry={entry} taskVersions={versions} onVersion={openVersion}/>}
-      <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
-      <h1>{task.title}</h1>
-      {entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> :
-        <details className="cw-brief"><summary>查看任务要求</summary><TaskBrief task={task} sources={entry.outputSources}/></details>}
-      {teacher && !acknowledged && <ReviewState review={entry.review}/>}
-      <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : teacher ? reviewStatusLabel(submission.status,entry.review,statusText(submission.status)) : statusText(submission.status)}</h2>
-      {withdrawal}
-      <SubmittedInputs entry={entry}/>
-      {submission.selectedResults?<SelectedResults task={task} receipt={submission.selectedResults}/>:<><p className="cw-answer-text">{submission.response?.text}</p><LinkedWorkDetails work={submission.response?.linkedWork}/></>}
-      {!teacher && <ReviewFeedback feedback={{criterionReview:submission.criterionReview}}/>}
-      {grade ?? (submission.feedback && <p>教师评语 · {submission.feedback}</p>)}
-    </article></main>;
+    const choices=versions??entry.versions;
+    const attempt=current?.attempt ?? entry.versions.length-entry.versions.findIndex(v=>v.id===submission.id);
+    const reuse=!teacher && !entry.historyOnly && submission.response && location.state?.canReuse &&
+      location.state?.fromReceiptButton && draftFromReceipt(owner,submission.delivery_id,entry.releaseId,location.state.historyKey);
+    const reviewed=!!grade || !!submission.feedback || !!submission.criterionReview?.length;
+    const showVersion=choices.length>1;
+    return <main className="cw-page cw-receipt-page">
+      <article className="cw-work-receipt">
+        <div className="cw-receipt-nav">
+          <Button icon={<ArrowLeft size={16} aria-hidden/>} onClick={back}>{backLabel}</Button>
+          <span>提交详情</span>
+        </div>
+        <div className="cw-receipt-heading">
+          <h1>{task.title}</h1>
+          <SubmissionStatus item={submission} label={teacher ? reviewStatusLabel(submission.status,entry.review,statusText(submission.status)) : undefined}/>
+          {showVersion && <SubmissionVersionSelect compact teacher={teacher} entry={entry} taskVersions={versions} onVersion={openVersion}/>}
+        </div>
+        <div className="cw-receipt-meta">
+          {!showVersion && attempt>0 && attempt<=entry.versions.length && <span>第 {attempt} 次提交</span>}
+          <time dateTime={submission.created_at}>{new Date(submission.created_at).toLocaleString()}</time>
+          {entry.roundNumber && <span>第 {entry.roundNumber} 轮</span>}
+          <span>题面 v{revision}</span><span>{student}</span>
+        </div>
+        {entry.historyOnly && <p role="status">课程访问权限已到期，仅显示个人提交和评价。</p>}
+        {teacher && !acknowledged && <ReviewState review={entry.review}/>}
+        <div className="cw-receipt-sheet">
+          <div className="cw-receipt-columns" data-review={reviewed}>
+            <section className="cw-receipt-answer">
+              <div className="cw-receipt-tools">
+                <h2><FileText size={18} aria-hidden/>本次回答</h2>
+                {reuse && <Button size="32" icon={<RotateCcw size={14} aria-hidden/>}
+                  onClick={e=>back(e,()=>reuse(submission.id))}>用作草稿</Button>}
+                {withdrawal}
+              </div>
+              <SubmittedInputs entry={entry}/>
+              {submission.selectedResults?<SelectedResults task={task} receipt={submission.selectedResults}/>:<>
+                {submission.response?.text && <p className="cw-answer-text">{submission.response.text}</p>}
+                <LinkedWorkDetails work={submission.response?.linkedWork}/>
+              </>}
+              {submission.withdrawn_at && <div className="cw-receipt-note"><Undo2 size={16} aria-hidden/>
+                这次提交已撤回，教师不会批阅这份回答。</div>}
+            </section>
+            {reviewed && <section className="cw-receipt-feedback">
+              <h2><MessageSquareText size={18} aria-hidden/>{teacher && entry.review?.canGrade?"批阅回答":"教师反馈"}</h2>
+              {grade ?? <>
+                {submission.feedback && <p className="cw-answer-text">{submission.feedback}</p>}
+                <ReviewFeedback feedback={{criterionReview:submission.criterionReview}}/>
+              </>}
+            </section>}
+          </div>
+          {!entry.historyOnly && <details className="cw-receipt-brief">
+            <summary><BookOpen size={17} aria-hidden/>当时的任务要求<ChevronDown size={16} aria-hidden/></summary>
+            <div><TaskBrief receipt task={task} sources={entry.outputSources} showSubmission={task.mode!=="instruction"}/></div>
+          </details>}
+        </div>
+      </article>
+    </main>;
   }
   if (!entry || (!run && !artifact) || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
     const error = result.error ?? (entry ? "此提交不属于当前任务或缺少作品快照。" : "");
-    return <ClassReadState title={teacher?"批阅详情":"提交回执"} loading="正在读取提交…" error={error}
+    return <ClassReadState title={teacher?"批阅详情":"提交详情"} loading="正在读取提交…" error={error}
       backLabel={backLabel} onBack={back} onRetry={result.reload}/>;
   }
 

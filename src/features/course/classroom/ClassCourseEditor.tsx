@@ -25,7 +25,7 @@ import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateRef
 import { draftPracticeNotice } from "./practicePresentation";
 import {PracticeActions} from "./PracticeActions";
 import {Button} from "@/shared/ui/Button";
-import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck,ChevronRight,SquarePen,Unlink,Plus,Link2} from "lucide-react"
+import {BookOpen,Copy,RefreshCw,Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck,ChevronRight,SquarePen,Unlink,Plus,Link2} from "lucide-react"
 import {Modal} from "./RatingStudio"
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {type MilestoneLink,courseLocation,RelationSwitch,relationView,selectPlacement,TaskChain,useRelationLayer} from "./courseSurface";
@@ -269,8 +269,12 @@ function Editor({
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = placement?.node ?? nodes.find((n) => n.id === node);
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
+  const [original,setOriginal]=useState<string>();
   const [copySource,setCopySource]=useState<string>();
   const reference=draft.pointReferences?.[node];
+  // Issued positions retain their lesson and coverage IDs when forked.
+  // Only a newly added class position exists entirely in the draft.
+  const basePosition=platform || base.curriculumCoverages.some(p=>p.nodeId===node);
   const pendingSource=(id:string)=>!draft.pointReferences?.[id]?.revisionId &&
     !draft.addedKnowledgeCandidates.some(c=>c.id===id);
   const legacy=(platform || !!owned.data?.learningPoints) && pendingSource(node) &&
@@ -296,7 +300,7 @@ function Editor({
       const notes={...draft.learningNotes};
       delete notes[node];
       const bound={...draft,learningNotes:notes,pointReferences:{...draft.pointReferences,[node]:current}};
-      const next=!platform?updateReferencedPoint(draft,node,current,copyId)
+      const next=!basePosition?updateReferencedPoint(draft,node,current,copyId)
         : reference ? upgradePinnedReference(draft,node,current)
         : copyId ? editPlatformPoint(bound,runtime,node,draft.learningNotes?.[node]??"",copyId) : bound;
       if(await commit(next)){
@@ -316,7 +320,7 @@ function Editor({
   }
   async function forkPoint(text:string,id:string,seconds:number|null,paths:NonNullable<CourseAuthoringDraftState["microPaths"]>){
     if (!reference || busy || copySource!==node) return false;
-    const next=setReadingRequirement(platform?editPlatformPoint(draft,runtime,node,text,id):copyReferencedPoint(draft,node,id,text),id,seconds);
+    const next=setReadingRequirement(basePosition?editPlatformPoint(draft,runtime,node,text,id):copyReferencedPoint(draft,node,id,text),id,seconds);
     const copied=attachCopyPaths(next,id,paths);
     if(!await commit(platform && paths.length?editCourseMicro(next,id,copied.microPaths!):copied))return false;
     setCopySource(undefined);
@@ -586,7 +590,7 @@ function Editor({
             onClick={() => {
               if(!missingSource || unsaved){setPublish(true);return;}
               inspect(missingSource.nodeId);
-              fail("这门课有学习点尚未固定来源。请先核对旧版来源，保存后再发布。");
+              fail("发布前，请先确认这个学习点使用的原文。");
             }}
           >
             <Send size={16}/>{platformPublished || classEdition ? "发布更新" : "发布课程"}
@@ -610,7 +614,7 @@ function Editor({
       <header>{renderTools()}</header>
       <article className="cw-card"><small>只读模拟 · 已保存草稿 v{plan.revision}</small>
         <h1>{plan.title}</h1><p>{plan.goal}</p>
-        <p role="status">旧版学习点来源尚待核对。请由课程作者确认后再模拟学习、练习和评价。</p>
+        <p role="status">请由课程作者确认学习点原文后，再预览学习和练习。</p>
         <ol>{plan.chapters.map((title,i)=><li key={i}>{title}</li>)}</ol>
         {plan.questions.map((item,i)=><section key={i}><h2>{item.title}</h2><p>{item.description}</p></section>)}
       </article></main>;
@@ -823,15 +827,28 @@ function Editor({
     detail = (
       <>
         <h2>{selected.title}</h2>
-        <h3>{reference?"原有内容":"学习内容"}</h3>
+        <div className="cw-reading-heading">
+          <h3>学习内容</h3>
+          {reference && <PracticeActions key={node} label="更多学习内容操作" disabled={busy}>
+            <button onClick={()=>setOriginal(node)}><BookOpen size={16} aria-hidden/>查看原文</button>
+            <button disabled={unsaved} onClick={checkSource}><RefreshCw size={16} aria-hidden/>检查内容更新</button>
+            <button disabled={unsaved} onClick={()=>{fail("");setCopySource(node);}}><Copy size={16} aria-hidden/>创建副本并编辑</button>
+          </PracticeActions>}
+        </div>
         <p className="ct-read">{(reference?.description??selected.content) || "尚无学习内容。"}</p>
-        {reference && <><button disabled={busy || !!pendingMicro} onClick={()=>{fail("");setCopySource(node);}}>创建副本并修改原文</button>
-          {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
-        {(reference || legacy) && <button disabled={busy || unsaved} onClick={checkSource}>
-          {legacy?"核对旧版来源":"检查原点更新"}</button>}
-        {legacy ? <p>此位置尚未固定来源。请先核对原文，再追加内容或创建副本。</p> :
-        <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea readOnly={busy} value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
-        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(editPointBodies(draft,{[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>}
+        {reference?.supplement && <div className="cw-supplement"><strong>本课补充</strong><p className="ct-read">{reference.supplement}</p></div>}
+        {legacy ? <Button variant="ghost" icon={<SquarePen size={16} aria-hidden/>} disabled={busy || unsaved}
+          onClick={checkSource}>确认原文后编辑</Button> :
+          <details key={selected.id+"-content"} className="cw-point-writing" open={buffers[node]!==undefined||undefined}>
+            <summary>{reference && !reference.supplement?<Plus size={16} aria-hidden/>:<SquarePen size={16} aria-hidden/>}
+              {reference?(reference.supplement?"编辑本课补充":"添加本课补充"):"编辑学习内容"}</summary>
+            <label>{reference?"本课补充":"学习内容"}<textarea readOnly={busy} value={notes}
+              onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
+            <Button disabled={busy || notes===savedNotes} onClick={e=>{
+              const form=e.currentTarget.closest("details");
+              void commit(editPointBodies(draft,{[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}});
+            }}>{reference?"保存补充":"保存学习内容"}</Button>
+          </details>}
         {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
           <><label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
             disabled={busy || (!selected.content.trim() && !draft.requiredReadings?.includes(node))}
@@ -1111,20 +1128,25 @@ function Editor({
         }}
         nodeDetail={detail} panelHeading={panelHeading} panelFooter={panelFooter}
       />
+      {original===node && reference && <Modal title={"学习点原文 · "+reference.title} close={()=>setOriginal(undefined)}>
+        <p className="ct-read">{reference.description}</p>
+      </Modal>}
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
         <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={node} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
           cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>
       </Modal>}
-      {current && <Modal title="核对学习点修订" close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
+      {current && <Modal title={legacy?"确认学习点原文":"检查内容更新"} close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
         <button disabled={busy} onClick={()=>setReviewSource(undefined)}>取消</button>
         {current.revisionId!==reference?.revisionId && <button className="rf-primary" disabled={busy || unsaved} onClick={acceptSource}>
-          {needsCopy?"创建独立副本":legacy?"确认引用":"升级本课引用"}</button>}
+          {needsCopy?"创建独立副本":legacy?"确认使用原文":"更新到本课草稿"}</button>}
       </>}>
-        <h3>本课当前正文</h3><p className="ct-read">{reference?.description??selected?.content}</p>
-        <h3>来源最新修订 · {current.title}</h3><p className="ct-read">{current.description}</p>
-        <p>{current.revisionId===reference?.revisionId?"已引用最新修订。":needsCopy
-          ?"旧正文与当前来源不一致。保留旧正文并创建副本，学习进度不与原点互认。"
-          :"确认后将在草稿中固定所示修订和基础小练习，保留本课补充内容和关联任务。已发布版本及学生历史记录不变。"}</p>
+        {current.revisionId===reference?.revisionId ? <p>本课已使用最新原文。</p> : <>
+          <h3>当前原文</h3><p className="ct-read">{reference?.description??selected?.content}</p>
+          <h3>最新原文 · {current.title}</h3><p className="ct-read">{current.description}</p>
+          <p>{needsCopy
+            ?"当前内容与原文不同。创建独立副本可保留当前内容，学习进度与原学习点分开记录。"
+            :"确认后，草稿将使用这版原文和基础小练习。本课补充、关联任务和已发布的课程不变。"}</p>
+        </>}
         {error && <p role="alert">{error}</p>}
       </Modal>}
       {leave&&<Modal title="保留未保存的修改？" close={()=>leaving(false)} footer={<>

@@ -1,3 +1,4 @@
+import { prepareSampleDraft } from "@/demo/preview/classroom/edition";
 import { installPreviewTransport } from "@/shared/api/previewTransport";
 import { bindSampleSession, getBrowserNavigation } from "@/app/services/applicationServices";
 import { Classroom, SampleError } from "./classroom";
@@ -9,6 +10,7 @@ export function installClassroomPreview(){
   const stored=sessionStorage.getItem(classroomKey);
   const remember=(data:Classroom["data"])=>sessionStorage.setItem(classroomKey,JSON.stringify(data));
   const room=new Classroom(stored?JSON.parse(stored):undefined,remember);
+  if(stored)room.data.books.forEach(prepareSampleDraft);
   remember(room.data);
   bindSampleSession(actor=>room.changeAccount(actor));
   // Hashing a frozen result is async. Serialize writes and never apply a queued

@@ -148,12 +148,27 @@ function sampleHistory(book:Book) {
   return {editions,submissions};
 }
 
+// Older sample sessions also need the revision used when the course was
+// authored. Keep the base positions, existing edits and issued editions intact.
+export function prepareSampleDraft({source,draft}:Book) {
+  if(!draft || source.course.id!==sampleClassCourse.course.id)return;
+  const state=draft.state;
+  const refs=state.pointReferences??={};
+  for(const {nodeId} of source.curriculumCoverages){
+    if(refs[nodeId] || state.learningNotes?.[nodeId]!==undefined ||
+      !draft.previewRuntime.curriculumCoverages.some(p=>p.nodeId===nodeId))continue;
+    const original=sampleGraph.revisions.find(r=>r.nodeId===nodeId && r.version===1);
+    if(original)refs[nodeId]={title:original.title,description:original.description,revisionId:original.id,supplement:""};
+  }
+}
+
 export function newWorkspace():Workspace {
   const state=emptyCourseAuthoringDraft(sampleClassCourse.course.id);
   state.requiredReadings=["table","proportion"];
   state.readingSeconds={table:5,proportion:5};
   const book:Book={source:sampleClassCourse,plan:structuredClone(samplePlan),
     draft:{revision:3,updatedAt:new Date().toISOString(),previewRuntime:sampleClassCourse,state}};
+  prepareSampleDraft(book);
   const choices=Object.fromEntries(sampleClassCourse.assignments.map(t=>[t.id,book.plan.required[t.id]??true]));
   const history=sampleHistory(book);
   const edition=issue(book,classroom,choices,history.editions,crypto.randomUUID(),"new-round");

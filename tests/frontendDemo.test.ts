@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { Classroom, type Actor } from "@/app/preview/classroom";
 import { respond } from "@/app/preview/respond";
+import { editPointBodies, upgradePinnedReference, type PointReference } from "@/features/course/learningPoints/reference";
+import { editPlatformPoint } from "@/features/course/learningPoints/platformReferences";
+import { applyCourseAuthoringDraft } from "@/features/course/authoring/courseAuthoringDraft";
 import { project } from "@/demo/preview/classroom/edition";
 import { portablePackage } from "@/features/workflow/domain/v2/workflowPackage";
 import { selectedSubmission } from "@/features/course/practice/resultDelivery";
@@ -17,6 +20,34 @@ function request(room: Classroom, action: string, body?: object, id = "") {
 }
 
 describe("signed-in classroom preview", () => {
+  it("pins existing sample positions and keeps supplements, tasks and issued versions independent", () => {
+    const room = new Classroom();
+    room.changeAccount(account("teacher"));
+    const book = room.data.books[0];
+    const state = book.draft!.state;
+    const issued = structuredClone(room.data.editions);
+    expect(book.source.curriculumCoverages).toHaveLength(6);
+    expect(state.pointReferences?.quality.revisionId).toBe("quality-v1");
+    const {reference} = request(room,"reusable-knowledge",undefined,"quality") as {reference:PointReference};
+    const next = upgradePinnedReference(editPointBodies(state,{quality:"本课补充"}),"quality",reference);
+    expect(next.pointReferences.quality).toMatchObject({revisionId:"quality-v2",supplement:"本课补充"});
+    const copied = editPlatformPoint(next,book.source,"notes","本课正文","draft-notes");
+    const runtime = applyCourseAuthoringDraft(book.source,copied);
+    const ids = runtime.curriculumCoverages.map(c=>c.nodeId);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids).not.toContain("notes");
+    expect(runtime.curriculumCoverages.find(p=>p.nodeId==="draft-notes")?.lessonId).toBe("lesson-notes");
+    expect(runtime.assignmentCoverages.find(t=>t.assignmentId==="compare")?.nodeId).toBe("draft-notes");
+    expect(room.data.editions).toEqual(issued);
+    const paths = (revision:string) => respond(room,new URL("/api/learner?resource=classwork&action=reusable-knowledge&id=notes&copyRevision="+revision,
+      "https://example.test"),"GET",{},vi.fn());
+    expect(paths("notes-v1")).toMatchObject({paths:[{knowledgeId:"notes"}]});
+    expect(()=>paths("other")).toThrow();
+    room.changeAccount(account("student"));
+    expect(()=>paths("notes-v1")).toThrow();
+  });
+
   it("keeps one course with independent releases, original questions and reviewed attempts after reload", () => {
     const room = new Classroom(JSON.parse(JSON.stringify(new Classroom().data)));
     room.changeAccount(account("student"));

@@ -1,3 +1,4 @@
+import { SubmissionHistory } from "./SubmissionHistory";
 import { ClassReadState } from "./ClassReadState";
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
@@ -466,29 +467,7 @@ function TaskWorkspace({
                   {d.latest.work?"查看已交工作流":"查看提交"}
                 </button>
               )}
-              <h3>提交历史 · {history.length} 次</h3>
-              <ul className="cw-list cw-submission-history">
-                {history.map((item, index) => (
-                  <li key={item.id} className={item.withdrawn_at ? "is-withdrawn" : ""}>
-                    <span>
-                      <strong>第 {history.length - index} 次 · {submissionStatusText(item)}</strong>
-                      <small>{new Date(item.created_at).toLocaleString()} · {item.metrics?.runs == null ? "工作流作品" : item.metrics.runs+" 次运行"}</small>
-                    </span>
-                    <span className="cw-submission-actions">
-                      <button onClick={() => navigate(receiptUrl(d.id, item.id), {state:{receiptOrigin:"task",fromReceiptButton:true}})}>查看</button>
-                      {deliveryActions(d).canWithdraw(item) && (
-                        <button
-                          className="cw-danger"
-                          disabled={Boolean(withdrawingId)}
-                          onClick={() => setWithdrawCandidateId(item.id)}
-                        >
-                          撤回
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <SubmissionHistory owner={owner} d={d} busy={Boolean(withdrawingId)} onWithdraw={setWithdrawCandidateId}/>
             </>
           )}
         work={mutable && (

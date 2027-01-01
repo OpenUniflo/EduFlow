@@ -101,6 +101,9 @@ it("keeps withdrawn receipts readable and withdraws the selected older receipt, 
     expect(host.querySelector("textarea")).toBeNull();
     expect(host.querySelectorAll("a")).toHaveLength(3);
     expect(host.querySelectorAll("a")[1].textContent).toContain("第 2 次");
+    expect(Array.from(host.querySelectorAll(".cw-attempts .cw-attempt-status"),el=>el.getAttribute("data-status")))
+      .toEqual(["accepted","needs_revision","withdrawn"]);
+    expect(host.textContent).not.toContain("用作草稿");
     const actions=Array.from(host.querySelectorAll("button")).filter(b=>b.textContent==="撤回提交");
     expect(actions).toHaveLength(2);
     await act(async()=>actions[1].click());

@@ -663,14 +663,14 @@ function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;it
       state={{returnTo}} onClick={onReceipt}><History size={14} aria-hidden/>提交记录</Link>
     {!task && item.withdrawnAttemptId && coursePreviewEnabled && <Link className="ef-works-receipt" data-works-focus={`withdrawn:${target}`}
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId,attemptId:item.withdrawnAttemptId})}
-      state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 打开回执</Link>}
+      state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 查看提交详情</Link>}
     {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt" data-works-focus={`current:${target}`}
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId})}
       state={{returnTo}} onClick={onReceipt}>进入当前任务</Link>}
     {task?.delivery && task.receiptId && (
       <Link className="ef-works-receipt" data-works-focus={`receipt:${target}`} to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
-        aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}打开回执`}>
-        {task.withdrawnAt ? "上次提交已撤回 · " : ""}打开回执
+        aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}查看提交详情`}>
+        {task.withdrawnAt ? "上次提交已撤回 · " : ""}查看提交详情
       </Link>
     )}
     </footer>

@@ -27,16 +27,23 @@ const tasks = [
   ["conclusion","report","撰写分析结论","结合记录和检查结果，写出结论及其适用范围。","分析结论"],
 ];
 
+// The published class still uses the first text. Teachers can compare it
+// with an independently revised library entry before adopting it.
+const revisedQuality = points[2][3]+" 缺失的数据请标为未填写，并单独统计。";
 export const sampleGraph: KnowledgeGraph = {
   nodes: points.map(([id,title,,description]) => ({
-    id, title, description, type:"conceptual", scope:"global", status:"active", currentRevisionId:id+"-v1",
+    id, title, description:id==="quality"?revisedQuality:description, type:"conceptual", scope:"global", status:"active",
+    currentRevisionId:id==="quality"?"quality-v2":id+"-v1",
     provenance:[{sourceType:"manual",sourceId:id}], masteryCriteria:["能用问卷数据说明"+title+"的方法。"],
     createdAt:time, updatedAt:time,
   })),
-  revisions:points.map(([nodeId,title,,description])=>({
-    id:nodeId+"-v1",nodeId,title,description,version:1,type:"conceptual",createdAt:time,createdBy:author,
+  revisions:[...points.map(([nodeId,title,,description])=>({
+    id:nodeId+"-v1",nodeId,title,description,version:1,type:"conceptual" as const,createdAt:time,createdBy:author,
     masteryCriteria:["能用问卷数据说明"+title+"的方法。"],
-  })),
+  })),{
+    id:"quality-v2",nodeId:"quality",title:points[2][1],description:revisedQuality,version:2,type:"conceptual",
+    createdAt:"2026-09-02T00:00:00Z",createdBy:author,masteryCriteria:["能用问卷数据说明数据质量的方法。"],
+  }],
   edges:[...[
     ["notes","scope","记录数据时需要明确样本范围"],["notes","quality","用原始记录检查数据质量"],
     ["quality","table","整理表格时检查缺失值"],["proportion","scope","计算占比时要确认分母的范围"],

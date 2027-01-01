@@ -185,7 +185,7 @@ export function AuthoringClosed({roleLost,recheck=false}:{roleLost:boolean;reche
     <section>
       <p role="alert">{roleLost?"你已没有课程管理权限，请返回首页。":"当前已无权编辑此课程，请返回教学管理。"}</p>
       <div className="cw-row">
-        <a className="cw-back" href={roleLost?"/":"/teaching"}>{roleLost?"返回首页":"返回教学管理"}</a>
+        <a className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--40" href={roleLost?"/":"/teaching"}>{roleLost?"返回首页":"返回教学管理"}</a>
         {recheck && <Button variant="primary" onClick={()=>window.location.reload()}>重新核对权限</Button>}
       </div>
     </section>
@@ -197,6 +197,6 @@ export function AuthoringClosed({roleLost,recheck=false}:{roleLost:boolean;reche
 function AccessPause({state,retry}:{state:State;retry:()=>void}){
   return <ModalDialog className="cw-dialog cw-card cw-author-check" onDismiss={()=>{}} aria-label="核对课程编辑权限">
       <p role="alert">{state==="archived"?"课程已归档，请从教学管理恢复为草稿后再编辑。":"暂时无法核对课程编辑权限。本页保留了你的修改，请恢复连接后重试。"}</p>
-      <footer><a href="/teaching">返回教学管理</a><button className="cw-primary" onClick={retry}>重新核对</button></footer>
+      <footer><a className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--40" href="/teaching">返回教学管理</a><button className="cw-primary" onClick={retry}>重新核对</button></footer>
   </ModalDialog>;
 }

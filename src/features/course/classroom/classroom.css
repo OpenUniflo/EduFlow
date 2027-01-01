@@ -657,8 +657,8 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-page.cw-review-page { max-width:none; padding:12px 20px 88px; }
 .cw-review-heading h1 { margin:5px 0 2px; font-size:var(--fs-20); }
 .cw-review-heading small,.cw-snapshot header small { color:var(--muted); }
-.cw-page a.cw-back,.cw-roster .cw-table a,.cw-review-page .cw-history a { text-decoration:none; }
-.cw-page a.cw-back:hover,.cw-roster .cw-table a:hover,.cw-review-page .cw-history a:hover { text-decoration:underline; }
+.cw-roster .cw-table a,.cw-review-page .cw-history a { text-decoration:none; }
+.cw-roster .cw-table a:hover,.cw-review-page .cw-history a:hover { text-decoration:underline; }
 .cw-review-page .cw-history { margin:6px 0; }
 .cw-snapshot { position:relative; inset:auto; width:100%; max-width:none; max-height:none; margin:8px 0; padding:0; box-sizing:border-box; border:0; color:var(--ink); background:transparent; }
 .cw-snapshot > header { padding:10px 12px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-12); }
@@ -678,8 +678,8 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-metrics dd { margin:4px 0 0;font-weight:650; }
 .cw-roster-counts { background:var(--surface);border:1px solid var(--line);border-radius:var(--r-12);padding:18px 0; }
 .cw-roster nav.ef-ui-seg { display: flex; width: fit-content; flex-wrap: wrap; margin-block: var(--sp-12); }
-.cw-roster-head h1 { margin:5px 0; }
-.cw-roster-head small,.cw-grading summary small { color:var(--muted); }
+.cw-teaching-header h1 { margin:5px 0; }
+.cw-teaching-header small,.cw-grading summary small { color:var(--muted); }
 .cw-roster .cw-table thead { background:transparent;color:var(--muted);font-size:var(--fs-12); }
 .cw-roster .cw-table table { margin:6px 0; }
 .cw-page :is(.cw-reference,.cw-other-filters,.cw-grading) > summary { cursor:pointer; padding:8px 0; }
@@ -718,11 +718,6 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 
 .cw-task-work-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; }
 .cw-task-work-actions small { color:var(--muted); }
-.cw-submission-history li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.cw-submission-history li > span:first-child { display:grid; gap:2px; min-width:0; }
-.cw-submission-history li.is-withdrawn strong { color:var(--muted); }
-.cw-submission-actions { display:flex; align-items:center; gap:4px; flex:none; }
-.cw-submission-actions button { min-height:28px; background:transparent; border:0; color:var(--brand-ink); font-size:var(--fs-13); }
 .cw-danger { color:var(--danger) !important; }
 .cw-work-picker { width:min(680px,100%); }
 .cw-work-picker > .ef-practice-work-search { margin-block: var(--sp-12); }
@@ -745,8 +740,8 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   box-sizing: border-box;
 }
 .ct-classes .cw-form textarea { resize: vertical; }
-.cw-roster .cw-roster-head h1,.cw-roster label{overflow-wrap:anywhere}
-.cw-roster .cw-roster-head label,.cw-roster .cw-card .ct-status-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font-size:var(--fs-13);color:var(--ink-2);margin-block:8px}
+.cw-roster .cw-teaching-header h1,.cw-roster label{overflow-wrap:anywhere}
+.cw-roster .cw-teaching-header label,.cw-roster .cw-card .ct-status-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font-size:var(--fs-13);color:var(--ink-2);margin-block:8px}
 .cw-roster .cw-card .ct-status-filter select{width:auto;min-width:130px}
 .cw-roster .cw-card details{margin-block:12px;padding:12px;background:var(--page);border-radius:var(--r-8)}
 .cw-roster .cw-card details summary,.cw-roster .cw-other-filters summary{font-size:var(--fs-13);font-weight:var(--fw-600);text-decoration:none;color:var(--brand-ink);cursor:pointer}
@@ -773,8 +768,8 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-roster .ct-submissions tr th{grid-row:span 2}
 .cw-roster .ct-submissions tr .cw-mobile-usage{display:block;margin-top:6px}
 .cw-roster .cw-roster-counts>div{padding:0 10px;min-width:0}
-.cw-roster .cw-roster-head{align-items:stretch;flex-direction:column}
-.cw-roster .cw-roster-head label,.cw-roster .cw-roster-head select{width:100%}
+.cw-roster .cw-teaching-header{align-items:stretch;flex-direction:column}
+.cw-roster .cw-teaching-header label,.cw-roster .cw-teaching-header select{width:100%}
 }
 @media(prefers-reduced-motion:no-preference){
 .ct-classes .cw-grid .cw-class{transition:translate var(--dur-fast),border-color var(--dur-fast)}
@@ -853,4 +848,24 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
     color: var(--brand-ink);
     text-decoration: none;
   }
+}
+
+
+.cw-page header.cw-teaching-header {
+  gap:var(--sp-16);
+  justify-content:flex-start;
+  margin-block-end:var(--sp-24);
+}
+.cw-teaching-header > div { flex:1; min-width:0; }
+.cw-teaching-header > div > h1 { margin:0; overflow-wrap:anywhere; }
+.cw-teaching-header > div > small { color:var(--muted); }
+.cw-page .cw-teaching-header > a.ef-ui-btn { color:var(--ink-2); text-decoration:none; }
+.cw-page .cw-teaching-header > a.ef-ui-btn:hover { color:var(--brand-ink); background:var(--brand-soft); }
+.cw-page .cw-teaching-header :is(label,select) { max-width:100%; }
+@media(max-width:800px){
+  .cw-page header.cw-teaching-header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--sp-12); }
+  .cw-teaching-header > a { grid-column:1/-1; justify-self:start; }
+  .cw-teaching-header :is(a,button,select) { min-height:44px; }
+  .cw-roster .cw-teaching-header > div,.cw-teaching-header > label { grid-column:1/-1; }
+  .cw-page:has(> .cw-teaching-header) { padding:var(--sp-20) var(--sp-16) calc(var(--ef-mobile-nav-clearance, 0px) + var(--sp-40)); }
 }

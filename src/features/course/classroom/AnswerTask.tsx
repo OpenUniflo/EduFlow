@@ -8,7 +8,7 @@ import {AnswerReferenceAlerts, PracticeOutputs, SelectedInputs, type SaveWithAns
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {PracticeDialog,PracticeConfirmDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import { parsePracticeDraft } from "../practice/practiceDraftStorage";
-import { Link } from "react-router-dom";
+import { SubmissionHistory, SubmissionStatus } from "./SubmissionHistory";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import type { AssignmentResponse } from "@/shared/learning/assignmentAttempt";
@@ -17,14 +17,13 @@ import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import { freezeAnswerWork } from "../practice/answerSelection";
 import type {WorkSelection} from "../practice/linkedAnswer";
 import { assertPreviewUnchanged } from "../practice/practiceCommand";
-import { BookOpen, NotebookText, Send, PenLine, ChevronRight, ReceiptText, FolderOpen, Plus } from "lucide-react";
+import { BookOpen, NotebookText, Send, PenLine, FolderOpen, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { isLearnerFacingExpectedOutput, workFields, buildPracticeResponse, draftFromPracticeResult, practiceWithdrawConfirmation } from "../practice/practiceModel";
 import { classRequest, statusText } from "./client";
 import type { PracticeDelivery } from "./model";
 import { TaskBrief } from "./PublishPanel";
-import { receiptUrl } from "./receiptLinks";
 import { PracticeLocation, RoundContext, TaskAccessContext, TaskRound } from "./TaskRound";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
@@ -57,7 +56,8 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   }
   const history=useRef<HTMLElement>(null);
   const [emptyAttempt,setEmptyAttempt]=useState(false);
-  const [replaceDraft,setReplaceDraft]=useState<Draft>();
+  const [replaceDraft,setReplaceDraft]=useState<{value:Draft; attempt:number}>();
+  const [restored,setRestored]=useState<number>();
   const checking=useContext(TaskAccessContext);
   // A newly started form cannot take input while either access check is
   // pending. Keep an existing editor mounted during background rechecks.
@@ -99,6 +99,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     }
   },[checking,busy,editable,d.started,d.latest,replaceDraft]);
   function edit(value:Partial<Draft>) {
+    setRestored(undefined);
     const next = {...draft,saved:undefined,...value};
     setPreview(undefined);
     setDraft(next);
@@ -166,33 +167,27 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     focusAfter.current="receipt";
     edit({note:"",link:"",linkedWork:undefined});
   }
+  function reuse(value:Draft,attempt:number){
+    focusAfter.current="answer";
+    edit(value);
+    setRestored(attempt);
+  }
+  const latestDraft=useRef(draft);
+  useLayoutEffect(()=>{latestDraft.current=draft;},[draft]);
   async function restore(id:string) {
+    const index=d.history.findIndex(item=>item.id===id);
+    if(index<0 || !editable || !d.started)return;
     const {submission,historyOnly} = await classRequest<ClassSubmission>("own-submission",{id,delivery:d.id});
-    if (historyOnly) throw Error("本次提交仅可作为历史记录查看。");
-    if (submission.delivery_id!==d.id || !submission.response) throw Error("无法读取原回答。");
-    const {note,link,linkedWork} = draftFromPracticeResult(submission.response);
-    if (draft.note || draft.link || draft.linkedWork) setReplaceDraft({note,link,linkedWork});
-    else {
-      focusAfter.current="answer";
-      edit({note,link,linkedWork});
-    }
+    if(!live.current)return;
+    if(historyOnly)throw Error("本次提交仅可作为历史记录查看。");
+    if(submission.id!==id || submission.delivery_id!==d.id || !submission.response)throw Error("无法读取原回答。");
+    const {note,link,linkedWork}=draftFromPracticeResult(submission.response);
+    const value={note,link,linkedWork},attempt=d.history.length-index;
+    const current=latestDraft.current;
+    if(current.note || current.link || current.linkedWork)setReplaceDraft({value,attempt});
+    else reuse(value,attempt);
   }
 
-  const receipts=!!d.history.length && <section className="cw-answer-history" ref={history} tabIndex={-1} aria-label="提交记录">
-    <h2>提交记录</h2>
-    {d.history.map((item,index)=><section className="cw-card" key={item.id}>
-      <Link className="cw-action-row" to={receiptUrl(d.id,item.id)} state={{fromReceiptButton:true}}>
-        <ReceiptText size={18} aria-hidden/>
-        <span>第 {d.history.length-index} 次提交
-          <small>{new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)}</small>
-        </span>
-        打开回执 <ChevronRight size={16} aria-hidden/>
-      </Link>
-      {editable && d.started && <button disabled={busy} onClick={()=>void act(()=>restore(item.id))}>载入回答</button>}
-      {deliveryActions(d).canWithdraw(item) && <button disabled={busy}
-        onClick={()=>setWithdrawId(item.id)}>撤回提交</button>}
-    </section>)}
-  </section>;
   const expected=isLearnerFacingExpectedOutput(task.expectedOutput)?task.expectedOutput?.trim():undefined;
   const hasReferences=!!task.outputContract?.references.length;
   function desk(panel?:ReactNode,save?:ReactNode,saving=false,prior?:ReactNode,option?:SaveWithAnswer) {
@@ -227,10 +222,14 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         <div hidden={!saved} ref={outputs}>{panel}</div>
       </section>
       {!editable ? <section className="cw-writing-side">
-        <h2>{latest?"我的提交":"提交要求"}</h2>
-        {expected && <p>{expected}</p>}
+        <h2>{latest?.feedback || latest?.criterionReview?.length?"教师反馈":latest?"我的提交":"提交要求"}</h2>
+        {!latest && expected && <p>{expected}</p>}
         {d.blocked && <PracticeBlock delivery={d} back={close}/>}
-        {receipts}
+          {latest && <div className="cw-feedback-summary">
+            <SubmissionStatus item={latest}/>
+            {latest.feedback && <p className="cw-answer-text">{latest.feedback}</p>}
+            <ReviewFeedback feedback={{criterionReview:latest.criterionReview}}/>
+          </div>}
       </section> : !d.started || opening ? <section className="cw-writing-side cw-before-start">
         <PenLine size={28} aria-hidden/>
         <h2>我的回答</h2>
@@ -285,15 +284,16 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       <TaskRound compact delivery={d} hideStatus={!!latest}/>
     </div>
     {editable && <PracticeBlock delivery={d} back={close}/>}
-    {latest && <section className="cw-card cw-answer-result" aria-label="当前回执">
+    {editable && latest && <section className="cw-card cw-answer-result" aria-label="当前提交">
       <h2>{statusText(latest.status)}</h2>
       {latest.feedback && <p className="cw-answer-text">教师评语 · {latest.feedback}</p>}
       <ReviewFeedback feedback={{criterionReview:latest.criterionReview}}/>
       {editable && d.started && latest.status==="needs_revision" && <>
-        <button className="cw-primary" disabled={busy} onClick={()=>void act(()=>restore(latest.id))}>载入上次回答并修改</button>
-        <p>本次修改只影响新草稿，已提交的内容保留在原回执中。</p>
+        <button className="cw-primary" disabled={busy} onClick={()=>void act(()=>restore(latest.id))}>用上次回答修改</button>
+        <p>本次修改只影响新草稿，已提交的内容保留在原提交记录中。</p>
       </>}
     </section>}
+    {restored && <p role="status" className="cw-reused">已填入第 {restored} 次回答，尚未提交。</p>}
     <PracticeOutputs desk={{render:desk,open:openSaved,viewingMaterials:reading==='saved',busy,saved:draft.saved,returnAfterSave:round?.fromTask?close:undefined,
         remember:record=>edit({saved:[record,...(draft.saved??[]).filter(row=>row.output!==record.output)]}),
         validate:()=>answerForm.current?.reportValidity()??false}}
@@ -307,16 +307,18 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       edit({link:draft.link,note:draft.note.includes(value) ? draft.note : [draft.note,value].filter(Boolean).join("\n")});
     } : undefined} answer={text || undefined}/>
     {replaceDraft && editable && <PracticeConfirmDialog native title="替换当前草稿？" kicker={task.title}
-      cancelLabel="保留当前草稿" confirmLabel="载入所选回答" onCancel={()=>setReplaceDraft(undefined)}
-      onConfirm={()=>{focusAfter.current="answer";edit(replaceDraft);setReplaceDraft(undefined);}}>
-      <p>将替换尚未提交的文字、链接和关联作品。原回执不会改变。</p>
+      cancelLabel="保留当前草稿" confirmLabel="替换草稿" onCancel={()=>setReplaceDraft(undefined)}
+      onConfirm={()=>{reuse(replaceDraft.value,replaceDraft.attempt);setReplaceDraft(undefined);}}>
+      <p>将用第 {replaceDraft.attempt} 次回答替换当前草稿的文字、链接和关联作品。历史记录不变，替换后仍需手动提交。</p>
+      <div className="cw-draft-excerpt">{replaceDraft.value.note || replaceDraft.value.link || "关联作品"}</div>
     </PracticeConfirmDialog>}
     {editable && picker==="pick" && <PracticeDialog label="从我的作品选择" close={()=>setPicker(undefined)}>
       <AnswerWorkPicker embedded title={task.title} choose={choose} close={()=>setPicker(undefined)}/>
     </PracticeDialog>}
     {editable && picker==="create" && <CreateAnswerWork close={()=>setPicker(undefined)} choose={choose} fail={setError}/>}
     {error && !preview && <p role="alert">{error}</p>}
-    {editable && receipts}
+    <SubmissionHistory owner={owner} d={d} historyRef={history} busy={busy || checking}
+      onReuse={id=>void act(()=>restore(id))} onWithdraw={setWithdrawId}/>
     {withdrawal && <PracticeConfirmDialog native
       {...practiceWithdrawConfirmation(d.history.length-d.history.indexOf(withdrawal))}
       busy={busy} cancelLabel="保留提交" confirmLabel="确认撤回"

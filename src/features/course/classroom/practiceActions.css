@@ -12,9 +12,11 @@
   box-shadow: var(--sh-2);
   transform-origin: top right;
 }
-.cw-page .cw-practice-actions .cw-practice-menu button {
+:is(.cw-page, .cw-course .cw-panel-content) .cw-practice-actions .cw-practice-menu button {
   display: flex;
   justify-content: flex-start;
+  align-items:center;
+  cursor:pointer;
   text-align: start;
   width: 100%;
   min-height: 44px;
@@ -39,8 +41,8 @@
 .cw-page .cw-practice-actions svg { flex: none; }
 .cw-page .cw-practice-actions > button[aria-expanded=true] { color: var(--brand-ink); background: var(--brand-soft); }
 @media (hover:hover) and (pointer:fine) {
-  .cw-page .cw-practice-actions .cw-practice-menu button:hover { background: var(--brand-soft); color: var(--brand-ink); }
-  .cw-page .cw-practice-actions .cw-practice-menu button.cw-destructive:hover,
+  :is(.cw-page, .cw-course .cw-panel-content) .cw-practice-actions .cw-practice-menu button:hover { background: var(--brand-soft); color: var(--brand-ink); }
+  :is(.cw-page, .cw-course .cw-panel-content) .cw-practice-actions .cw-practice-menu button.cw-destructive:hover,
   .cw-course .cw-relations button.cw-destructive:hover { background: var(--danger-soft); color: var(--danger); }
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -51,4 +53,32 @@
 }
 @media (pointer:coarse) {
   .cw-page .cw-practice-actions > button.ef-ui-btn { min-width: 44px; min-height: 44px; }
+}
+
+.cw-reading-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-8); }
+.cw-course .cw-panel-content .cw-reading-heading h3 { margin:0; }
+.cw-supplement { padding:var(--sp-12) var(--sp-16); border-inline-start:2px solid var(--brand); background:var(--page); overflow-wrap:anywhere; }
+.cw-course .cw-point-writing > summary {
+  display:inline-flex; gap:var(--sp-8); align-items:center;
+  min-height:44px; cursor:pointer; color:var(--brand-ink);
+  font-size:var(--fs-14); font-weight:var(--fw-600);
+}
+.cw-point-writing > summary::-webkit-details-marker { display:none; }
+.cw-point-writing textarea { min-height:96px; }
+.cw-point-writing > button { margin-block:var(--sp-8); }
+
+/* The copy editor shares the course dialog's scroll area and field styles. */
+.rf-modal .rf-body:has(> .course-authoring-field textarea) {
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+}
+.rf-body:has(> .course-authoring-field textarea) > :not(.atlas-secondary) { grid-column:1/-1; }
+.rf-modal .rf-body:has(> .course-authoring-field textarea) label:has(> input[type=checkbox]) {
+  display:flex; align-items:center; min-height:40px; cursor:pointer;
+}
+.rf-body:has(> .course-authoring-field textarea) fieldset { min-width:0; margin:0; padding:var(--sp-12); }
+.rf-body:has(> .course-authoring-field textarea) fieldset ul { margin:0; padding-inline-start:var(--sp-16); list-style:none; }
+.rf-modal .rf-body:has(> .course-authoring-field textarea) > .atlas-secondary { justify-self:end; min-height:44px; }
+.rf-modal .rf-body:has(> .course-authoring-field textarea) > .atlas-secondary:last-child {
+  background:var(--brand-ink); color:var(--surface); border-color:transparent;
 }

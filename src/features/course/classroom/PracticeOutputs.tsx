@@ -335,7 +335,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       </>}
       {error && <p role="alert">{error}</p>}
     </PracticeConfirmDialog>}
-    {readOnly && d.latest && !!contract.references.length && <p>本次交件的引用可在回执中核对。修改个人版本不会改变已交内容。</p>}
+    {readOnly && d.latest && !!contract.references.length && <p>本次交件的引用可在提交详情中核对。修改个人版本不会改变已交内容。</p>}
     {!!((!readOnly && contract.references.length) || contract.outputs.length) && <header className="cw-material-head">
       {desk && <h3>{!readOnly && contract.references.length?"需要的材料":"已存内容"}</h3>}
       <Button size="32" variant={desk?"icon":"ghost"} aria-label={desk?"刷新可用材料":"刷新成果版本"}

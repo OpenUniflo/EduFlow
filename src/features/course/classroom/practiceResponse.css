@@ -1,8 +1,8 @@
-.cw-answer :is(textarea, input, button, .cw-answer-history, .cw-practice-outputs),
+.cw-answer :is(textarea, input, button, .cw-practice-outputs),
 .cw-output-preview {
   scroll-margin-block: var(--sp-16) var(--sp-24);
 }
-.cw-answer-history:focus-visible, .cw-practice-outputs:focus-visible, .cw-output-preview:focus-visible {
+.cw-practice-outputs:focus-visible, .cw-output-preview:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: var(--sp-4);
 }
@@ -16,7 +16,7 @@
 .cw-output-preview .cw-answer-text { max-height: 34dvh; overflow: auto; white-space: pre-wrap; }
 .cw-answer-length { color: var(--ink-2); font-size: var(--fs-13); }
 .cw-output-version { padding-block: var(--sp-4); }
-.cw-reference, .cw-answer-history { padding-block: var(--sp-8); }
+.cw-reference { padding-block: var(--sp-8); }
 @media (prefers-reduced-motion: no-preference) {
   .cw-output-preview, .cw-answer-result { animation: cw-result-in var(--dur-fast) var(--ease-out); }
 }
@@ -166,8 +166,6 @@
 .cw-desk .cw-checks label { font-weight: var(--fw-400,400); }
 .cw-desk .cw-desk-tabs .ef-ui-seg-option { font-weight: var(--fw-500); }
 .cw-desk .cw-desk-tabs .ef-ui-seg-option[aria-checked=true] { font-weight: var(--fw-600); }
-.cw-answer-page .cw-answer-history .cw-card { padding: var(--sp-16); }
-.cw-answer-page .cw-answer-history button { margin: var(--sp-4) var(--sp-8) 0 0; }
 .cw-example-dialog .cw-answer-text { max-height: 38dvh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (max-width: 760px) {
   .cw-answer-page .cw-answer :is(textarea, input, button, summary) { scroll-margin-bottom: calc(var(--ef-mobile-nav-clearance) + var(--ef-assistant-safe-bottom)); }
@@ -272,8 +270,6 @@
 .cw-provide textarea { width:100%; min-height:112px; padding:var(--sp-8); border:1px solid var(--line-strong); border-radius:var(--r-8); display:block; font:inherit; }
 .cw-provide pre { overflow-wrap:anywhere; white-space:pre-wrap; }
 .cw-reading .cw-reference > p:first-child { margin-top:0; color:var(--ink-2); }
-.cw-answer .cw-answer-history .cw-card { padding:var(--sp-8) var(--sp-16); }
-.cw-answer .cw-answer-history .cw-card > button { margin-bottom:var(--sp-8); }
 .cw-reading .cw-output-version { margin-block:var(--sp-4); }
 .cw-reading .cw-output-version > button:first-child { min-width:0; flex-wrap:wrap; gap:var(--sp-4); }
 .cw-reading .cw-output-version > button:not(:first-child) { min-height:var(--ctl-40); font-size:var(--fs-13); }

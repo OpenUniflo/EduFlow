@@ -1,3 +1,4 @@
+import { SubmissionHistory } from "./SubmissionHistory";
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
@@ -573,24 +574,7 @@ export function AssessedTask({
               <p>{d.latest.feedback}</p>
             </div>
           )}
-          {d.history.length > 0 && (
-            <section className="rf-card">
-              <h3>提交记录</h3>
-              {d.history.map((x, i) => (
-                <div className="rf-line" key={x.id}>
-                  <span>
-                    第 {d.history.length - i} 次 · {x.withdrawn_at ? "已撤回" : statusText(x.status, true)}
-                  </span>
-                  <div className="rf-row">
-                    <button onClick={() => nav(receiptUrl(d.id, x.id), {state:{fromReceiptButton:true}})}>查看提交</button>
-                    {deliveryActions(d).canWithdraw(x) && (
-                      <button onClick={() => confirming(x.id)}>撤回</button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
+          <SubmissionHistory owner={owner} d={d} busy={blocked} onWithdraw={confirming}/>
         </div>
       </div>
       <footer className="rf-line">
@@ -600,7 +584,7 @@ export function AssessedTask({
             {wid && next && " · "+(evidence.missing.length ? "缺少 "+evidence.missing.map(c=>c.name).join("、") : "请补足运行次数")}</p>
         </div>
         {d.latest && deliveryActions(d).viewOnly ? (
-          <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
+          <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看详情</button>
         ) : !wid ? (
           <button className="rf-primary" disabled={blocked} onClick={()=>pick(browserApi())}>选择作品</button>
         ) : next && canRun ? (

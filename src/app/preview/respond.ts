@@ -166,6 +166,18 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
       case "classes":return {classes:data.classes};
       case "groups":return {groups:room.groups()};
       case "roster":return room.roster(target);
+      case "reusable-knowledge":{
+        const point=sampleGraph.nodes.find(n=>n.id===target && n.status==="active" && n.scope==="global");
+        const revisionId=point?.currentRevisionId;
+        if(q.has("copyRevision")){
+          if(!revisionId || q.get("copyRevision")!==revisionId)
+            throw new SampleError("原文已更新，请先检查内容更新，再创建副本。");
+          return {paths:sampleMicro.knowledgeId===target?[sampleMicro]:[]};
+        }
+        if(!point || !revisionId)return {title:null};
+        const {title,description}=point;
+        return {title,reference:{revisionId,title,description,supplement:""}};
+      }
       case "reusable-points":return {points:sampleGraph.nodes.filter(n=>n.title.includes(q.get("q")??""))
         .map(n=>({id:n.id,title:n.title,revisionId:n.currentRevisionId})),more:false};
       case "task-editions":return {editions:room.rows.filter(d=>d.courseId===course && d.taskId===q.get("task")).map(d=>({...d,id:d.releaseId}))};

@@ -39,11 +39,6 @@
   .cw-grade-saved, .cw-review-list tbody { animation:cw-review-arrive var(--dur-fast) var(--ease-out); }
   @keyframes cw-review-arrive { from { opacity:.65; } }
 }
-.cw-work-receipt > h1 { margin-block:var(--sp-8); }
-.cw-work-receipt > h2 { font-size:var(--fs-20); margin-block:var(--sp-8); }
-.cw-work-receipt > label { display:flex; align-items:center; flex-wrap:wrap; margin-block:var(--sp-8) 0; }
-.cw-work-receipt > label select { min-height:44px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:var(--r-8); padding-inline:var(--sp-8); }
-.cw-work-receipt > .cw-answer-text { line-height:1.6; margin-block:var(--sp-12); }
 .cw-work-receipt .cw-grade-form { padding:var(--sp-16); margin-block:var(--sp-16); }
 .cw-work-receipt .cw-grade-form label { margin-block:var(--sp-4); }
 .cw-work-receipt .cw-grade-form .cw-criterion { align-items:start; }

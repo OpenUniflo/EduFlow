@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { reviewStatusLabel } from "../review/reviewQueue";
 import {Link,useSearchParams} from "react-router-dom";
 import { statusText } from "./client";
@@ -7,11 +8,12 @@ import type { ClassSubmission } from "./SubmittedWorkflow";
 type Props = {
   entry: ClassSubmission;
   teacher?: boolean;
+  compact?: boolean;
   taskVersions?: ClassReceiptSummary[];
   onVersion(id: string): void;
 };
 
-export function SubmissionVersionSelect({entry, teacher, taskVersions, onVersion}: Props) {
+export function SubmissionVersionSelect({entry, teacher, taskVersions, onVersion, compact}: Props) {
   const [query]=useSearchParams();
   const compare=teacher && entry.review?.scope==="class" && !query.has("left") && !query.has("right");
   const earlier=compare ? entry.versions.filter(item=>item.id!==entry.submission.id && !item.withdrawn_at) : [];
@@ -26,7 +28,10 @@ export function SubmissionVersionSelect({entry, teacher, taskVersions, onVersion
     if(!teacher)return status;
     return reviewStatusLabel(item.status,item.id===entry.submission.id?entry.review:undefined,status);
   }
-  return <><label>提交版本
+  const attempt=taskVersions?.find(v=>v.id===entry.submission.id)?.attempt ??
+    entry.versions.length-entry.versions.findIndex(v=>v.id===entry.submission.id);
+  return <><label className={compact?"cw-receipt-picker":undefined}>
+    {compact ? <span aria-hidden>第 {attempt} 次提交<ChevronDown size={16}/></span>:"提交版本"}
     <select aria-label="提交历史" value={entry.submission.id} onChange={event => onVersion(event.target.value)}>
       {taskVersions?.length ? taskVersions.map(v => (
         <option key={v.id} value={v.id}>

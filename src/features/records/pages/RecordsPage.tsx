@@ -466,7 +466,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   const {primary,choose,positions}=recordTargets(event);
   function targetLabel(link: RecordLink) {
     if(link.state?.receiptOrigin==="records" || (link.kind==="practice" && /[?&]attemptId=/.test(link.to)))
-      return "打开回执";
+      return "查看提交详情";
     if(link.kind==="workflow")return "查看作品";
     return link.label;
   }

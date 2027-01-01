@@ -1,3 +1,4 @@
+import { SubmissionHistory } from "./SubmissionHistory";
 import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
@@ -136,7 +137,7 @@ export function ResultTask({
             </h3>
             {latest.feedback && <p>{latest.feedback}</p>}
             <ReviewFeedback feedback={{criterionReview:judgments}}/>
-            {passed && !artifact && !runs?.length && <p>这次交件没有可复制的工作流定义，可打开回执查看当时提交的内容。</p>}
+            {passed && !artifact && !runs?.length && <p>这次交件没有可复制的工作流定义，可在提交详情中查看当时的内容。</p>}
             <small>
               {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
               {artifact ? "工作流作品" : typeof latest.metrics.cases === "number" ? latest.metrics.cases + " 个案例" : ""}
@@ -204,24 +205,8 @@ export function ResultTask({
               </details>
             </>
           )}
-          <section className="rf-card">
-            <h3>提交记录</h3>
-            {d.history.map((h, i) => (
-              <div key={h.id} className="rf-line">
-                <span>
-                  第 {d.history.length - i} 次
-                  {h.id!==latest.id && " · "+(h.withdrawn_at ? "已撤回" : statusText(h.status, true))}
-                </span>
-                {h.id === latest.id ? (
-                  <small>当前版本</small>
-                ) : (
-                  <button onClick={() => view(h.id)}>打开回执</button>
-                )}
-                {(passed || h.id!==latest.id) && deliveryActions(d).canWithdraw(h) &&
-                  <button disabled={busy} onClick={()=>setConfirm(h.id)}>撤回提交</button>}
-              </div>
-            ))}
-          </section>
+          <SubmissionHistory owner={owner} d={d} busy={busy} onWithdraw={setConfirm}
+            withdrawInFooter={passed?undefined:latest.id}/>
         </div>
       </div>
       <footer className="rf-line">
@@ -236,7 +221,7 @@ export function ResultTask({
           {passed ? "再次练习" : "撤回"}
         </button>}
         <button className="rf-primary" onClick={() => view(latest.id)}>
-          打开回执
+          查看详情
         </button>
       </footer>
       {confirm && <PracticeConfirmDialog native

@@ -52,10 +52,11 @@ function ReadingMaterial({title,content}:{title:string;content:string}) {
 }
 
 export function TaskBrief({
-  task, sources, showDescription = true, showSubmission = true, selfCheck = false,
+  task, sources, showDescription = true, showSubmission = true, selfCheck = false, receipt = false,
 }: {
   sources?:readonly Pick<PracticeTask,"id"|"title"|"outputContract">[];
   selfCheck?: boolean;
+  receipt?: boolean;
   showDescription?: boolean;
   showSubmission?: boolean;
   task: Pick<
@@ -83,13 +84,13 @@ export function TaskBrief({
   </>;
   return (
     <>
-      {showDescription && <p>{brief.description}</p>}
+      {showDescription && <>{receipt && <h3>任务说明</h3>}<p>{brief.description}</p></>}
       <PracticeInputRequirements contract={task.outputContract} mode={task.submissionMode} sources={sources}/>
       {!!brief.requirements.length && <><h3>任务要求</h3>
         <ul>{brief.requirements.map((v,i)=><li key={i}>{v}</li>)}</ul></>}
       {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}
-      {brief.expectedOutput&&<><h3>预期输出</h3><p>{brief.expectedOutput}</p></>}
-      {(showSubmission || !!brief.criteria.length) && <h3>{showSubmission?"验收标准":"自查要点"}</h3>}
+      {brief.expectedOutput&&<><h3>{receipt?"预期产出":"预期输出"}</h3><p>{brief.expectedOutput}</p></>}
+      {(showSubmission || !!brief.criteria.length) && <h3>{receipt?"评价标准":showSubmission?"验收标准":"自查要点"}</h3>}
       {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:showSubmission && <p>由评估者依据任务要求评价</p>}
       {task.mode==="instruction" ? showSubmission && <p>学生提交文字或链接，教师批阅。</p> : <>
       {showSubmission && <><h3>提交内容</h3>

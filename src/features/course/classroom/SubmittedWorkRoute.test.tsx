@@ -32,7 +32,8 @@ it.each([
   const first = mode === "workflow"
     ? {...previous, workflows:[{workflowId:"sample-work", runId:"sample-run"}]} : previous;
   const versions = [current, first];
-  const entry = {submission:{id:"second", delivery_id:"new", response:{text:"Second answer"}},
+  const entry = {submission:{id:"second", delivery_id:"new", response:{text:"Second answer"},
+    status:"accepted",created_at:"2026-10-01T00:00:00Z",feedback:"Complete",withdrawn_at:mode==="answer"?"2026-10-02T00:00:00Z":null},
     task:{title:"Sample"}, versions:teacher ? versions : [current], student:"Sample", revision:3};
   read.mockImplementation((action, _params, _generation, enabled) => ({
     data: !enabled ? undefined : action === "my-receipts"
@@ -46,6 +47,11 @@ it.each([
     await act(async()=>root.render(<MemoryRouter initialEntries={[{
       pathname:"/sample", search:"?group=sample", state:{receiptOrigin:origin},
     }]}><Screen teacher={teacher}/></MemoryRouter>));
+    expect(host.querySelector(".cw-receipt-answer")?.textContent).toContain("Second answer");
+    expect(host.querySelector<HTMLDetailsElement>(".cw-receipt-brief")?.open).toBe(false);
+    expect(host.querySelector(".cw-receipt-note")!==null).toBe(mode==="answer");
+    if(mode==="workflow")expect(host.querySelector(".cw-receipt-feedback")?.textContent).toContain("Complete");
+    expect(host.textContent).not.toContain("用作草稿");
     const select = host.querySelector("select")!;
     expect([...select.options].map(option=>option.value)).toEqual(["second","first"]);
     expect(select.value).toBe("second");
