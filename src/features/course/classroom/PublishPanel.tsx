@@ -471,7 +471,9 @@ export function PublishPanel({
                     onChange={e=>setChoices(ids=>e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id))}/>
                   <span>{c.name} · {c.students.length} 人 {completed.includes(c.id) ? " · 已发布" : ""}</span>
                 </label>)}
-                {!classes.data.classes.length && <Link to="/teaching/classes">先创建班级</Link>}
+                {!classes.data.classes.length && <div className="cw-create-class"><span>还没有可选班级</span>
+                  <Link className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--40" to="/teaching/classes">创建班级</Link>
+                </div>}
                 {!!classes.data.classes.length && !filteredClasses.length &&
                   <small role="status">没有匹配的班级，已选范围不变。</small>}
               </div>

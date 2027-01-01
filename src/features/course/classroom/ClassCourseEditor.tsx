@@ -23,7 +23,9 @@ import { pointLabel, practiceLabel, publicationLabel, taskChoiceTitles } from ".
 import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
-import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
+import {PracticeActions} from "./PracticeActions";
+import {Button} from "@/shared/ui/Button";
+import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck,ChevronRight,SquarePen,Unlink,Plus,Link2} from "lucide-react"
 import {Modal} from "./RatingStudio"
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {type MilestoneLink,courseLocation,RelationSwitch,relationView,selectPlacement,TaskChain,useRelationLayer} from "./courseSurface";
@@ -652,8 +654,8 @@ function Editor({
     </>}
   </div>);
   const taskActions = selected && <div className="cw-task-actions">
-    <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
-    <button onClick={()=>setTaskForm({})}>新建任务</button>
+    <Button icon={<Link2 size={16} aria-hidden/>} onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</Button>
+    <Button icon={<Plus size={16} aria-hidden/>} onClick={()=>setTaskForm({})}>新建任务</Button>
     {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!a.pointPlacement && !selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
       <button disabled={busy} onClick={async()=>{
         if(await commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,a,selected.id,crypto.randomUUID())}))setLinkPicker(false);
@@ -921,13 +923,16 @@ function Editor({
       </>
     );
   if(panel==="node" && selected && !showProgress){
-    detail=<>{detail}<section className="cw-relations"><h3>学习前置</h3>
+    detail=<>{detail}<section className="cw-relations">
+    <header className="cw-relation-heading"><h3>学习前置</h3>
+      <Button size="32" variant="ghost" onClick={()=>{connect(node);open("");}}>连接后续学习点</Button>
+    </header>
     {map.relations?.filter(r=>r.source===node||r.target===node).map(r=>{
       const edge=draft.addedDependencies.find(e=>e.id===r.id);
       const source=nodes.find(n=>n.id===r.source);
       const target=nodes.find(n=>n.id===r.target);
       const condition=r.strength==="soft"?"soft":r.condition?.kind==="accepted"?"task:"+r.condition.taskId:r.condition?.kind??"completed";
-      return <div key={r.id}>{source?.title} → {target?.title}
+      return <div className="cw-relation-entry" key={r.id}>{source?.title} → {target?.title}
         {edge?.relation!=="prerequisite" ?
           <small>{r.strength==="soft"?"建议先学":"原有前置关系"} · 创建副本后可修改</small> :
           <><label>达成条件<select value={condition} disabled={busy} onChange={event=>{
@@ -941,13 +946,17 @@ function Editor({
             {source?.tasks.map(t=><option key={t.id} value={"task:"+t.id}>实践通过 · {taskTitles.get(t.id)??t.title}</option>)}
             <option value="soft">建议先学，不限制进入</option>
           </select></label>
-          <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button></>}
+          <Button variant="ghost" size="32" className="cw-destructive" disabled={busy}
+            onClick={async()=>{
+              if(await confirmEdit(source?.title+" → "+target?.title,{kicker:"学习前置",title:"解除这条前置关系？",confirmLabel:"确认解除"}))
+                await commit(removeDraftDependency(draft,r.id));
+            }}>解除前置</Button></>}
       </div>;
     })}
-    <button onClick={()=>{connect(node);open("");}}>连接后续学习点</button>
     {owned.data?.learningPoints && (platform || draft.addedKnowledgeNodeIds.some(item=>item.nodeId===node) ||
       draft.addedKnowledgeCandidates.some(item=>item.id===node)) &&
-      <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
+      <div className="cw-remove-point"><Button variant="ghost" className="cw-destructive" disabled={busy || unsaved}
+        onClick={()=>void removePoint(node)}>从课程移除学习点</Button></div>}
     </section></>;
   }
   if(selected && (panel==="tasks" || (panel==="node" && showProgress)))detail=<>
@@ -957,20 +966,50 @@ function Editor({
     {!pointTasks.length && <p>{showProgress?"这个学习点还没有里程碑。":"暂无实践任务"}</p>}
     {showProgress ? !pointTasks.length && <button onClick={()=>relationLayer.change(false)}>查看学习顺序</button> : taskActions}
   </>;
-  if (panel === "task" && activeTask && !past) detail=<>
-    <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
-    <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
-    <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
-    <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
-    <p>{revision ? "当前草稿 v"+revision : "当前课程"} · {contextPoint?.title ?? "尚未选定学习点"}</p>
-    {covered.length>0 && !sampleMarks && <small>{localMilestoneNotice}</small>}
-    {covered.length>0 && <MilestoneButton id={taskId} title={activeTask.title} marks={marks} links={links}
-      disabled={busy||unsaved} toggle={toggleMark}/>}
-    {contextPoint ? <button className="cw-primary" disabled={busy} onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>
-      : <p role="status">{covered.length?"请先选择本次编辑的学习点。":"请先在下方关联学习点，再编辑任务。"}</p>}
-    {covered.length>1 && <p>题面由所有关联位置共用。必修与学习关系只更改当前学习点。</p>}
-    {covered.map(n=><button key={n.id} type="button" onClick={()=>inspect(n.id,contextPoint?.id===n.id?"":taskId)}>
-      {contextPoint?.id===n.id?"返回":"选择"}「{n.title}」</button>)}
+  let panelHeading, panelFooter;
+  if(panel==="task" && activeTask && !past) {
+    const canAssign=!preview && (activeTask.mode==="workflow" || owned.data?.learningPoints);
+    const placements=[...new Map(covered.map(n=>[n.id,n])).values()];
+    panelHeading=contextPoint ? <Button variant="ghost" className="cw-point-back" icon={<ArrowLeft size={16} aria-hidden/>}
+      title={"返回「"+contextPoint.title+"」"} aria-label={"返回「"+contextPoint.title+"」"}
+      onClick={()=>inspect(contextPoint.id)}><span>{contextPoint.title}</span></Button> : <span>{practiceLabel}</span>;
+    panelFooter=(contextPoint || (canAssign && practice)) && <footer className="cw-task-footer">
+      {canAssign && practice && <Button disabled={unsaved||busy||!covered.length} icon={<Eye size={16} aria-hidden/>}
+        onClick={previewTask}>学生预览</Button>}
+      {contextPoint && <Button variant="primary" disabled={busy} icon={<SquarePen size={16} aria-hidden/>}
+        onClick={()=>setTaskForm({id:taskId})}>编辑任务</Button>}
+    </footer>;
+    detail=<section className="cw-task-detail">
+      <div className="cw-task-meta">
+        <small>{contextPoint && practiceLabel+" · "}{revision?"草稿 v"+revision:"当前课程"}</small>
+        {!preview && placements.some(n=>n.id===node) && <PracticeActions label="更多任务操作" disabled={busy}>
+          <Button variant="ghost" className="cw-destructive" icon={<Unlink size={16} aria-hidden/>}
+            onClick={async()=>{
+              const plan=planAssignmentUnlink(runtime.assignments,runtime.assignmentCoverages,runtime.assignmentDependencies,taskId,node);
+              if(!plan || !await confirmEdit(plan.message,{kicker:"实践任务",title:"解除与学习点的关联？",confirmLabel:"确认解除"}))return;
+              if(await commit({...draft,assignments:plan.assignments,assignmentCoverages:plan.coverages}))inspect(node);
+            }}>解除与本{pointLabel}的关联</Button>
+        </PracticeActions>}
+      </div>
+      <h2>{activeTask.title}</h2>
+      {!contextPoint && <p role="status">{covered.length?"请先选择本次编辑的学习点。":"请先关联学习点，再编辑任务。"}</p>}
+      {placements.length>1 && <>
+        <label>当前学习点<select value={contextPoint?.id??""} disabled={busy} onChange={e=>inspect(e.target.value,taskId)}>
+          {!contextPoint && <option value="" disabled>选择学习点</option>}
+          {placements.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
+        </select></label>
+        <small>题面由所有关联位置共用。必修与学习关系只更改当前学习点。</small>
+      </>}
+      {!preview && !covered.length && <label>关联{pointLabel}<select value="" disabled={busy} onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
+      <p>{activeTask.description}</p>
+      {placements.length>0 && names.has(taskId) && <>
+        <MilestoneButton setting id={taskId} title={activeTask.title} marks={marks} links={links}
+          disabled={busy||unsaved} toggle={toggleMark}/>
+        {!sampleMarks && <small>{localMilestoneNotice}</small>}
+      </>}
+      <h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
+      <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3>
+      <ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     {!preview && owned.data?.learningPoints && <IndependentPractice key={taskId} taskId={taskId}
       map={liveMap} runtime={runtime} draft={draft} saved={revision>0} disabled={busy||unsaved}
       commit={async(next,move)=>{
@@ -982,21 +1021,19 @@ function Editor({
       }}/>}
     {activeTask.mode !== "workflow" ? !owned.data?.learningPoints && <p className="cw-practice-notice">{draftPracticeNotice}</p> :
       !practice && <p>请先补全工作流实践设置，再布置给班级。</p>}
-    {!preview && <>
-      {(activeTask.mode === "workflow" || owned.data?.learningPoints) && <>
-        {practice && <button disabled={unsaved||busy || !covered.length} onClick={previewTask}>预览学生任务</button>}
-        {practice && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
-        <Link className="cw-back" to={"/teaching/submissions?" + new URLSearchParams({course:base.course.id,task:taskId,node})}>查看班级提交</Link>
-      </>}
 
-      {covered.some(n=>n.id===node) && <button disabled={busy} onClick={async()=>{
-        const plan=planAssignmentUnlink(runtime.assignments,runtime.assignmentCoverages,runtime.assignmentDependencies,taskId,node);
-        if(!plan || !await confirmEdit(plan.message,{kicker:"实践任务",title:"解除与学习点的关联？",confirmLabel:"确认解除"}))return;
-        if(await commit({...draft,assignments:plan.assignments,assignmentCoverages:plan.coverages}))inspect(node);
-      }}>解除与本{pointLabel}的关联</button>}
-      {!covered.length && <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
-    </>}
-  </>;
+      {canAssign && <section className="cw-class-actions">
+        <h3>班级教学</h3>
+        {practice && <button className="cw-action-row" type="button" disabled={busy} onClick={()=>setPublish(activeTask.id)}>
+          <Send size={16} aria-hidden/><span>布置给班级</span><ChevronRight size={16} aria-hidden/>
+        </button>}
+        <Link className="cw-action-row" to={"/teaching/submissions?"+new URLSearchParams({course:base.course.id,task:taskId,node})}>
+          <ClipboardCheck size={16} aria-hidden/><span>查看班级提交</span><ChevronRight size={16} aria-hidden/>
+        </Link>
+      </section>}
+
+    </section>;
+  }
   return (
     <main className="cw-page cw-course">
       {editDialog}
@@ -1071,7 +1108,7 @@ function Editor({
           select("");
           selectTask("");
         }}
-        nodeDetail={detail}
+        nodeDetail={detail} panelHeading={panelHeading} panelFooter={panelFooter}
       />
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
         <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={node} course={base.course.id} reference={reference} supplement={notes} disabled={busy}

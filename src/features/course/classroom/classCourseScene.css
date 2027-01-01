@@ -559,8 +559,8 @@
 .cw-header-actions .cw-tool-menu { position: relative; }
 .cw-header-actions .cw-tool-menu > div { left: auto; right: 0; min-width: 145px; z-index: 15; }
 .cw-header-actions small { color: var(--muted); }
-.cw-task-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.cw-task-actions ul { flex-basis: 100%; }
+.cw-task-actions { display: grid; gap: var(--sp-8); grid-template-columns: repeat(auto-fit,minmax(min(118px,100%),1fr)); margin-block:var(--sp-12); }
+.cw-task-actions ul { grid-column: 1 / -1; }
 .cw-course dialog.cw-task-dialog { width: min(680px, calc(100vw - 32px)); max-height: min(860px, 90dvh); padding: 0; border: 1px solid var(--line); border-radius: var(--r-16); background: var(--surface); color: var(--ink); margin: auto; box-shadow: var(--sh-2); }
 .cw-task-dialog[open] { display:flex; flex-direction:column; }
 .cw-task-dialog::backdrop { background: color-mix(in srgb, var(--ink) 38%, transparent); }

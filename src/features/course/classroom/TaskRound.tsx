@@ -11,6 +11,8 @@ export const RoundContext = createContext<{
   items: StudentDelivery[];
   location?: string | string[];
   open(id: string): void;
+  fromTask?: boolean;
+  showMaterials?: boolean;
   acceptBack?(event?: React.MouseEvent):boolean;
 } | null>(null);
 export function practiceHeading({courseTitle, className, title}: Pick<StudentDelivery, "courseTitle" | "className" | "title">) {
@@ -31,7 +33,7 @@ export function PracticeLocation({ delivery, close, position, label = "返回课
   const place = position ?? context?.location;
   const places = Array.isArray(place) ? [...new Set(place)] : place ? [place] : [];
   return <div className="cw-practice-location">
-    <Button size="32" onClick={close} icon={<ArrowLeft size={15} aria-hidden />}>{label}</Button>
+    <Button size="32" onClick={close} icon={<ArrowLeft size={15} aria-hidden />}>{context?.fromTask?"返回原任务":label}</Button>
     <div>
       <span>{[delivery.task.courseTitle, delivery.className].filter(Boolean).join(" · ")}</span>
       {places.length === 1 && <strong>{places[0]}</strong>}

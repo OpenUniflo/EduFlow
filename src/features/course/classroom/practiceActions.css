@@ -1,0 +1,54 @@
+.cw-practice-actions { position: relative; flex: none; }
+.cw-practice-menu {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + var(--sp-4)) 0 auto auto;
+  width: max-content;
+  max-width: min(236px, 72vw);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  box-shadow: var(--sh-2);
+  transform-origin: top right;
+}
+.cw-page .cw-practice-actions .cw-practice-menu button {
+  display: flex;
+  justify-content: flex-start;
+  text-align: start;
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  height: auto;
+  padding: var(--sp-8) var(--sp-12);
+  gap: var(--sp-8);
+  font-size: var(--fs-14);
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+}
+.cw-page .cw-practice-actions > button.ef-ui-btn--icon {
+  width: var(--ctl-40);
+  height: var(--ctl-40);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.cw-page .cw-practice-actions .cw-practice-menu .cw-destructive,
+.cw-course .cw-relations button.cw-destructive { color: var(--danger); border: 0; }
+.cw-page .cw-practice-actions svg { flex: none; }
+.cw-page .cw-practice-actions > button[aria-expanded=true] { color: var(--brand-ink); background: var(--brand-soft); }
+@media (hover:hover) and (pointer:fine) {
+  .cw-page .cw-practice-actions .cw-practice-menu button:hover { background: var(--brand-soft); color: var(--brand-ink); }
+  .cw-page .cw-practice-actions .cw-practice-menu button.cw-destructive:hover,
+  .cw-course .cw-relations button.cw-destructive:hover { background: var(--danger-soft); color: var(--danger); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cw-practice-actions:has(> button:not(:focus-visible)) .cw-practice-menu {
+    animation: cw-actions-in var(--dur-fast) var(--ease-out);
+  }
+  @keyframes cw-actions-in { from { opacity: 0; transform: translateY(-4px); } }
+}
+@media (pointer:coarse) {
+  .cw-page .cw-practice-actions > button.ef-ui-btn { min-width: 44px; min-height: 44px; }
+}

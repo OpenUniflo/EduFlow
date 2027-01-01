@@ -3,6 +3,7 @@ import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
 import type {MilestoneLink} from "./courseSurface";
 import {ArrowLeft, Eye, FileText, Flag} from "lucide-react";
 import {chapterNumberLabel} from "@/shared/learning/chapterNumbering";
+import {Switch} from "@/shared/ui/Switch";
 import {Button} from "@/shared/ui/Button";
 import {SegmentedControl} from "@/shared/ui/SegmentedControl";
 import type {ClassCourseMap} from "./courseMap";
@@ -18,21 +19,29 @@ type Controls = {
   toggle(id:string):void;
 };
 
-export function MilestoneButton({id,title,marks,links,toggle,disabled}:Controls & {
-  id:string;title:string;disabled?:boolean;
+export function MilestoneButton({id,title,marks,links,toggle,disabled,setting}:Controls & {
+  id:string;title:string;disabled?:boolean;setting?:boolean;
 }){
   const marked=marks.has(id);
   const [confirming,confirm]=useState(false);
   const affected=links.filter(link=>link.source===id || link.target===id).length;
-  return <><Button variant="ghost" className="cw-mark" aria-pressed={marked} disabled={disabled}
+  function change(){
+    if(marked && affected)confirm(true);
+    else toggle(id);
+  }
+  return <>{setting ? <div className="cw-milestone-setting" onClickCapture={event=>{
+    if(event.detail>1)event.stopPropagation();
+  }}>
+    <span><Flag size={16} aria-hidden/>设为里程碑</span>
+    <Switch label={title+" · 设为里程碑"} checked={marked} disabled={disabled} onChange={change}/>
+  </div> : <Button variant="ghost" className="cw-mark" aria-pressed={marked} disabled={disabled}
     aria-label={title+" · 设为里程碑"} title={marked?"取消里程碑标记":"设为里程碑"}
     icon={<Flag size={16} aria-hidden/>} onClick={event=>{
       if(event.detail>1)return;
-      if(marked && affected)confirm(true);
-      else toggle(id);
+      change();
     }}>
     {marked?"已设为里程碑":"设为里程碑"}
-  </Button>
+  </Button>}
   {confirming && marked && <PracticeConfirmDialog native kicker={title} title="取消里程碑标记？"
     description={`同时移除与它相连的 ${affected} 条进度线。实践任务和学习顺序不变。`}
     cancelLabel="保留标记" confirmLabel="取消标记并移除连线" confirmDisabled={disabled}

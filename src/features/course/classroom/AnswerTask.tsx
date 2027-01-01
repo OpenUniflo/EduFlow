@@ -17,7 +17,7 @@ import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import { freezeAnswerWork } from "../practice/answerSelection";
 import type {WorkSelection} from "../practice/linkedAnswer";
 import { assertPreviewUnchanged } from "../practice/practiceCommand";
-import { BookOpen, NotebookText, Send, PenLine } from "lucide-react";
+import { BookOpen, NotebookText, Send, PenLine, ChevronRight, ReceiptText, FolderOpen, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { isLearnerFacingExpectedOutput, workFields, buildPracticeResponse, draftFromPracticeResult, practiceWithdrawConfirmation } from "../practice/practiceModel";
@@ -25,7 +25,7 @@ import { classRequest, statusText } from "./client";
 import type { PracticeDelivery } from "./model";
 import { TaskBrief } from "./PublishPanel";
 import { receiptUrl } from "./receiptLinks";
-import { PracticeLocation, TaskAccessContext, TaskRound } from "./TaskRound";
+import { PracticeLocation, RoundContext, TaskAccessContext, TaskRound } from "./TaskRound";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
 type Draft = {note:string;link:string;linkedWork?:WorkSelection;saved?:SavedAnswer[]};
@@ -48,7 +48,8 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const pending = useRef(false);
   const answerForm=useRef<HTMLFormElement>(null);
   const outputs=useRef<HTMLDivElement>(null);
-  const [reading,setReading]=useState<"brief"|"saved">("brief");
+  const round=useContext(RoundContext);
+  const [reading,setReading]=useState<"brief"|"saved">(round?.showMaterials?"saved":"brief");
   const [expanded,expand]=useState(false);
   function openSaved(){
     setReading("saved");
@@ -180,8 +181,12 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const receipts=!!d.history.length && <section className="cw-answer-history" ref={history} tabIndex={-1} aria-label="提交记录">
     <h2>提交记录</h2>
     {d.history.map((item,index)=><section className="cw-card" key={item.id}>
-      <Link to={receiptUrl(d.id,item.id)} state={{fromReceiptButton:true}}>
-        第 {d.history.length-index} 次 · {new Date(item.created_at).toLocaleString()}{item.id===latest?.id ? "" : " · "+(item.withdrawn_at ? "已撤回" : statusText(item.status))} · 打开回执
+      <Link className="cw-action-row" to={receiptUrl(d.id,item.id)} state={{fromReceiptButton:true}}>
+        <ReceiptText size={18} aria-hidden/>
+        <span>第 {d.history.length-index} 次提交
+          <small>{new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)}</small>
+        </span>
+        打开回执 <ChevronRight size={16} aria-hidden/>
       </Link>
       {editable && d.started && <button disabled={busy} onClick={()=>void act(()=>restore(item.id))}>载入回答</button>}
       {deliveryActions(d).canWithdraw(item) && <button disabled={busy}
@@ -209,7 +214,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         {panel ? <SegmentedControl sliding className="cw-desk-tabs" label="作答参考" value={reading}
           options={[
             {value:"brief",label:"任务说明",icon:<BookOpen size={16} aria-hidden/>},
-            {value:"saved",label:hasReferences?"可用内容":"已存笔记",icon:<NotebookText size={16} aria-hidden/>},
+            {value:"saved",label:hasReferences?"作答材料":"已存笔记",icon:<NotebookText size={16} aria-hidden/>},
           ]} onChange={setReading}/> : <h2>任务说明</h2>}
         <div hidden={saved}>
           <p className="cw-prompt">{task.description}</p>
@@ -242,29 +247,27 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
           if(!saving)void act(submit);
         }}>
         {prior}
-        <AnswerFields draft={draft} busy={busy} edit={edit} desk={{expected,counter:
+        <AnswerFields draft={draft} busy={busy} edit={edit} desk={{expected,workActions:coursePreviewEnabled && <>
+          <Button variant="ghost" icon={<FolderOpen size={16} aria-hidden/>} onClick={()=>setPicker("pick")}>
+            {draft.linkedWork?"更换关联作品":"从我的作品选择"}
+          </Button>
+          {!draft.linkedWork && <Button variant="ghost" icon={<Plus size={16} aria-hidden/>}
+            onClick={()=>setPicker("create")}>新建工作流并关联</Button>}
+        </>,counter:
           <span role={overflow>0?"alert":undefined} className="cw-answer-length"
             title="按提交内容计数，包含换行、链接前缀和关联作品说明。">
             {text.length.toLocaleString("zh-CN")} / 12,000 字符{overflow>0 && "，超出 "+overflow+" 字"}
           </span>}}/>
         {emptyAttempt && !text && <p role="alert">请先填写回答或作品链接。</p>}
-        {coursePreviewEnabled && <details className="ef-practice-work" open={draft.linkedWork?true:undefined}>
-          <summary>关联我的作品（可选）</summary>
-          {draft.linkedWork?<div className="ef-practice-linked-work">
-            <strong>{draft.linkedWork.name} · v{draft.linkedWork.revision}</strong>
-            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>更换</button>
-            <button type="button" disabled={busy} onClick={()=>choose()}>取消关联</button>
-          </div>:<div className="ef-practice-work-actions">
-            <button type="button" disabled={busy} onClick={()=>setPicker("create")}>新建工作流并关联</button>
-            <button type="button" disabled={busy} onClick={()=>setPicker("pick")}>从我的作品选择</button>
-          </div>}
-        </details>}
+        {coursePreviewEnabled && draft.linkedWork && <div className="ef-practice-linked-work">
+          <strong>{draft.linkedWork.name} · v{draft.linkedWork.revision}</strong>
+          <Button variant="ghost" disabled={busy} onClick={()=>setPicker("pick")}>更换</Button>
+          <Button variant="ghost" disabled={busy} onClick={()=>choose()}>取消关联</Button>
+        </div>}
         <AnswerReferenceAlerts missing={invalid} sources={d.outputSources} append={value=>{
           edit({note:[draft.note,value].filter(Boolean).join("\n")});
           focusAnswer();
         }}/>
-        <SelectedInputs task={task} sources={d.outputSources} selected={linked.selected}/>
-
         <div className="cw-desk-actions">
           {save}
           <Button ref={submitButton} type="submit" variant="primary" icon={<Send size={16} aria-hidden/>}
@@ -291,7 +294,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         <p>本次修改只影响新草稿，已提交的内容保留在原回执中。</p>
       </>}
     </section>}
-    <PracticeOutputs desk={{render:desk,open:openSaved,busy,saved:draft.saved,
+    <PracticeOutputs desk={{render:desk,open:openSaved,viewingMaterials:reading==='saved',busy,saved:draft.saved,returnAfterSave:round?.fromTask?close:undefined,
         remember:record=>edit({saved:[record,...(draft.saved??[]).filter(row=>row.output!==record.output)]}),
         validate:()=>answerForm.current?.reportValidity()??false}}
       onMissingAnswer={editable && d.started ? ()=>{setEmptyAttempt(true);focusAnswer();}:undefined}

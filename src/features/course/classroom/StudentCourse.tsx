@@ -357,8 +357,19 @@ export function StudentCourse({ session }: { session: MockSession }) {
       { state: location.state },
     );
   }
+  function sourceReturn() {
+    const state=location.state;
+    if (!state?.materialSource || state.materialSource!==activeId || typeof state.returnTo!=="string")return;
+    // Navigation only. The destination resolves its own authorized delivery and edition.
+    if (!/^\/classwork\/[^/?#\\]+\/course\?/.test(state.returnTo))return;
+    const target=new URL(state.returnTo,window.location.origin);
+    const task=target.searchParams.get("task");
+    if(task && task!==activeId)return {to:state.returnTo,state:{...state.returnState,materialsFor:task}};
+  }
   function closeTask(event?: React.MouseEvent) {
     if (!acceptBack(event)) return;
+    const origin=sourceReturn();
+    if(origin){navigate(origin.to,{replace:true,state:origin.state});return;}
     setParams(courseParams(params),{replace:true,state:location.state});
   }
 
@@ -503,7 +514,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
         recorded={recorded} reselect={reselect}>
         {active ? (
           <Suspense fallback={<ClassReadState title={practiceHeading(active)} loading="正在读取任务…" backLabel="返回课程" onBack={closeTask}/>}>
-            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack, location:position}}>
+            <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery, acceptBack, location:position,
+              fromTask:!!sourceReturn(),showMaterials:location.state?.materialsFor===active.id}}>
             <TaskAccessCheck checking={checking}>
             <StudentTask
               key={JSON.stringify([owner,deliveryId,active.classId,active.courseId,active.taskId,active.id,active.roundId,active.revision])}

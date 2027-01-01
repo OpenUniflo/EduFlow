@@ -140,6 +140,30 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
   }
 });
 
+it("returns from a material source to the exact task and preserves its course context",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const session:MockSession={userId:"student",role:"student",name:"Sample",email:"student@example.test",capabilities:[],createdAt:"2026-01-01"};
+  const pathname="/classwork/issued/course";
+  const search="?view=course&chapter=ch&point=secret&task=origin";
+  const state={materialSource:"issued",returnTo:pathname+search,returnState:{returnTo:"/archive"}};
+  const router=createMemoryRouter([{path:"/classwork/:deliveryId/course",element:<StudentCourse session={session}/>}],
+    {initialEntries:[{pathname,search:"?task=issued",state}]});
+  const host=document.createElement("div"),root=createRoot(host);
+  mine.deliveries.push({...mine.deliveries[0],id:"origin",taskId:"hidden"});
+  try {
+    await act(async()=>root.render(<RouterProvider router={router}/>));
+    expect(host.textContent).toContain("返回任务列表 issued");
+    await act(async()=>host.querySelector("button")!.click());
+    expect(router.state.location).toMatchObject({pathname,search,state:{returnTo:"/archive",materialsFor:"origin"}});
+    expect(host.textContent).toContain("返回任务列表 origin");
+  }finally{
+    mine.deliveries.pop();
+    await act(async()=>root.unmount());
+    router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(["before", "during"])("keeps the original chapter and point when v2 arrives %s practice",async timing=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   vi.stubGlobal("ResizeObserver",class {observe(){} disconnect(){}});

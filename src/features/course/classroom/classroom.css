@@ -58,14 +58,14 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-back,
 .cw-page a:has(svg),
 .cw-primary,
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)),
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-switch, .ef-ui-seg-option)),
 .cw-dialog button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
 }
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)),
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-switch, .ef-ui-seg-option)),
 .cw-dialog button {
   min-height: 38px;
   border: 1px solid var(--line-strong);
@@ -76,7 +76,7 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   cursor: pointer;
   font: inherit;
 }
-.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-seg-option)):hover,
+.cw-page button:where(:not(.ef-course-page-header *, .st-tree *, .ef-ui-btn, .ef-ui-switch, .ef-ui-seg-option)):hover,
 .cw-dialog button:hover {
   background: var(--brand-soft);
 }
@@ -804,3 +804,53 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-answer select { min-width: 0; max-width: 100%; }
 .cw-answer-text { white-space: pre-wrap; }
 .cw-answer .cw-card > a { display: block; margin-bottom: var(--sp-8); }
+
+/* A row can navigate, reveal a form, or open a dialog. Keep the native element. */
+:is(.cw-page,.cw-dialog) .cw-action-row:is(a,button,summary) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: var(--sp-12);
+  min-height: 48px;
+  padding: var(--sp-12) var(--sp-8);
+  margin: 0;
+  color: var(--ink);
+  text-decoration: none;
+  text-align: start;
+  border: 0;
+  border-radius: var(--r-8);
+  background: transparent;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-500);
+  line-height: 1.5;
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.cw-action-row > svg { color: var(--brand-ink); flex: none; }
+.cw-action-row > svg:last-child { color: var(--muted); }
+.cw-action-row > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.cw-action-row > span > small {
+  display: block;
+  margin-top: var(--sp-4);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  color: var(--ink-2);
+}
+.cw-action-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.cw-review-compare > .cw-card { display: flex; flex-direction: column; }
+.cw-review-compare > .cw-card > a.cw-action-row {
+  margin-block: auto calc(-1 * var(--sp-12));
+  border-top: 1px solid var(--line); border-radius:0;
+}
+.cw-review-compare > .cw-card > :nth-last-child(2) { margin-bottom: var(--sp-16); }
+.cw-create-class { display: flex; align-items: center; gap: var(--sp-12); justify-content: space-between; flex-wrap: wrap; }
+.cw-page .cw-create-class a { text-decoration: none; color: var(--brand-ink); }
+@media (hover:hover) and (pointer:fine) {
+  :is(.cw-page,.cw-dialog) .cw-action-row:is(a,button,summary):hover {
+    background: var(--brand-soft);
+    color: var(--brand-ink);
+    text-decoration: none;
+  }
+}

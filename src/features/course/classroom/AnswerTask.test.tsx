@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { PracticeDelivery } from "./model";
+import { AnswerFields } from "./AnswerFields";
 import { AnswerTask } from "./AnswerTask";
 import { TaskAccessCheck } from "./TaskRound";
 
@@ -186,6 +187,35 @@ it("moves focus only after both course and task access checks finish",async()=>{
     await act(async()=>root.unmount());
     host.remove();
     sessionStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes the attachment menu on Escape and still invokes an action once when reopened",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const pick=vi.fn();
+  try {
+    await act(async()=>root.render(<AnswerFields draft={{note:"Draft",link:""}} edit={vi.fn()}
+      desk={{counter:null,workActions:<button onClick={pick}>选择作品</button>}}/>));
+    const toggle=host.querySelector<HTMLButtonElement>('[aria-label="添加作品"]')!;
+    const choice=()=>host.querySelector<HTMLButtonElement>('[role="group"] button:last-child')!;
+    act(()=>toggle.click());
+    choice().focus();
+    act(()=>{choice().dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));});
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.ariaExpanded).toBe("false");
+    expect(pick).not.toHaveBeenCalled();
+    act(()=>toggle.click());
+    act(()=>choice().click());
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(toggle.ariaExpanded).toBe("false");
+    expect(host.querySelector("textarea")?.value).toBe("Draft");
+  }finally{
+    await act(async()=>root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

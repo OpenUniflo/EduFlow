@@ -8,7 +8,7 @@ import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { statusText, useClassData } from "./client";
 import { type ClassSubmission as Submission, type ClassReview } from "./SubmittedWorkflow";
 import { RunSummary } from "./FrozenRunViewer";
@@ -292,7 +292,7 @@ export function ComparePage() {
   const a = left.data && !("audit" in left.data) ? left.data : undefined,
     b = right.data && !("audit" in right.data) ? right.data : undefined;
   if ((left.data && "audit" in left.data)||(right.data && "audit" in right.data))
-    return <main className="cw-page"><Link to={back}>返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
+    return <main className="cw-page"><Link className="cw-back" to={back}><ChevronLeft size={16} aria-hidden/>返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
   if(query.has("group") && !scope.data)return <Notice error={scope.error}/>;
   const comparable =
     a &&
@@ -332,7 +332,9 @@ export function ComparePage() {
           return <article className="cw-card" key={item.submission.id}><CompareHeading entry={item}/>
             {item.submission.selectedResults ? <SelectedResults task={item.task} receipt={item.submission.selectedResults}/> : item.submission.response ? <><p className="cw-answer-text">{item.submission.response.text}</p><LinkedWorkDetails work={item.submission.response.linkedWork}/></>
               : doc && <p>{doc.definition.name} · {doc.definition.nodes.map(n=>n.label).join(" → ")}</p>}
-            <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
+            <Link className="cw-action-row" aria-label={"查看提交作品 · "+compareTitle(item)} to={teacherSubmissionUrl(item.submission.id,undefined,query)}>
+              <FileText size={18} aria-hidden/><span>查看提交作品</span><ChevronRight size={16} aria-hidden/>
+            </Link>
           </article>
         })}</section>
       ) : sample ? (
@@ -385,10 +387,14 @@ export function ComparePage() {
     </main>
   );
 }
-function CompareHeading({entry}:{entry:Submission}) {
+function compareTitle(entry:Submission) {
   const index=entry.versions.findIndex(item=>item.id===entry.submission.id);
+  const attempt=index>=0 ? "第 "+(entry.versions.length-index)+" 次 · " : "";
+  return entry.student+" · "+attempt+"题面 v"+entry.revision;
+}
+function CompareHeading({entry}:{entry:Submission}) {
   return <div className="cw-compare-version">
-    <h2>{entry.student} · {index>=0 && "第 "+(entry.versions.length-index)+" 次 · "}题面 v{entry.revision}</h2>
+    <h2>{compareTitle(entry)}</h2>
     <time>{new Date(entry.submission.created_at).toLocaleString()}</time>
     <p>{reviewStatusLabel(entry.submission.status,entry.review,statusText(entry.submission.status))}</p>
     {entry.submission.feedback && <p className="cw-answer-text">教师总评 · {entry.submission.feedback}</p>}

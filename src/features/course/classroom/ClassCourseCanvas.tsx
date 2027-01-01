@@ -81,6 +81,8 @@ export function ClassCourseCanvas({
   waits,
   pending,
   nodeDetail,
+  panelHeading,
+  panelFooter,
   learning = emptyIds,
   learned = emptyIds,
   optional = emptyIds,
@@ -117,6 +119,8 @@ export function ClassCourseCanvas({
   signedIn?:boolean;
   waits?: Readonly<Record<string,CourseWait>>;
   nodeDetail?: ReactNode;
+  panelHeading?: ReactNode;
+  panelFooter?: ReactNode;
 }) {
   const navigate = useNavigate();
   const learner = studentView || !!practicePlan;
@@ -388,7 +392,7 @@ export function ClassCourseCanvas({
               selectedTask={selectedTask}
               inspect={inspect}
               close={close}
-              detail={nodeDetail}
+              detail={nodeDetail && <>{panelHeading}{nodeDetail}{panelFooter}</>}
               focus={focus}
             />
           ))}
@@ -400,9 +404,9 @@ export function ClassCourseCanvas({
         {view === "tree" && nodeDetail && (
           <aside aria-label="课程详情" className="cw-map-panel cw-card" inert={collapsed} aria-hidden={collapsed}>
             <header>
-              <span>
+              {panelHeading ?? <span>
                 {progress ? "里程碑进度" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
-              </span>
+              </span>}
               <button ref={collapseButton} onClick={toggleDetails} aria-label="收起详情">
                 <ChevronDown size={17} />
               </button>
@@ -414,6 +418,7 @@ export function ClassCourseCanvas({
               {!progress && selected && next}
               {nodeDetail}
             </div>
+            {panelFooter}
           </aside>
         )}
       </div>

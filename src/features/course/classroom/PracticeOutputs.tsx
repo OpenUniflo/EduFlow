@@ -7,7 +7,9 @@ import {deliveryActions,startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
-import {BookmarkCheck,BookmarkPlus,RefreshCw} from "lucide-react";
+import {PracticeActions} from "./PracticeActions";
+import {usePracticePreview} from "./practicePreviewContext";
+import {BookmarkCheck,BookmarkPlus,RefreshCw,FileText,ChevronRight,ChevronDown,SquarePen,Bookmark} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
 import {resolveRunSources} from "../learningPoints/runSources";
 import {candidates,fieldSchema,inputOperation,matchesSource,selfPort,submissionReferences,type OutputDeclaration,type OutputReference} from "../learningPoints/outputContract";
@@ -28,6 +30,8 @@ type Props = {
   desk?: {
     render(panel?:ReactNode, controls?:ReactNode, pending?:boolean,prior?:ReactNode,option?:SaveWithAnswer):ReactNode;
     open():void;
+    returnAfterSave?():void;
+    viewingMaterials?:boolean;
     validate():boolean;
     busy:boolean;
     saved?:SavedAnswer[];
@@ -58,10 +62,13 @@ export function PracticeOutputs(props:Props) {
   return <OutputPanel key={JSON.stringify([owner,d.id,d.releaseId,deliveryActions(d).viewOnly])} {...props}/>;
 }
 
-function SourceLink({to,title,name}:{to:string;title:string;name?:string}) {
+function SourceLink({to,title,name,deliveryId}:{to:string;title:string;name?:string;deliveryId?:string}) {
   const location=useLocation();
-  return <Link to={to} state={{returnTo:location.pathname+location.search+location.hash,returnState:location.state}}>
-    前往「{title}」保存{name ? "「"+name+"」" : "成果"}
+  return <Link className="cw-action-row" to={to} state={{returnTo:location.pathname+location.search+location.hash,
+    returnState:location.state,materialSource:deliveryId}}>
+    <FileText size={18} aria-hidden/>
+    <span>{name || title}<small>{name?"去「"+title+"」保存这份材料":"打开任务并保存所需材料"}</small></span>
+    <ChevronRight size={16} aria-hidden/>
   </Link>;
 }
 
@@ -73,14 +80,15 @@ function SourceLinks({d,sources,courseRevision,link}:Pick<Props,"d"|"sources"|"c
     const to=d.platform
       ? courseRevision && practiceDestination({kind:"platform",courseId:d.task.courseId,assignmentId:taskId,revision:courseRevision})
       : source.deliveryId && practiceDestination({kind:"class",deliveryId:source.deliveryId});
-    return to?[{to,title:titles.get(source.id)??source.title,outputId,name:source.outputContract?.outputs.find(item=>item.id===outputId)?.name}]:[];
+    return to?[{to,deliveryId:source.deliveryId,title:titles.get(source.id)??source.title,outputId,name:source.outputContract?.outputs.find(item=>item.id===outputId)?.name}]:[];
   });
   if(!targets.length)return <p>当前版本没有可打开的来源实践，请核对任务位置。</p>;
-  return <ul>{targets.map(target=>
+  return <ul className="cw-sources">{targets.map(target=>
     <li key={JSON.stringify([target.to,target.outputId])}><SourceLink {...target}/></li>)}</ul>;
 }
 
 function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,workflowId,runs=[],onSelect,linked,onMissingAnswer,desk}:Props) {
+  const sample=usePracticePreview();
   const {task,releaseId}=d;
   const contract=task.outputContract!;
   const retry=usePendingOutputs(owner,d.id,releaseId);
@@ -219,7 +227,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     const select=selectInput.current;
     if (!mounted.current || !select) return;
     if(await select(input,item,body)===false)return;
-    report("已选用第 "+item.version+" 版，后续新版本不会自动替换。");
+    if(!desk)report("已选用第 "+item.version+" 版，后续新版本不会自动替换。");
   }
   function row(item:OutputVersion,input?:string) {
     const selected=input && linked && Object.prototype.hasOwnProperty.call(linked.selected,input)
@@ -228,13 +236,15 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     const reviewing=change && selected && change.input===input && change.current.version.id===selected.id &&
       change.current.version.digest===selected.digest &&
       change.candidate.version.id===item.id && change.candidate.version.digest===item.digest;
+    const revoke=!readOnly && (!input || item.output_id===selfPort(input)) && <button type="button"
+      className="cw-destructive" disabled={pending} onClick={()=>{fail("");setRemoving(item);}}>撤销版本</button>;
     return <div key={item.id} className="cw-output-version">
       <button type="button" disabled={pending} onClick={event=>{
         opener.current=event.currentTarget;
         void perform(async()=>{show(undefined);show({version:item,...await read(item)});});
       }}>{desk ? <>第 {item.version} 版 <small>{new Date(item.created_at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}</small></> :
         <>查看 v{item.version} · {new Date(item.created_at).toLocaleString()}</>}</button>
-      {input && onSelect && !readOnly && <button type="button" disabled={pending || !!desk && selected?.id===item.id} onClick={()=>void perform(async()=>{
+      {input && onSelect && !readOnly && (!desk || selected?.id!==item.id) && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
         if(!replacing) return selectVersion(input,item);
         compare(undefined);
         const [current,candidate]=await Promise.all([
@@ -242,11 +252,10 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
           read(item),
         ]);
         compare({input,current:{version:selected,body:current.body},candidate:{version:item,body:candidate.body}});
-      })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : desk && selected?.id===item.id ? "已选用" : "选用此版"}</button>}
+      })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : "选用此版"}</button>}
       {input && onSelect && !readOnly && reviewing && <OutputComparison sources={sources} task={task} change={change} pending={pending}
         cancel={()=>compare(undefined)} confirm={()=>void perform(()=>selectVersion(input,item))}/>}
-      {!readOnly && (!input || item.output_id===selfPort(input)) && <button type="button" disabled={pending}
-        onClick={()=>{fail("");setRemoving(item);}}>撤销版本</button>}
+      {revoke && (desk ? <PracticeActions label={"第 "+item.version+" 版更多操作"} disabled={pending}>{revoke}</PracticeActions> : revoke)}
       {preview?.version?.id===item.id && previewPanel}
     </div>;
   }
@@ -296,10 +305,10 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     };
     if(!desk)return <button type="button" disabled={pending || !use.allowed} onClick={open}>预览并保存 · {output.name}</button>;
     const Icon=version?BookmarkCheck:BookmarkPlus;
-    return <Button key={output.id} variant="ghost" className="cw-desk-save" aria-live="polite" disabled={pending || desk.busy || (!queued && !version && (!use.allowed || !!match && (!versions.data || versions.checking)))}
+    return <Button key={output.id} variant="secondary" className="cw-desk-save" aria-live="polite" disabled={pending || desk.busy || (!queued && !version && (!use.allowed || !!match && (!versions.data || versions.checking)))}
       icon={<Icon size={19} aria-hidden/>} onClick={open}>
       <span>{queued?"核对保存结果":version?"查看第 "+version.version+" 版":"存为"+output.name}
-        <small>{queued?output.name:version?(d.platform?"已保存":"已保存，作业未交"):"留给后面的任务用"}</small>
+        {(queued || version) && <small>{queued?output.name:d.platform?"已保存":"已保存，作业未交"}</small>}
       </span>
     </Button>;
   }
@@ -327,15 +336,17 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       {error && <p role="alert">{error}</p>}
     </PracticeConfirmDialog>}
     {readOnly && d.latest && !!contract.references.length && <p>本次交件的引用可在回执中核对。修改个人版本不会改变已交内容。</p>}
-    {!!((!readOnly && contract.references.length) || contract.outputs.length) && <Button size="32" variant="ghost"
-      icon={<RefreshCw size={14} aria-hidden/>} disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
+    {!!((!readOnly && contract.references.length) || contract.outputs.length) && <header className="cw-material-head">
+      {desk && <h3>{!readOnly && contract.references.length?"需要的材料":"已存内容"}</h3>}
+      <Button size="32" variant={desk?"icon":"ghost"} aria-label={desk?"刷新可用材料":"刷新成果版本"}
+      title={desk?"刷新可用材料":"刷新成果版本"} icon={<RefreshCw size={14} aria-hidden/>} disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
       compare(undefined);
       if(preview?.version) show(undefined);
       fail("");report("");
       refresh(value=>value+1);
-    }}>{desk?"刷新已存内容":"刷新成果版本"}</Button>}
+    }}>{!desk && "刷新成果版本"}</Button></header>}
     {!versions.data && !versions.error && <p role="status">正在读取成果版本…</p>}
-    {versions.data && (missingLocal || missingSource) && <p>
+    {!sample && versions.data && (missingLocal || missingSource) && <p>
       若有仅保存在其他设备上的成果，请在原设备确认并保存到云端，再刷新成果版本。
     </p>}
     {!readOnly && retry.warning && <p role="alert">{retry.warning}</p>}
@@ -353,23 +364,29 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       const selected=!readOnly && linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input)
         ? linked.selected[link.input].version : undefined;
       const unavailable=selected && versions.data && !items.some(item=>item.id===selected.id && item.digest===selected.digest);
-      return <div key={link.input} className="cw-reference"><h3>引用成果 · {inputName(link.input,task)} · {link.required?"必需":"可选"}</h3>
-        {link.allowSelf && link.input!=="workflow" && onSelect && <ProvideInput platform={d.platform} task={task} name={link.input} pending={pending}
+      const manual=link.allowSelf && link.input!=="workflow" && !!onSelect;
+      return <div key={link.input} className="cw-reference">
+        {(!desk || contract.references.length>1) && <h3>{inputName(link.input,task)} · {link.required?"必需":"可选"}</h3>}
+        {versions.data && !selected && !items.length && <p>{link.required
+          ? manual?"请选择一种方式补充材料。":"请先在来源任务中保存所需材料。"
+          : "这份材料为可选项，可以跳过。"}</p>}
+        <div className="cw-material-options">
+        {versions.data && !versions.checking && link.required && !items.length && (!selected || unavailable) &&
+          <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
+        {manual && <ProvideInput platform={d.platform} task={task} name={link.input} pending={pending}
           save={(body,requestId,done)=>void perform(async()=>{
             if(!d.started&&!d.platform)await startDelivery(d);
             await classRequest("save-input",scope,{releaseId,input:link.input,requestId,body,confirmed:true});
             done();versions.reload();report("已保存自行提供的版本，请核对后选用。");
           })}/>}
+        </div>
         {unavailable && <p role="alert">原引用 v{selected.version} 已不在可用版本中，请取消引用后重新选择。</p>}
-        {linked && selected && <p className="cw-reference-choice">已选 {outputName(selected,sources)} · 第 {selected.version} 版
-          {onSelect && <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);report("");fail("");show(undefined);}}>取消引用</button>}</p>}
+        {linked && selected && <p className="cw-reference-choice">{desk?<strong>{outputName(selected,sources)}</strong>:<>已选 {outputName(selected,sources)} · 第 {selected.version} 版</>}
+          {onSelect && <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);report("");fail("");show(undefined);}}>{desk?"取消选用":"取消引用"}</button>}</p>}
         {items.map(o=><div key={o.id}>
           {(!desk || selected?.id!==o.id) && <strong>{outputName(o,sources)}</strong>}
           {row(o,link.input)}
         </div>)}
-        {versions.data && !selected && !items.length && <p>{link.allowSelf?"可自行提供，也可以从来源实践保存成果。":link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
-        {versions.data && !versions.checking && link.required && !items.length && (!selected || unavailable) &&
-          <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
       </div>;
     })}
     {!desk && !!contract.outputs.length && <h3>个人成果版本</h3>}
@@ -385,9 +402,9 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       return <div key={output.id}>
         {readOnly || desk ? <strong>{output.name}</strong> : saveButton(output)}
         {desk && versions.data && !list.some(o=>o.delivery_id===d.id && o.output_id===output.id) &&
-          <p>还没有保存过。{!readOnly && "写好回答后可以在作答区保存，供后面的任务使用。"}</p>}
+          <p className="cw-empty-material"><Bookmark size={16} aria-hidden/>还没有保存的版本。{!readOnly && "写好回答后可以留一份给后续任务使用。"}</p>}
         {!desk && !readOnly && preview?.output?.id===output.id && previewPanel}
-        {!readOnly && !use.allowed && <p role="status">保存前需核对本次实际使用的输入 · {[...use.missing.map(m=>inputName(m.input,task)),...use.unexpected].join("、")}</p>}
+        {!desk && !readOnly && !use.allowed && <p role="status">保存前需核对本次实际使用的输入 · {[...use.missing.map(m=>inputName(m.input,task)),...use.unexpected].join("、")}</p>}
         {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}
       </div>;
     })}
@@ -400,9 +417,12 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     {contract.outputs.map(saveButton)}
     {error && !preview?.output && !removing && <p role="alert">{error}</p>}
     {preview?.output && <PracticeConfirmDialog native title={"存为"+preview.output.name+"？"} kicker={task.title}
-      cancelLabel="返回修改" confirmLabel="确认保存" busy={pending} onCancel={closePreview}
-      onConfirm={()=>void perform(save)}>
-      <p>这份内容会保存在本课程，供以后使用。{!d.platform && "保存不会把作业交给教师。"}</p>
+      cancelLabel="返回修改" confirmLabel={desk.returnAfterSave?"保存并返回原任务":"确认保存"} busy={pending} onCancel={closePreview}
+      onConfirm={()=>void perform(async()=>{
+        await save();
+        if(mounted.current)desk.returnAfterSave?.();
+      })}>
+      <p>{sample?"示例材料仅保存在当前浏览器中。":"这份内容会保存在本课程，供以后使用。"}{!d.platform && "保存不会把作业交给教师。"}</p>
       <pre className="cw-answer-text">{outputText(preview.body.value)}</pre>
       {preview.sources && Object.keys(preview.sources).length>0 &&
         <p>同时保存来源信息 · {Object.keys(preview.sources).map(key=>inputName(key,task)).join("、")}</p>}
@@ -420,15 +440,14 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     const latest=single && items.reduce<OutputVersion|undefined>((best,item)=>
       !best || item.version>best.version ? item : best,undefined);
     const item=selected || latest;
+    if(!selected && desk.viewingMaterials)return null;
     return <div className="cw-prior" key={link.input}>
-      <span>{item?outputName(item,sources):"使用之前的产出"}
-        {selected && <small>已使用第 {selected.version} 版</small>}</span>
+      <span>{item?outputName(item,sources):link.required?"本题需要作答材料":"可选材料"}
+        {selected && <small role="status">已使用第 {selected.version} 版</small>}</span>
       {!selected && latest && <Button variant="secondary" size="32"
         disabled={!onSelect || pending || desk.busy || versions.checking}
         onClick={()=>void perform(()=>selectVersion(link.input,latest))}>使用第 {latest.version} 版</Button>}
-      {versions.data && !versions.checking && !items.length && !selected && !link.allowSelf && link.required &&
-        <SourceLinks d={d} sources={sources} courseRevision={courseRevision} link={link}/>}
-      <Button size="32" variant="ghost" onClick={desk.open}>{item?"查看版本":"选择来源"}</Button>
+      {!desk.viewingMaterials && <Button size="32" variant="ghost" onClick={desk.open}>{selected?"更换材料":latest?"查看版本":"选择材料"}</Button>}
       {!d.started && error && <p role="alert">{error}</p>}
     </div>;
   });
@@ -483,7 +502,9 @@ function ProvideInput({platform,task,name,pending,save}:{platform?:boolean;task:
       preview({body,requestId:crypto.randomUUID()});fail("");
     }catch{fail("输入不符合字段要求，或包含不宜保存的内容。");}
   }
-  return <details><summary>自行提供{type==="text"?"文本":" JSON"}</summary>
+  return <details className="cw-provide"><summary className="cw-action-row">
+    <SquarePen size={18} aria-hidden/><span>自行提供{type==="text"?"文本":" JSON"}<small>直接填写已有的材料</small></span>
+    <ChevronDown size={16} aria-hidden/></summary>
     <label>{inputName(name,task)}<textarea value={text} disabled={pending} onChange={event=>{
       setText(event.target.value);preview(undefined);fail("");
     }}/></label>
