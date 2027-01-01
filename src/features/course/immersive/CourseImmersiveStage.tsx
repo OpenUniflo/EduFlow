@@ -51,6 +51,8 @@ export type StageNode = {
   ghost?: boolean;
   /** Empty reflection slot ("暂无对应实践任务"). */
   empty?: boolean;
+  flagged?: boolean;
+  milestones?: readonly {title:string; version:string; saved:boolean}[];
   /** Selection relation state. */
   dim?: boolean;
   highlight?: boolean;

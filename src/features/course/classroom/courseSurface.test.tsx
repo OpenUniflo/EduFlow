@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider, useSearchParams } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import { outputDisplay, relationView, RelationSwitch, useRelationLayer } from "./courseSurface";
+import { relationView, RelationSwitch, useRelationLayer } from "./courseSurface";
 import type { ClassCourseMap } from "./courseMap";
 
 const map: ClassCourseMap = {
@@ -44,7 +44,7 @@ it("finds an output by its declared name and lets the learner choose its exact p
   const root = createRoot(host);
   try {
     await act(async () => root.render(<RouterProvider router={router}/>));
-    const openSearch = () => act(() => host.querySelector<HTMLButtonElement>(".cw-output-caption button")!.click());
+    const openSearch = () => act(() => host.querySelector<HTMLButtonElement>(".cw-output-caption .cw-find-saved")!.click());
     openSearch();
     await act(async () => { await router.navigate(-1); });
     await act(async () => { await router.navigate(1); });
@@ -73,7 +73,7 @@ it("finds an output by its declared name and lets the learner choose its exact p
   }
 });
 
-it("uses the exact saved source version on the arrow and skips ambiguous placements", () => {
+it("keeps the referenced source on a marked chain, with history available after unmarking", () => {
   const twoPoints:ClassCourseMap={title:"Course",chapters:[{
     id:"ch",title:"Section",nodes:[
       map.chapters[0].nodes[0],
@@ -83,18 +83,22 @@ it("uses the exact saved source version on the arrow and skips ambiguous placeme
   const result={...version,id:"result",outputId:"分析",taskId:"b",version:1};
   const summary={versions:[{...version,id:"new",version:4},version,result],
     uses:[{targetId:result.id,sourceId:version.id,input:"answer",basis:"text" as const}]};
-  const inspect=vi.fn(),locate=vi.fn();
-  function display(course:ClassCourseMap){
-    const relations=relationView(course,summary,[definition]);
-    return outputDisplay({map:course,relations,layer:{locate,focus:undefined,output:true,change:vi.fn()},inspect});
-  }
-  const view=display(twoPoints);
-  expect(view.cards.get("a")).toEqual(["Report · 共 2 版"]);
-  const labels=[...view.labels.values()];
-  expect(labels).toHaveLength(1);
-  expect(labels[0].text).toBe("分析用到了Report第 3 版");
-  labels[0].open();
-  expect(locate).toHaveBeenCalledWith(result);
-  expect(inspect).toHaveBeenCalledWith("last",expect.objectContaining({chapterId:"ch"}));
-  expect(display({...twoPoints,chapters:[...twoPoints.chapters,map.chapters[1]]}).labels.size).toBe(0);
+  const marks=new Map([["a","Report"],["b","分析"]]);
+  const view=relationView(twoPoints,summary,[definition],marks);
+  expect(view.cards.get("a")).toMatchObject({title:"Report",version:"第 3 版",focus:version});
+  expect(view.cards.get("b")?.focus).toEqual(result);
+  expect(view.links).toHaveLength(1);
+  const repeated={...twoPoints,chapters:[...twoPoints.chapters,map.chapters[1]]};
+  expect(relationView(repeated,summary,[definition],marks).links).toHaveLength(0);
+  const newer={...result,id:"newer",version:2};
+  const next=relationView(twoPoints,{versions:[...summary.versions,newer],
+    uses:[...summary.uses,{...summary.uses[0],targetId:newer.id,sourceId:"new"}]},[definition],marks);
+  expect(next.cards.get("a")?.version).toBe("第 4 版");
+  expect(next.details[0].source).toEqual(version);
+  marks.delete("a");
+  const hidden=relationView(twoPoints,summary,[definition],marks);
+  expect(hidden.cards.has("a")).toBe(false);
+  expect(hidden.links).toHaveLength(0);
+  expect(hidden.tasks.get("a")?.versions).toHaveLength(2);
+  expect(hidden.details).toEqual(view.details);
 });

@@ -10,7 +10,7 @@ import { courseSceneKey } from "../immersive/courseTransition";
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,PlacementChoice,selectPlacement,outputDisplay,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { learningOrigin } from "@/features/learning/progress/useLearningReturn";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
@@ -44,7 +44,10 @@ import { ReadingConfirmation } from "./ReadingConfirmation";
 import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
-import type { StudentDelivery } from "./model";
+import type {OutputVersion as VersionInfo} from "../learningPoints/outputConnections";
+import type {OutputVersion as Snapshot} from "../learningPoints/outputSnapshot";
+import {outputParams} from "./usePracticeInputs";
+import type { PracticeDelivery, StudentDelivery } from "./model";
 import { practiceHeading, practicePosition, RoundContext, TaskAccessCheck } from "./TaskRound";
 import { privatePracticeLabel, usePracticePreview, type PrivatePractice } from "./practicePreviewContext";
 import { coursePlacements } from "./coursePlacements";
@@ -263,7 +266,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     }
   }
   const summary=mapQuery.checking?undefined:data.outputs;
-  const relations=relationView(data.map,summary);
+  const relations=relationView(data.map,summary,[], grant && preview?.milestones?.read(grant.courseId,grant.revision,grant.classId));
   const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
   const outputView=showPoints && relationLayer.output && view==="tree";
   const selection=courseLocation(data.map,params);
@@ -398,7 +401,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             receiptCounts={showPoints && practice.total ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.total,
             } : undefined}
-            displayOutputs={outputView && !issue ? outputDisplay({relations,layer:relationLayer,map:data.map,inspect:inspectPoint}):undefined}
+            displayOutputs={showPoints ? relations.cards : undefined}
             connections={outputView ? relations.links : undefined} outputCounts={showPoints?relations.counts:undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
@@ -408,8 +411,11 @@ export function StudentCourse({ session }: { session: MockSession }) {
               next={{...recommendation,title:byId.get(recommendation.taskId)?.title ?? recommendation.title,links:classNextLinks(recommendation,selection.selected)}}
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
-            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
-              outputs={outputView?{relations,issue,inspect:inspectPoint,focus:relationLayer.focus}:undefined}
+            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
+              outputs={outputView?{relations,issue,inspect:inspectPoint,focus:relationLayer.focus,locate:relationLayer.locate,
+                renderText:version=>!checking && version.deliveryId && byId.get(version.taskId)?.deliveryId===version.deliveryId
+                  ? <SavedText key={version.id} owner={owner} version={version} deliveryId={version.deliveryId}
+                      courseId={here.courseId} revision={here.revision}/> : null}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               independent={independent} taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
@@ -517,4 +523,25 @@ export function StudentCourse({ session }: { session: MockSession }) {
       </PracticeEntry>}
     </>
   );
+}
+
+/** The tree carries metadata only. Bind a learner's expanded text to the
+ * same delivery, release and snapshot reader as the original assignment. */
+function SavedText({owner,version,deliveryId,courseId,revision}:{
+  owner:string;version:VersionInfo;deliveryId:string;courseId:string;revision:number;
+}){
+  const delivery=useClassData<PracticeDelivery>("delivery",{id:deliveryId},0,true,owner);
+  const row=delivery.data;
+  const allowed=!delivery.checking && row?.id===deliveryId && row.revision===revision &&
+    row.task.courseId===courseId && row.task.id===version.taskId && row.task.mode==="instruction" &&
+    row.task.outputContract?.outputs.some(item=>item.id===version.outputId && item.type==="text");
+  const result=useClassData<{outputs:Snapshot[]}>("outputs",{
+    ...outputParams(deliveryId,row?.releaseId ?? ""),snapshot:version.id,
+  },0,!!allowed && !!row?.releaseId,owner);
+  if(delivery.error || result.error)return <p role="status">暂时无法读取原文，请回到任务查看。</p>;
+  if(!allowed || !row?.releaseId || result.checking)return null;
+  const item=result.data?.outputs.find(v=>v.id===version.id && v.delivery_id===deliveryId &&
+    v.task_id===version.taskId && v.output_id===version.outputId && v.version===version.version);
+  return item?.body?.type==="text" && typeof item.body.value==="string"
+    ? <p className="cr-saved-text">{item.body.value}</p> : null;
 }

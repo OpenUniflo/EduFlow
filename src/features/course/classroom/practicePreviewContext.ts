@@ -16,6 +16,11 @@ export type PrivatePractice = {
 };
 export type PracticePreviewSource = {
   entry: string;
+  /** Optional sample-only task flags. The map values are display names, never learner content. */
+  milestones?: {
+    read(courseId: string, revision: "draft" | number | string, classId?: string): ReadonlyMap<string, string>;
+    mark(courseId: string, taskId: string, enabled: boolean): void;
+  };
   requiresSubmission(courseId: string, taskId: string): boolean;
   setRequiresSubmission(courseId: string, taskId: string, required: boolean): void;
   publish(courseId: string, classId: string, choices: Readonly<Record<string, boolean>>, requestId: string): void;

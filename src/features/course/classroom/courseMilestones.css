@@ -1,0 +1,57 @@
+.cw-page.cw-milestones {
+  width: min(100%, 1080px);
+  overflow-wrap: anywhere;
+}
+.cw-milestones nav, .cw-milestones h2, .cw-mark-task > span {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.cw-milestones nav button { flex: none; padding-inline-start: 0; color: var(--ink-2); }
+.cw-milestones header { justify-content: space-between; margin-block: var(--sp-20); }
+.cw-milestones h1 { margin: 0; }
+.cw-milestones .cw-card { padding-block: var(--sp-16); box-shadow: var(--sh-1); }
+.cw-milestones .cw-desk-tabs { width: min(100%, 192px); }
+.cw-milestones h2 {
+  background: var(--page);
+  border-radius: var(--r-8);
+  padding: var(--sp-12);
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-14);
+}
+.cw-milestones h2 span { color: var(--brand-ink); font-weight: var(--fw-500); flex: none; }
+.cw-mark-task {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+  align-items: center;
+  gap: var(--sp-12);
+  padding: var(--sp-16) 0 var(--sp-16) var(--sp-8);
+  font-size: var(--fs-14);
+}
+.cw-mark-task + .cw-mark-task { border-top: 1px solid var(--line); }
+.cw-mark-task svg { flex: none; }
+.cw-milestones > small, .cw-page .cw-mark { color: var(--ink-2); }
+.cw-page .cw-mark { min-width: 140px; justify-content: flex-end; }
+.cw-page .cw-mark[aria-pressed=true] { color: color-mix(in srgb, var(--practice) 55%, var(--ink)); }
+.cw-mark[aria-pressed=true] svg { fill: color-mix(in srgb, var(--practice) 24%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .cw-mark svg { transition: fill var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+  .cw-mark:active svg { transform: scale(.92); }
+}
+@media (max-width: 640px) {
+  .cw-milestones .cw-card { padding-inline: var(--sp-12); }
+  .cw-mark-task { grid-template-columns: minmax(0,1fr) auto; gap: var(--sp-4); padding-inline: 0; }
+  .cw-mark-task > span { grid-column: 1; }
+  .cw-mark-task .cw-mark { grid-column: 2; grid-row: 1 / 3; min-width: 0; padding: var(--sp-4); font-size: var(--fs-12); }
+}
+/* Keep the toggles clear of the Assistant as the list scrolls past it. */
+.cw-milestones .cw-mark-task {
+  padding-inline-end: max(0px, calc(var(--ef-assistant-safe-right) - 6vw - max(0px, (100vw - 1160px) / 2)));
+}
+.cw-milestones .cw-mark {
+  touch-action: manipulation;
+  scroll-margin-block-end: calc(var(--ef-mobile-nav-clearance) + var(--ef-assistant-safe-bottom));
+}

@@ -1,5 +1,5 @@
-import {startTransition,useLayoutEffect,useOptimistic,useRef,useState} from "react";
-import {NotebookText, Search, Waypoints, X} from "lucide-react";
+import {startTransition,useLayoutEffect,useOptimistic,useRef,useState,type ReactNode} from "react";
+import {ArrowUpRight, Flag, Search, Waypoints, X} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
 import {ModalDialog} from "@/shared/ui/ModalDialog";
 import type {OutputContract} from "../learningPoints/outputContract";
@@ -73,7 +73,7 @@ export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:st
 type Relations = ReturnType<typeof relationView>;
 
 export function relationView(map:ClassCourseMap, summary?:OutputSummary,
-  definitions:readonly {id:string;outputContract?:OutputContract}[]=[]){
+  definitions:readonly {id:string;outputContract?:OutputContract}[]=[], marks?:ReadonlyMap<string,string>){
   const projection=outputProjection(map,summary);
   const counts=new Map<string,number>();
   if(summary)for(const [id,task] of projection.tasks)counts.set(id,task.versions.length);
@@ -81,7 +81,45 @@ export function relationView(map:ClassCourseMap, summary?:OutputSummary,
   // declaration is never proof that the learner saved or used a version.
   const expected = new Map(definitions.filter(task=>projection.tasks.has(task.id))
     .map(task=>[task.id,task.outputContract?.outputs ?? []]));
-  return {...projection,counts,expected};
+  const cards:OutputDisplay=new Map();
+  // Keep the entire history searchable, but route only the current result of
+  // each output. An older note may still be the one that result actually used.
+  const latest=new Map<string,OutputVersion[]>();
+  const active=new Set<string>();
+  for(const [id,task] of projection.tasks){
+    if(!marks?.has(id))continue;
+    const outputs=new Map<string,OutputVersion>();
+    for(const v of task.versions){
+      const key=JSON.stringify([v.outputId,v.deliveryId]);
+      if((outputs.get(key)?.version ?? -1)<v.version)outputs.set(key,v);
+    }
+    const current=[...outputs.values()];
+    latest.set(id,current);
+    for(const v of current)active.add(v.id);
+  }
+  const used=new Map<string,Set<OutputVersion>>();
+  const linked=new Set<string>();
+  for(const {source,target,sourceViews,targetViews} of projection.details){
+    if(!marks?.has(source.taskId) || !active.has(target.id) || source.outputId.startsWith("@input/") ||
+      sourceViews.length!==1 || targetViews.length!==1)continue;
+    linked.add(JSON.stringify([source.taskId,target.taskId]));
+    for(const v of [source,target]){
+      const refs=used.get(v.taskId)??new Set();
+      refs.add(v);
+      used.set(v.taskId,refs);
+    }
+  }
+  for(const [id,task] of projection.tasks){
+    if(!marks?.has(id))continue;
+    const versions=[...(used.get(id) ?? latest.get(id) ?? [])];
+    const single=versions.length===1?versions[0]:undefined;
+    const name=single && declaredName(single,expected);
+    cards.set(id,{title:name || marks.get(id) || expected.get(id)?.[0]?.name || task.title,task:task.title,
+      version:single?"第 "+single.version+" 版":versions.length?versions.length+" 个版本":summary?"未保存":"",
+      saved:!!versions.length,focus:single});
+  }
+  const links=projection.links.filter(link=>linked.has(JSON.stringify([link.sourceTask,link.targetTask])));
+  return {...projection,counts,expected,cards,links};
 }
 
 /** Share the pending layer with cards, edges, details and the switch. Once
@@ -116,71 +154,35 @@ type RelationProps = {
   simulation?:boolean;
 };
 
+function declaredName(version:OutputVersion,expected:Map<string,OutputContract["outputs"]>){
+  const name=expected.get(version.taskId)?.find(item=>item.id===version.outputId)?.name;
+  // Do not expose opaque port identifiers to the learner.
+  return name || (/[\u4e00-\u9fff]/.test(version.outputId)?version.outputId:undefined);
+}
+
 function outputTitle(version:OutputVersion,relations:Relations) {
   if(version.outputId.startsWith("@input/"))return "自行提供的内容";
-  const name=relations.expected.get(version.taskId)?.find(item=>item.id===version.outputId)?.name;
-  // The class summary can contain only an opaque port id. Prefer the
-  // authorized task title to exposing generated identifiers to students.
-  return name || (/[\u4e00-\u9fff]/.test(version.outputId)?version.outputId:
-    relations.tasks.get(version.taskId)?.title || "已存内容");
+  return declaredName(version,relations.expected) || relations.tasks.get(version.taskId)?.title || "已存内容";
 }
 
-function useLabel(detail:Relations["details"][number],relations:Relations) {
-  return outputTitle(detail.target,relations)+"用到了"+outputTitle(detail.source,relations)+"第 "+detail.source.version+" 版";
-}
-
-export type OutputDisplay = {
-  cards:Map<string,string[]>;
-  labels:Map<string,{text:string;open():void}>;
-};
-
-/** Attach labels to the routed pairs without changing their positions or
- * guessing a placement for an ambiguous version. */
-export function outputDisplay({relations,layer,inspect,map}:RelationProps):OutputDisplay {
-  const cards=new Map<string,string[]>();
-  for(const [id,task] of relations.tasks){
-    const groups=new Map<string,OutputVersion[]>();
-    for(const v of task.versions){
-      const group=groups.get(v.outputId)??[];
-      group.push(v);
-      groups.set(v.outputId,group);
-    }
-    cards.set(id,[...groups.values()].map(group=>outputTitle(group[0],relations)+
-      (group.length>1?" · 共 "+group.length+" 版":" · 第 "+group[0].version+" 版")));
-  }
-  const places=new Map(coursePlacements(map).map(place=>[place.viewId,place]));
-  const labels:OutputDisplay["labels"]=new Map();
-  for(const detail of relations.details){
-    if(detail.sourceViews.length!==1 || detail.targetViews.length!==1)continue;
-    const place=places.get(detail.targetViews[0]);
-    if(!place)continue;
-    const key=JSON.stringify([detail.sourceViews[0],place.viewId]);
-    if(labels.has(key))continue;
-    labels.set(key,{text:useLabel(detail,relations),open(){
-      layer.locate(detail.target);
-      inspect(place.node.id,place);
-    }});
-  }
-  return {cards,labels};
-}
+export type OutputDisplay = Map<string,{
+  title:string;task:string;version:string;saved:boolean;focus?:OutputVersion;
+}>;
 
 export function RelationSwitch(props:RelationProps){
   const {layer,relations,issue,retry,simulation}=props;
   const {key}=useLocation();
   const open=layer.output;
-  const count=relations.details.length;
-  const ambiguous=relations.unresolved.length;
-  const status=simulation?"预期成果 · 只读模拟，不读取学生作品":issue ||
-    (!relations.versions.length?"在任务里保存笔记或报告后，就能在这里看到。":count ?
-      "你在任务里保存的笔记和报告，都是本课的成果。沿箭头看它们用在了哪里。"+(ambiguous?"另有 "+ambiguous+" 处需要确认位置。":"") :
-      "这里是你在任务里保存的内容，还没有被其他任务使用。");
+  const empty=!issue && !relations.cards.size;
+  const status=issue || (empty?"本课程还没有里程碑":relations.unresolved.length?"部分版本有多个学习位置，请在记录中选择。":"");
   return <div className="cw-relation-switch">
     <SegmentedControl sliding label="课程关系" value={open?"output":"learning"}
       options={[{value:"learning",label:"学习顺序",icon:<Waypoints size={16} aria-hidden/>},
-        {value:"output",label:simulation?"预期成果":"我的成果",icon:<NotebookText size={16} aria-hidden/>}]}
+        {value:"output",label:"里程碑",icon:<Flag size={16} aria-hidden/>}]}
       onChange={value=>layer.change(value==="output")}/>
-    {open && <div className="cw-output-caption">
-      <span role="status">{status}</span>
+    {open && (status || retry || simulation || relations.versions.length>0) && <div className="cw-output-caption">
+      {status && <span role="status">{status}</span>}
+      {empty && <Button size="32" variant="ghost" onClick={()=>layer.change(false)}>查看学习顺序</Button>}
       {retry && <Button size="32" onClick={retry}>重试</Button>}
       {!issue && (simulation || relations.versions.length > 0) && <OutputSearch key={key} {...props}/>}
     </div>}
@@ -193,7 +195,7 @@ function OutputSearch(props:RelationProps){
   const [searching,search]=useState(false);
   return <>
     <Button size="32" className="cw-find-saved" icon={<Search size={15} aria-hidden/>}
-      onClick={()=>search(true)}>{props.simulation?"查找预期成果":"搜索已存内容"}</Button>
+      onClick={()=>search(true)}>{props.simulation?"查找预期成果":"查找已存版本"}</Button>
     {searching && <OutputLookup {...props} close={()=>search(false)}/>}
   </>;
 }
@@ -220,11 +222,11 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
   const matches=rows.filter(row=>[row.name,row.task,row.location].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <ModalDialog className="cw-output-lookup" aria-labelledby="output-lookup-title" onDismiss={close}>
     <header className="ef-create-heading">
-      <h2 id="output-lookup-title">{simulation?"查找预期成果":"搜索已存内容"}</h2>
+      <h2 id="output-lookup-title">{simulation?"查找预期成果":"查找已存版本"}</h2>
       <Button className="ef-create-close" variant="ghost" size="32" aria-label="关闭查找" onClick={close}><X size={18} aria-hidden/></Button>
     </header>
     <p>{simulation?"预期成果说明任务要求，不代表学生已提交。":"选一个版本，在课程树里查看它来自哪项任务，又用在了哪里。"}</p>
-    <input type="search" name="output-search" autoComplete="off" autoFocus aria-label="搜索成果" placeholder="搜索名称、任务或学习点…" value={query}
+    <input type="search" name="output-search" autoComplete="off" autoFocus aria-label="搜索版本" placeholder="搜索名称、任务或学习点…" value={query}
       onKeyDown={event=>{
         if(event.key!=="Escape" || event.nativeEvent.isComposing)return;
         event.preventDefault();
@@ -233,7 +235,7 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
       }}
       onChange={event=>setQuery(event.target.value)}/>
     <div>
-      {!matches.length && <p role="status">{rows.length?"没有匹配的成果":simulation?"未配置预期成果":"当前范围暂无可定位的成果"}</p>}
+      {!matches.length && <p role="status">{rows.length?"没有匹配的记录":simulation?"未配置预期成果":"当前范围暂无可定位的版本"}</p>}
       {matches.map(row=><button type="button" key={JSON.stringify([row.place.viewId,row.id,row.key])} onClick={()=>{
         close();
         layer.locate(row.version);
@@ -248,17 +250,24 @@ function OutputLookup({map,relations,simulation,layer,inspect,close}:RelationPro
 }
 
 /** Resolve the other endpoint through the same authorized course locations as the tree. */
-export function TaskOutputs({id,relations,map,inspect,issue,focus}:{
+export function TaskOutputs({id,relations,map,inspect,issue,focus,locate,renderText}:{
   focus?:OutputVersion;
+  renderText?:(version:OutputVersion)=>ReactNode;
+  locate?:(version:OutputVersion)=>void;
   id:string;relations:Relations;map:ClassCourseMap;issue?:string;
   inspect:(id:string,place?:ChapterLocation)=>void;
 }){
   const selected=useRef<HTMLDetailsElement>(null);
+  const current=focus?.taskId===id ? focus : relations.cards.get(id)?.focus;
+  const [expanded,expand]=useState<string>();
   useLayoutEffect(()=>{
-    if(!selected.current || !focus || issue)return;
+    if(!selected.current || !current || issue)return;
     selected.current.open=true;
-    selected.current.scrollIntoView?.({block:"nearest"});
-  },[focus,issue]);
+    if(focus===current){
+      selected.current.querySelector("summary")?.focus({preventScroll:true});
+      selected.current.scrollIntoView?.({block:"nearest"});
+    }
+  },[focus,issue,current]);
   if(issue){
     const expected=relations.expected.get(id);
     return expected?.length?<small>预期成果 · {expected.map(item=>item.name).join("、")}</small>:null;
@@ -268,22 +277,30 @@ export function TaskOutputs({id,relations,map,inspect,issue,focus}:{
   const places=coursePlacements(map);
   return <div className="cr-outputs">{versions.map(version=>{
     const refs=relations.details.filter(link=>link.source.id===version.id || link.target.id===version.id);
-    return <details key={version.id} ref={focus?.id===version.id?selected:undefined}>
+    return <details key={version.id} ref={current?.id===version.id?selected:undefined}
+      onToggle={event=>{
+        const open=event.currentTarget.open;
+        expand(previous=>open?version.id:previous===version.id?undefined:previous);
+      }}>
       <summary>{versionLabel(version,relations)} · {refs.length?refs.length+" 处使用记录":"尚未用在其他任务中"}</summary>
       <small>{version.roundNumber!=null && "第 "+version.roundNumber+" 轮 · "}
-        {new Date(version.createdAt).toLocaleString()}</small>
+        {new Date(version.createdAt).toLocaleString("zh-CN")}</small>
+      {expanded===version.id && renderText?.(version)}
       {refs.map(link=>{
         const incoming=link.target.id===version.id;
         const other=incoming?link.source:link.target;
         const views=incoming?link.sourceViews:link.targetViews;
         const targets=places.filter(place=>views.includes(place.viewId));
         return <div key={JSON.stringify([link.target.id,link.input,link.source.id])}>
-          <p>{useLabel(link,relations)}</p>
-          <small>{incoming?"来自":"用于"}「{relations.tasks.get(other.taskId)?.title}」 · {link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</small>
-          {targets.length!==1 && <p>{targets.length?"请选择学习位置":"暂时无法定位"}</p>}
+          <strong>{incoming?"用到的内容":"用于"}</strong>
+          {targets.length!==1 && <p>{targets.length?"请选择学习位置":versionLabel(other,relations)+" · 暂时无法定位"}</p>}
           {targets.map(place=><button type="button" className="cr-link" key={place.viewId}
-            onClick={()=>inspect(place.node.id,place)}>
-            {coursePositionLabel(place.chapterTitle, place.lessonTitle, place.node.title)}</button>)}
+            onClick={()=>{locate?.(other);inspect(place.node.id,place);}}>
+            <span>{versionLabel(other,relations)}
+              <small>{targets.length>1?coursePositionLabel(place.chapterTitle,place.lessonTitle,place.node.title)
+                : relations.tasks.get(other.taskId)?.title} · {link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</small>
+            </span><ArrowUpRight size={15} aria-hidden/>
+          </button>)}
         </div>;
       })}
     </details>;

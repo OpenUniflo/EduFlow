@@ -17,7 +17,7 @@ import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import { freezeAnswerWork } from "../practice/answerSelection";
 import type {WorkSelection} from "../practice/linkedAnswer";
 import { assertPreviewUnchanged } from "../practice/practiceCommand";
-import { BookOpen, NotebookText, Send, Info, PenLine } from "lucide-react";
+import { BookOpen, NotebookText, Send, PenLine } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { isLearnerFacingExpectedOutput, workFields, buildPracticeResponse, draftFromPracticeResult, practiceWithdrawConfirmation } from "../practice/practiceModel";
@@ -49,7 +49,6 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
   const answerForm=useRef<HTMLFormElement>(null);
   const outputs=useRef<HTMLDivElement>(null);
   const [reading,setReading]=useState<"brief"|"saved">("brief");
-  const [details,setDetails]=useState(false);
   const [expanded,expand]=useState(false);
   function openSaved(){
     setReading("saved");
@@ -248,17 +247,8 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     <PracticeLocation delivery={d} close={close}/>
     <div className="cw-desk-heading">
       <h1>{task.title}</h1>
-      <TaskRound delivery={d} hideStatus={!!latest}/>
-      <Button size="32" variant="ghost" icon={<Info size={16} aria-hidden/>} aria-label="任务详情"
-        onClick={()=>setDetails(true)}><span>任务详情</span></Button>
+      <TaskRound compact delivery={d} hideStatus={!!latest}/>
     </div>
-    {details && <PracticeDialog label="任务详情" close={()=>setDetails(false)}>
-      <h2>{task.title}</h2>
-      <p>{d.className} · 题面 v{d.revision}</p>
-      <p>提交文字或作品链接后由教师批阅。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
-      <p>提交内容最多 12,000 字符，包含换行、链接前缀和关联作品说明。自查仅供参考，不影响提交或评分。</p>
-      <Button onClick={()=>setDetails(false)}>关闭</Button>
-    </PracticeDialog>}
     <PracticeBlock delivery={d}/>
     {latest && <section className="cw-card cw-answer-result" aria-label="当前回执">
       <h2>{statusText(latest.status)}</h2>

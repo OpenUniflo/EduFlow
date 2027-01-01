@@ -42,6 +42,10 @@ it("names each course placement on both faces and skips empty practice targets",
       map={map} courseId="course" pointsOnly anchor="" detailOpen={false} memory={{}}
       practice={practice} choose={choose} close={vi.fn()} swap={vi.fn()} learned={new Set()}
       route={courseStops(map, new Set(), "preview")} taskStates={empty ? new Map() : undefined}
+      displayOutputs={new Map([
+        ["a",{title:"观察笔记",task:"A",version:"第 2 版",saved:true}],
+        ["b",{title:"报告",task:"B",version:"未保存",saved:false}],
+      ])}
       outputCounts={new Map()} connections={practice ? [] : undefined}
     /></MemoryRouter>));
     return [...host.querySelectorAll<HTMLButtonElement>(".st-layer-pair")];
@@ -50,12 +54,19 @@ it("names each course placement on both faces and skips empty practice targets",
     for (const practice of [false, true]) {
       const cards = await render(practice);
       expect(cards).toHaveLength(lessons.length);
-      const title = practice ? "实践任务组 · 2 项" : "示例";
+      const title = practice ? "观察笔记" : "示例";
       const places = coursePlacements(map);
       cards.forEach((card, index) => {
         expect(card.querySelector('[aria-hidden="false"] strong')?.textContent).toBe(title);
         const name = card.getAttribute("aria-label");
         expect(name).toContain(title);
+        if(practice){
+          const rows=card.querySelectorAll('[aria-hidden="false"] .st-mark-row');
+          expect(rows).toHaveLength(2);
+          expect(rows[1].textContent).toContain("报告未保存");
+          expect(name).toContain("第 2 版");
+          expect(name).toContain("报告");
+        } else expect(name).toContain("含里程碑");
         expect(name).toContain(`第 1 章 · 基础 · ${lessons[index].title} · 第 ${index + 1} 处`);
         expect(name).not.toContain("placement-");
         card.click();

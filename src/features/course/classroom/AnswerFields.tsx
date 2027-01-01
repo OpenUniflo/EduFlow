@@ -20,7 +20,7 @@ export function AnswerFields({ draft, busy = false, edit, desk }: {
     <label>作品链接（可选）
       <input ref={url} data-local-answer name="work-url" type="url" autoComplete="off" spellCheck={false}
         placeholder="https://example.com/…" disabled={busy} value={draft.link}
-        aria-invalid={invalid} aria-describedby={invalid ? id : undefined}
+        aria-invalid={invalid} aria-describedby={invalid || desk ? id : undefined}
         onInvalid={()=>setInvalid(true)}
         onBlur={e=>setInvalid(!e.currentTarget.validity.valid)}
         onChange={e=>{
@@ -34,7 +34,8 @@ export function AnswerFields({ draft, busy = false, edit, desk }: {
       edit({note:draft.note,link:""});
       toggle.current?.focus();
     }}><X size={16} aria-hidden/></Button>}
-    {invalid && <small role="alert" id={id}>请输入完整链接，例如 https://example.com/</small>}
+    {invalid ? <small role="alert" id={id}>请输入完整链接，例如 https://example.com/</small>
+      : desk && <small id={id}>请勿填写密码或私密链接。</small>}
   </div>;
   const answer = <textarea data-local-answer rows={7} disabled={busy} maxLength={12000} value={draft.note}
     name="answer" aria-label="文字说明" autoComplete="off" placeholder={desk ? "写下你的回答…" : undefined}
@@ -53,7 +54,7 @@ export function AnswerFields({ draft, busy = false, edit, desk }: {
     {linkField}
     <div className="cw-writing">
       {answer}
-      <div className="cw-writing-meta"><span>文字或作品链接均可</span>{desk.counter}</div>
+      <div className="cw-writing-meta"><span>草稿仅在当前标签页保留</span>{desk.counter}</div>
     </div>
   </>;
 }

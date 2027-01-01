@@ -73,7 +73,7 @@ export function TaskAccessCheck({checking,children}:{checking?:boolean;children:
   </div>;
 }
 
-export function TaskRound({ delivery: d, hideStatus }: { delivery: PracticeDelivery; hideStatus?: boolean }) {
+export function TaskRound({ delivery: d, hideStatus, compact }: { delivery: PracticeDelivery; compact?: boolean; hideStatus?: boolean }) {
   const ctx = useContext(RoundContext);
   if (!ctx) return null;
   const items = ctx.items
@@ -91,7 +91,7 @@ export function TaskRound({ delivery: d, hideStatus }: { delivery: PracticeDeliv
   return (
     <div className="cw-round" data-history={old}>
       {items.length === 1 ? (
-        <span>第 {active.roundNumber ?? 1} 轮</span>
+        !compact && <span>第 {active.roundNumber ?? 1} 轮</span>
       ) : (
         <label>
           <span>
@@ -112,7 +112,7 @@ export function TaskRound({ delivery: d, hideStatus }: { delivery: PracticeDeliv
           </select>
         </label>
       )}
-      <span>题面 v{d.revision}</span>
+      {(!compact || items.length > 1) && <span>题面 v{d.revision}</span>}
       {!hideStatus && <strong>{studentTaskStatus(active)}</strong>}
       {old ? (
         <button type="button" onClick={() => ctx.open(current.id)}>

@@ -1,3 +1,5 @@
+import {CourseMilestones,MilestoneButton} from "./CourseMilestones";
+import {usePracticePreview} from "./practicePreviewContext";
 import {IndependentPractice} from "./IndependentPractice";
 import type {PracticeMove} from "../authoring/practiceLinks";
 import { restoreDraft } from "../authoring/restoreDraft";
@@ -20,7 +22,7 @@ import { pointLabel, practiceLabel, publicationLabel, taskChoiceTitles } from ".
 import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
-import {Eye,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
+import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
 import {changeSurface, panelParams,storedView,rememberView} from "./editorView"
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
@@ -465,6 +467,22 @@ function Editor({
     });
   }
   const taskTitles=taskChoiceTitles(runtime.assignments);
+  const sampleMarks=usePracticePreview()?.milestones;
+  const [marks,setMarks]=useState(()=>new Map(sampleMarks?.read(base.course.id,"draft")));
+  const outputNames=new Map(runtime.assignments.map(task=>[task.id,
+    task.outputContract?.outputs.map(output=>output.name).join("、") || task.expectedOutput || ""]));
+  function toggleMark(id:string){
+    if(busy || unsaved || preview || !outputNames.has(id))return;
+    const next=new Map(marks);
+    if(next.has(id))next.delete(id);else next.set(id,outputNames.get(id) ?? "");
+    sampleMarks?.mark(base.course.id,id,next.has(id));
+    setMarks(next);
+  }
+  function taskList(value?:string,replace=false){
+    const next=panelParams(params);
+    if(value)next.set("milestones",value);else next.delete("milestones");
+    setParams(next,{replace});
+  }
   const orphan = runtime.assignments.filter(
     (a) => !a.pointPlacement && !runtime.assignmentCoverages.some((v) => v.assignmentId === a.id),
   );
@@ -533,6 +551,9 @@ function Editor({
         {withBack&&<button className="cw-primary" onClick={backToEditor}><ArrowLeft size={16}/>返回编辑</button>}
       </>) : (
         <>
+          <button disabled={busy||unsaved||!!connecting} onClick={()=>taskList("all")}>
+            <Flag size={16} aria-hidden/>{practiceLabel}
+          </button>
           <button disabled={busy||unsaved} onClick={()=>{
             saved.current={query:params.toString(),panel,node,task:taskId,scroll:detailScroll()?.scrollTop??0}
             // The mounted tree keeps its live pose. Its cleanup captures the
@@ -582,10 +603,23 @@ function Editor({
     // explicitly authored paths and must not read the teacher's own progress.
     const paths=issued?.paths??plan?.paths??(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived");
     return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,issued?.tasks.map(task=>task.releaseId),catalog,draftAudience,plan?.revision])}
+      milestones={past ? sampleMarks?.read(base.course.id,past,issued?.classId)
+        : catalog ? sampleMarks?.read(base.course.id,base.revision ?? "") : marks}
       runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
       issued={issued} plan={plan} version={past||revision||1} className={selectedClass?.name}
       tools={renderTools(false)} back={backToEditor}/>;
   }
+  if(params.has("milestones") && !unsaved && !busy)return <CourseMilestones map={liveMap}
+    names={outputNames} titles={taskTitles} marks={marks} toggle={toggleMark} sample={!!sampleMarks}
+    only={params.get("milestones")==="marked"} filter={only=>taskList(only?"marked":"all",true)}
+    back={()=>taskList(undefined,true)} preview={()=>{
+      saved.current={query:params.toString(),panel:"",node:"",task:"",scroll:0};
+      setStudentView({view:"tree"});
+      const next=changeSurface(params,"tree",false,"");
+      next.set("connections","output");
+      next.set("student","1");
+      setParams(next);
+    }}/>;
   const taskActions = selected && <div className="cw-task-actions">
     <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
     <button onClick={()=>setTaskForm({})}>新建任务</button>
@@ -892,6 +926,8 @@ function Editor({
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     <p>{revision ? "当前草稿 v"+revision : "当前课程"} · {contextPoint?.title ?? "尚未选定学习点"}</p>
+    {covered.length>0 && <MilestoneButton id={taskId} title={activeTask.title} marks={marks}
+      disabled={busy||unsaved} toggle={toggleMark}/>}
     {contextPoint ? <button className="cw-primary" disabled={busy} onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>
       : <p role="status">{covered.length?"请先选择本次编辑的学习点。":"请先在下方关联学习点，再编辑任务。"}</p>}
     {covered.length>1 && <p>题面由所有关联位置共用。必修与学习关系只更改当前学习点。</p>}

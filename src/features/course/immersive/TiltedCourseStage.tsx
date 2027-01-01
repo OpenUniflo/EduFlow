@@ -55,8 +55,6 @@ type Props = {
   keepTitleOnSelectedCard?: boolean;
   /** Optional editing controls in the same world coordinates as the course cards. */
   editingPlane?: HTMLElement;
-  /** Course annotations share the camera transform without enabling editor framing. */
-  annotationPlane?: HTMLElement;
   nodes: StageNode[];
   chapters?: StageChapter[];
   edges: StageEdge[];
@@ -228,7 +226,7 @@ function cardSignature(node: StageNode) {
     node.id, node.title, node.kind, node.status ?? "", node.meta ?? "", node.statusLine ?? "", node.code ?? "", node.count ?? "",
     node.current ? "1" : "", node.target ? "1" : "", node.ghost ? "1" : "", node.empty ? "1" : "",
     node.selected ? "1" : "", node.highlight ? "1" : "", node.dim ? "1" : "", node.step ?? "",
-    node.actions?.join("|") ?? "", node.height
+    node.actions?.join("|") ?? "", node.height, node.flagged, JSON.stringify(node.milestones)
   ].join("\u0001");
 }
 
@@ -241,6 +239,8 @@ function cardClass(node: StageNode) {
     node.kind === "assignment" ? "is-practice" : "is-skill",
     node.ghost ? "is-ghost" : "",
     node.empty ? "is-empty" : "",
+    node.flagged ? "is-flagged" : "",
+    node.milestones ? node.milestones.length ? "is-marked" : "is-landmark" : "",
     node.dim ? "is-dim" : "",
     node.mirror ? "is-mirror" : "",
     node.highlight ? "is-hl" : "",
@@ -270,6 +270,13 @@ function cardHtml(node: StageNode) {
     ? `<em class="ef-imm-badge ${node.current ? "is-current" : "is-target"}">${node.current ? "当前" : "目标"}</em>`
     : "";
   if (node.kind === "assignment") {
+    if (node.milestones) {
+      if (!node.milestones.length) return `<strong>${escapeHtml(node.title)}</strong>`;
+      const subtitle = node.milestones.length === 1 && node.statusLine ? `<small>${escapeHtml(node.statusLine)}</small>` : "";
+      return node.milestones.map(m => `<span class="st-mark-row" data-saved="${m.saved}">
+        <i class="st-flag"></i><strong>${escapeHtml(m.title)}</strong><em>${escapeHtml(m.version)}</em>${subtitle}
+      </span>`).join("");
+    }
     const code = node.empty ? "" : `<i class="ef-imm-node-index">${escapeHtml(node.code ?? node.meta ?? "")}</i>`;
     return `${code}
       <span class="ef-imm-node-copy">
@@ -293,6 +300,7 @@ function cardHtml(node: StageNode) {
       <small class="ef-imm-node-meta">${escapeHtml(node.statusLine ?? node.meta ?? "")}</small>
       ${actionChips(node)}
     </span>
+    ${node.flagged ? '<i class="st-flag"></i>' : ""}
     ${badge}
     ${ghostPeekHtml(node)}`;
 }
@@ -316,7 +324,7 @@ function makeIconTexture() {
 }
 
 export function TiltedCourseStage({
-  keepTitleOnSelectedCard = false, editingPlane, annotationPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
+  keepTitleOnSelectedCard = false, editingPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
   reducedMotion = false, detailOpen = false, fitKey = "", instantFit = false, externalHoverId = null, rightInset = 0, chapterActionWidth = 0,
   onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady,
   className = "", ref, "aria-label": ariaLabel
@@ -3256,24 +3264,23 @@ export function TiltedCourseStage({
     };
   }, []);
 
-  const overlayPlane = editingPlane ?? annotationPlane;
   useEffect(() => {
     const engine = runtimeRef.current;
-    if (!engine || !overlayPlane) return;
-    const plane = new CSS3DObject(overlayPlane);
+    if (!engine || !editingPlane) return;
+    const plane = new CSS3DObject(editingPlane);
     plane.position.z = 5;
-    overlayPlane.style.pointerEvents = "none";
+    editingPlane.style.pointerEvents = "none";
     engine.cssScene.add(plane);
     // Controls own their gestures. OrbitControls continues to own the blank canvas.
     const stop = (event: Event) => event.stopPropagation();
-    overlayPlane.addEventListener("pointerdown", stop);
-    overlayPlane.addEventListener("dblclick", stop);
+    editingPlane.addEventListener("pointerdown", stop);
+    editingPlane.addEventListener("dblclick", stop);
     return () => {
-      overlayPlane.removeEventListener("pointerdown", stop);
-      overlayPlane.removeEventListener("dblclick", stop);
+      editingPlane.removeEventListener("pointerdown", stop);
+      editingPlane.removeEventListener("dblclick", stop);
       engine.cssScene.remove(plane);
     };
-  }, [overlayPlane]);
+  }, [editingPlane]);
 
   // Keep the imperative engine in sync with React data without rebuilding it.
   useLayoutEffect(() => {

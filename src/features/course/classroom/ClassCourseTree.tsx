@@ -6,7 +6,7 @@ import { cameraForViewport, type EditorView } from "./editorView";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { createPortal } from "react-dom";
-import { ArrowRight, BookOpen, Layers } from "lucide-react";
+import { Flag, BookOpen, Layers } from "lucide-react";
 import { TiltedCourseStage } from "../immersive/TiltedCourseStage";
 import { useCourseTransition } from "../immersive/useCourseTransition";
 import { LAYER_SWAP_MS, REFLECTION_OFFSET } from "../immersive/courseTreeLayout";
@@ -311,17 +311,13 @@ function TreeScene({
     const tasks = dual ? n.tasks.filter(t => !taskStates || taskStates.has(t.id) || outputCounts?.get(t.id)) : n.tasks;
     const stateLabel=labels.get(n.nodeId)??pointLabel;
     const learningLabel = dual && !optional?.has(n.nodeId) ? "必修 · " + stateLabel : stateLabel;
-    const saved = tasks.flatMap(t => displayOutputs?.cards.get(t.id) ?? []);
-    const outputTitle = saved[0] ?? (displayOutputs ? n.title : tasks.length > 1
-      ? `${practiceLabel}组 · ${tasks.length} 项`
-      : (tasks[0]?.title ?? `暂无对应${practiceLabel}`));
-    const versions = tasks.map(t => outputCounts?.get(t.id));
-    const total = versions.every(v => v !== undefined) ? versions.reduce((a, b) => a + b, 0) : undefined;
-    const outputLabel = saved.length > 1 ? saved[1]+(saved.length>2?" 等 "+saved.length+" 项":"")
-      : saved.length ? n.title : displayOutputs && total===0 ? (tasks.length ? tasks.length+" 项任务 · 暂未保存" : "没有实践任务")
-      : !tasks.length ? n.title : total === undefined
-      ? (tasks.length === 1 && taskStates?.get(tasks[0].id)) || practiceLabel
-      : total === 0 ? "暂无已保存版本" : "已保存 " + total + " 个版本";
+    const marks = dual ? tasks.flatMap(t => displayOutputs?.get(t.id) ?? []) : [];
+    const outputTitle = dual ? marks[0]?.title ?? n.title : tasks.length > 1
+      ? `${practiceLabel}组 · ${tasks.length} 项` : tasks[0]?.title ?? `暂无对应${practiceLabel}`;
+    const outputLabel = marks.map(m=>[m.title,m.version,m.task].filter(Boolean).join(" · ")).join("，");
+    const milestones = marks.slice(0,2).map(({title,version,saved},i)=>({
+      title,version:i===1 && marks.length>2 ? "另 "+(marks.length-2)+" 项" : version,saved,
+    }));
     const related = adjacent.has(n.id) || (!outputs && adjacent.has(n.nodeId));
     // Use the same placement ordinal as the route, including repeated points
     // in a single lesson. Never expose projection keys as accessible names.
@@ -346,7 +342,8 @@ function TreeScene({
         id: n.id,
         kind: "knowledge",
         title: n.title,
-        ariaLabel: cardLabel(n.title, learningLabel),
+        flagged: !!marks.length,
+        ariaLabel: cardLabel(n.title, learningLabel + (marks.length ? " · 含里程碑" : "")),
         index: index + 1,
         step: route && !outputs ? index + 1 : undefined,
         current: n.nodeId === current?.id,
@@ -364,13 +361,14 @@ function TreeScene({
         kind: "assignment" as const,
         chapterId: n.id,
         title: outputTitle,
-        ariaLabel: cardLabel(outputTitle, outputLabel),
+        milestones: dual ? milestones : undefined,
+        ariaLabel: cardLabel(n.title, outputLabel),
         empty: !tasks.length,
         count: dual ? undefined : tasks.length,
         code: String(index + 1).padStart(2, "0"),
         ghost: dual && !outputs,
         highlight: (!dual || outputs) && base.highlight,
-        statusLine: dual ? outputLabel :
+        statusLine: dual ? (marks[0]?.task === outputTitle ? n.title : marks[0]?.task) :
           tasks.length === 1 && taskStates
             ? (taskStates.get(tasks[0].id) ?? "尚未布置")
             : tasks.length
@@ -383,25 +381,6 @@ function TreeScene({
     ];
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  // The annotation shares the routed line and camera. Short or occupied
-  // segments retain the detail in the inspector instead of covering a card.
-  const occupied: {x:number;y:number}[] = [];
-  const annotations = displayOutputs && routed.map(edge => {
-    const key=JSON.stringify([edge.source,edge.target]);
-    const label=displayOutputs.labels.get(key);
-    if(!label)return null;
-    const segments=edge.points.slice(1).map((p,i)=>{
-      const q=edge.points[i];
-      return {x:(p.x+q.x)/2,y:(p.y+q.y)/2,length:p.y===q.y?Math.abs(p.x-q.x):0};
-    });
-    const segment=segments.sort((a,b)=>b.length-a.length).find(s=>s.length>=220 &&
-      !geometry.points.some(p=>Math.abs(p.x-s.x)<202 && Math.abs(p.y-s.y)<48) &&
-      !occupied.some(p=>Math.abs(p.x-s.x)<220 && Math.abs(p.y-s.y)<32));
-    if(!segment)return null;
-    occupied.push(segment);
-    return <button key={key} type="button" className="st-output-use" style={{left:segment.x,top:segment.y}}
-      title={label.text} onClick={label.open}><span>{label.text}</span><ArrowRight size={14} aria-hidden/></button>;
-  });
   const edges = routed.map((edge) => ({
     ...edge,
     kind: outputs ? "practice" as const : edge.kind,
@@ -422,7 +401,7 @@ function TreeScene({
       {enterOverlay}
       {hasWebGL2() ? (
         <>
-          {createPortal(dual ? annotations : tools, plane)}
+          {!dual && createPortal(tools, plane)}
           <TiltedCourseStage
             ref={stage}
             rightInset={inset}
@@ -451,7 +430,6 @@ function TreeScene({
             pose={pose}
             onPoseChange={Pose}
             editingPlane={dual ? undefined : plane}
-            annotationPlane={dual ? plane : undefined}
             selectedId={active ? face(active) : null}
             onBackground={close}
             onSelect={pick}
@@ -479,7 +457,6 @@ function TreeScene({
             } as CSSProperties}
           >
             {tools}
-            {annotations}
             {geometry.frames.map((f) => (
               <div
                 key={f.id}
@@ -552,10 +529,16 @@ function TreeScene({
                   onClick={() => choose(n.id, practice)}>
                   {[n, reflection].map(card => (
                     <span key={card.id} className="st-layer-card" data-kind={card.kind}
-                      data-empty={card.empty} aria-hidden={card.ghost}>
-                      {card.kind === "assignment" ? <Layers size={15} /> : <BookOpen size={15} />}
-                      <strong>{card.title}</strong>
-                      <small>{card.statusLine}</small>
+                      data-marked={card.milestones ? !!card.milestones.length : undefined} data-empty={card.empty} aria-hidden={card.ghost}>
+                      {card.kind === "assignment" ? !card.milestones?.length ? <strong>{card.title}</strong> :
+                        card.milestones.map((m,i)=><span className="st-mark-row" data-saved={m.saved} key={i}>
+                          <Flag size={15} aria-hidden/><strong>{m.title}</strong><em>{m.version}</em>
+                          {card.milestones?.length===1 && card.statusLine && <small>{card.statusLine}</small>}
+                        </span>) : <>
+                        {card.flagged ? <Flag size={15} aria-hidden/> : <BookOpen size={15} aria-hidden/>}
+                        <strong>{card.title}</strong>
+                        <small>{card.statusLine}</small>
+                      </>}
                     </span>
                   ))}
                 </button>
@@ -604,9 +587,7 @@ function TreeScene({
               </button>
             ))}
           </div>}
-          {dual && <span className="st-edge-key">
-            {outputs ? <span>用在这里</span> : <><span>必修前置</span><span>建议</span></>}
-          </span>}
+          {dual && !outputs && <span className="st-edge-key"><span>必修前置</span><span>建议</span></span>}
           {!outputs && <button
             type="button"
             aria-pressed={route}

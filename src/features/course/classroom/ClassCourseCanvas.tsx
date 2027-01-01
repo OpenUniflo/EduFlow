@@ -430,7 +430,7 @@ export function ClassCourseCanvas({
           <aside aria-label="课程详情" className="cw-map-panel cw-card" inert={collapsed} aria-hidden={collapsed}>
             <header>
               <span>
-                {connections !== undefined ? (displayOutputs ? "我的成果" : "成果关系") : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
+                {connections !== undefined ? "里程碑" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
               </span>
               <button ref={collapseButton} onClick={toggleDetails} aria-label="收起详情">
                 <ChevronDown size={17} />
