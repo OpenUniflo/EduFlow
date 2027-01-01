@@ -400,15 +400,6 @@ function PracticeCard({ card, display, actions }: CardProps) {
   </div>;
 }
 
-function SubmissionCard({ card, display, actions }: CardProps) {
-  const active = useActiveAssistantObject();
-  if (card.cardType !== "submission") return null;
-  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision });
-  return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="submission" data-assignment-id={card.assignmentId} data-course-id={card.courseId}>
-    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "可提交"}</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision })}>{display.actionLabel ?? "打开提交表单"}</button></div>} />
-  </div>;
-}
-
 function EvaluationCard({ card, display, actions }: CardProps) {
   const active = useActiveAssistantObject();
   if (card.cardType !== "evaluation") return null;
@@ -502,8 +493,11 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
   const props: CardProps = { card, display: hydrated, session, actions };
   switch (card.cardType) {
     case "route": return <RouteCard {...props} cardKey={identity} />;
-    case "practice": return <PracticeCard {...props} />;
-    case "submission": return <SubmissionCard {...props} />;
+    // Old conversation cards still identify the same self-study task.
+    // Never reinstate their cached submission CTA or evaluator badges.
+    case "practice":
+    case "submission": return <PracticeCard {...props} card={{...card,cardType:"practice"}}
+      display={{...hydrated,kicker:"自主练习",actionLabel:"打开练习",status:{label:"无需提交",tone:"quiet"}}}/>;
     case "evaluation": return <EvaluationCard {...props} />;
     case "course_chapter": return <ChapterCard {...props} />;
     case "course_match": return <CourseMatchCard {...props} />;

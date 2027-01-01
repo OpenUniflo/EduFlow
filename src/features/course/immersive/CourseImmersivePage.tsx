@@ -37,7 +37,6 @@ import { isCourseVisibleToViewer } from "../runtime/courseVisibility";
 import { buildProjectCapabilityModel } from "../capability/projectCapability";
 import { useRoutePlanning } from "../capability/useRoutePlanning";
 import { routeConflictCopy } from "../capability/routeConflictCopy";
-import { evaluatorOptions } from "../practice/practiceModel";
 import type { CourseAssignment, CourseSkillTreeNode, UserAssignmentStatus } from "../types";
 import { buildCoursePlane, type CoursePlaneLayout } from "@/features/archive/model/coursePlaneLayout";
 import {
@@ -101,7 +100,8 @@ function orderCourseNodes(nodes: readonly CourseSkillTreeNode[]) {
   return [...nodes].sort((left, right) => left.primaryCoverage.lessonOrder - right.primaryCoverage.lessonOrder || left.primaryCoverage.order - right.primaryCoverage.order || left.id.localeCompare(right.id));
 }
 
-function assignmentStatusLabel(status: UserAssignmentStatus | "mixed") {
+function assignmentStatusLabel(status: UserAssignmentStatus | "mixed", issued:boolean) {
+  if (!issued && (status==="submitted" || status==="needs_revision")) return "有历史记录";
   if (status === "accepted" || status === "completed") return "已完成";
   if (status === "submitted") return "待评价";
   if (status === "needs_revision") return "需修改";
@@ -702,7 +702,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         : effectiveSelection?.kind === "group" ? card.knowledgeId === effectiveSelection.id : false;
       const cardSelectionPractice = card.assignmentIds.length === 1 ? card.assignmentIds[0] : null;
       const coverage = new Set(card.assignmentIds.flatMap((id) => assignmentKnowledge.get(id) ?? [])).size;
-      const statusText = assignmentStatusLabel(card.status);
+      const statusText = assignmentStatusLabel(card.status,!!classroom);
       nodes.push({
         id: card.id,
         kind: "assignment",
@@ -1096,7 +1096,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       {positionChoices.map(link => <button key={link.to} type="button" className="ef-imm-detail-link"
         onClick={() => navigate(link.to, { state: location.state })}>{link.label}</button>)}
       <div className="ef-imm-detail-chips">
-        {currentPractice ? <span className="ef-imm-detail-chip">{assignmentStatusLabel(userCourseState?.assignmentStates[currentPractice.id]?.status ?? "not_started")}</span> : null}
+        {currentPractice ? <span className="ef-imm-detail-chip">{assignmentStatusLabel(userCourseState?.assignmentStates[currentPractice.id]?.status ?? "not_started",!!classroom)}</span> : null}
         {currentGroup ? <span className="ef-imm-detail-chip">{groupAssignments.filter((assignment) => ["accepted", "completed"].includes(userCourseState?.assignmentStates[assignment.id]?.status ?? "")).length} / {groupAssignments.length} 已完成</span> : null}
         {currentPractice?.estimatedMinutes ? <span className="ef-imm-detail-chip">约 {currentPractice.estimatedMinutes} 分钟</span> : null}
         {currentCapability ? <span className="ef-imm-detail-chip">{currentCapabilityAcquired ? "已具备" : "未具备"}</span> : null}
@@ -1107,7 +1107,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       {!classroom && (currentPractice || currentGroup) ? (
         <section className="ef-imm-detail-section">
           <h3>要做什么</h3>
-          <p>{currentPractice?.description || groupAssignments.map((assignment) => assignment.description).filter(Boolean).join("；") || "完成这组实践任务并提交结果。"}</p>
+          <p>{currentPractice?.description || groupAssignments.map((assignment) => assignment.description).filter(Boolean).join("；") || "按任务要求完成练习。"}</p>
           {currentPractice?.requirements.length ? <ul>{currentPractice.requirements.map((item) => <li key={item}>{item}</li>)}</ul> : null}
         </section>
       ) : knowledgeForDetail ? (
@@ -1181,14 +1181,6 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             {prerequisiteIds.map((id) => <button type="button" key={id} className="ef-imm-detail-link" onClick={() => openKnowledge(id)}><i style={{ background: "var(--acquired)" }} />{knowledgeTitleById.get(id) ?? id}</button>)}
             {capabilityIdsForKnowledge.map((id) => <button type="button" key={id} className="ef-imm-detail-link" onClick={() => openCapability(id)}><i style={{ background: "var(--pending)" }} />{knowledgeTitleById.get(id) ?? id} · 课程外能力</button>)}
           </> : <p>没有前置要求。</p>}
-        </section>
-      ) : null}
-
-      {!classroom && (currentPractice || currentGroup) ? (
-        <section className="ef-imm-detail-section">
-          <h3>提交给</h3>
-          <p>{evaluatorOptions.map((option) => option.label).join(" 或 ")}</p>
-          {currentPractice?.requirements.length ? <ul>{currentPractice.requirements.map((item) => <li key={item}>{item}</li>)}</ul> : null}
         </section>
       ) : null}
 

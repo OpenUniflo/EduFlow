@@ -21,7 +21,7 @@ export function AssignmentExperiencePage({ session, onLogout: _onLogout }: { ses
     return <main className="ef-practice-page">
       <section className="ef-practice-disabled ef-practice-auth-card" aria-label="需要登录">
         <Lock size={22} aria-hidden="true" />
-        <div><strong>登录后才能提交实践</strong><p>登录后会回到当前实践；已保存的学习进度不受影响。</p></div>
+        <div><strong>登录后继续练习</strong><p>登录后会回到当前练习。已保存的学习进度不受影响。</p></div>
         <div className="ef-practice-auth-actions">
           <Button variant="primary" onClick={() => navigate("/login", { state: authGateState(location) })}>去登录</Button>
           <Button variant="secondary" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}`)}>返回课程</Button>

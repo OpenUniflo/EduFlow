@@ -6,6 +6,13 @@
 
 优先复用设计令牌、共享控件、ObjectShell、导航目标与已有动效。扩展前对照同场景的卡片、侧栏和完整页，保留链接语义、焦点、返回位置、动效反向和减少动态效果。改变交互时实走代表性路径，静态截图不能证明切换或返回正确。
 
+## 自学与班级批阅
+
+- 教学管理、待批数、名单、筛选和对比只使用授权的班级交件。批阅页只有一个范围，保留课程、班级、轮次、版本和返回位置。筛选内的统计必须标明口径。
+- 旧的 `source=platform` 和 `source=invited` 列表地址用替换导航回到班级提交。禁止先挂载旧队列、闪现旧控件、请求旧列表或把原有筛选套到另一班。可以恢复链接明确保存的班级筛选。
+- 旧链接指定单份回执时，按原身份重新核权。只读展示授权快照，切换账号或目标时清空旧内容。回执缺失、重复、错配或无权时不展示正文，不回退到最新一份。
+- 全页、侧栏、助手卡、旧书签和工作流回程统一遵守[课程实践规则](course.md#assignment-experience-boundaries)。按[前端验收表](../architecture/FRONTEND_ACCEPTANCE.md)分别测有无演示数据的行为。
+
 ## Product Chrome
 
 - The primary chrome is a left vertical navigation rail with the account avatar at the bottom. It is the single primary chrome. A page title, contextual control, or workspace tool MUST NOT introduce a second full-width fixed header.
@@ -54,8 +61,8 @@
 - A newly appearing rail item uses a short, non-blocking transition and respects `prefers-reduced-motion`.
 - Objects open from their own card (or My/route row) through the Object Shell and expand in place into the right panel; closing contracts back to the same origin. Card and panel show the same object icon, title and status. The open object highlights its card, switching objects moves the highlight, and closing clears it.
 - The composer shows the open object as a context tag. `×` removes only that identity from the next server request and keeps the panel open; acting on the panel again restores it. Opening an object from 我的 or the route panel MUST NOT add a conversation message.
-- The task panel and task cards read the same live Assignment/Course state and update in place after a submit. A completed 小练习 shows its real step list in every form with a green check on learned steps; review never records progress. The card the learner clicked owns the runner, including a route card; a second card for the same path does not steal it.
-- A mistaken direct submit can be withdrawn from the task panel's submission history or by asking the Assistant. The Attempt stays in history marked 「已撤回」; the task card and task panel update in place, and no operation message is added.
+- The task panel and cards read the same live Assignment/Course state. Class cards update in place after an authorized submission. Historical self-study cards open private practice or the exact read-only receipt. A completed 小练习 shows its real step list in every form with a green check on learned steps; review never records progress. The card the learner clicked owns the runner, including a route card; a second card for the same path does not steal it.
+- Only an eligible class delivery may offer withdrawal, subject to its current permission and confirmation rules. The Attempt stays in history marked 「已撤回」; the task card and task panel update in place, and no operation message is added.
 - The composer accepts `.txt`/`.md`/`.csv` files via `+`, drop or paste and links via `+`; attachments are removable before send and are validated server-side. `@` mentions tasks, Courses, Knowledge and Materials as removable context; `/` runs a common phrase or adds context. Both only supplement the model and never trigger a fixed workflow.
 - Completed tool calls render as one collapsible progress line, e.g. 「读取任务要求」. Follow-ups are model-chosen chips (0–3) after an answer; clicking one only fills the composer, newline-appended to an existing draft with the cursor at the end, and never sends. No fixed strip returns. Every write tool renders the same one-line result row from structured output, including failures. An unanswered failed question followed by another question gets one grey 「没有回复」 line.
 

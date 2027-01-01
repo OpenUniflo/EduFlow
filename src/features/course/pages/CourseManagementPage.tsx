@@ -123,11 +123,5 @@ function TeachingTools({ session }: { session: MockSession }) {
 
       </>}
     </details>}
-    <section className="ef-teach-review">
-      <Button size="32" variant="secondary"
-        onClick={()=>navigate("/teaching/submissions?source=platform")}>平台作业</Button>
-      <Button size="32" variant="secondary"
-        onClick={()=>navigate("/teaching/submissions?source=invited")}>受邀评审</Button>
-    </section>
   </TeachingCatalog>;
 }

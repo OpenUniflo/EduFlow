@@ -199,7 +199,9 @@
 ## Assignment Experience Boundaries
 
 - `AssignmentExperience` is optional execution/presentation metadata on CourseAssignment; it MUST NOT create a parallel Practice ontology or change Assignment ownership and coverage semantics.
-- A practice (CourseAssignment) is one concrete task: a clear task description plus a submission. There are no per-type practice editors (2026-10-30).
+- A CourseAssignment describes a practice. A learner may practice, run a workflow, link work and save a personal output without submitting it. Reuse the same task and output identities across surfaces.
+- Formal work requires an authorized, issued class delivery with an explicit submission requirement. A platform or personal course opened for self-study has no instructor queue. Teacher or admin roles, assessment metadata, required learning points, milestones, old receipts and URL parameters cannot confer submission or review permissions. A class practice offered without submission stays private. Missing or invalid class access must fail closed.
+- The following evaluation and submission rules apply to issued work and preservation of prior records. See [current frontend acceptance](../architecture/FRONTEND_ACCEPTANCE.md).
 - A practice may be linked to works the learner creates for it. From the practice, the learner can create a new platform work (today: a Workflow, optionally from the Course starter template) that is linked to the practice, or link an existing work. Future platform execution forms link the same way.
 - Submission references a frozen version of a linked work, plus optional uploaded files/links and a note for anything the platform cannot execute. Later edits to the work never change a submitted version.
 - Practice is evaluated only by evaluators (teacher or AI); deterministic rule grading belongs to Micro Learning feedback, not practice.

@@ -61,7 +61,7 @@ export function platformNextPractice(runtime:CourseRuntimeData,plan:NavigationPl
   const places=assignedPracticePlaces(runtime,resourceId,nodeId).filter(p=>!request || matchesLocation(p,request));
   if(!places.length)return;
   const labels=positionLinks(places,{courseId,edition:courseRevision,taskId:resourceId});
-  return {title:task.title,action:nextAction.cta??"打开实践任务",courseId,assignmentId:resourceId,
+  return {title:task.title,action:"打开练习",courseId,assignmentId:resourceId,
     links:places.map((place,i)=>{
       const origin={edition:courseRevision,point:nodeId,chapterId:place.chapterId,lessonId:place.lessonId,positionId:place.positionId};
       return {label:labels[i].label,returnTo:labels[i].to,path:practiceAddressPath(courseId,resourceId,origin),origin};

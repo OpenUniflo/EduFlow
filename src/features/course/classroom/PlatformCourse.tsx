@@ -12,7 +12,6 @@ import type {MockSession} from "@/features/auth/types";
 import {globalKnowledgeAccess,userKnowledgeAccess} from "@/features/knowledge/repository/KnowledgeRepository";
 import {createMicroLearningNavigation} from "@/features/learning/micro/microLearning";
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
-import {satisfiesReceipt} from "@/features/learning/state/pointProgress";
 import { readingFailure } from "@/features/material/pages/readingPersistence";
 import {buildMaterialDeepLink, resolveKnowledgeMaterialEntry} from "@/features/material/materialNavigation";
 import {waitLabel} from "@/shared/learning/courseFrontier";
@@ -20,7 +19,7 @@ import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
 import {resolveCourseEntry} from "../pages/courseEntry";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset,selectAsset} from "../requiredMicro";
-import {independentPlatformPractice,usePracticePreview} from "./practicePreviewContext";
+import {privatePracticeLabel,usePracticePreview} from "./practicePreviewContext";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {taskChoiceTitles} from "./labels";
@@ -81,18 +80,11 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const issued=point?micro.issuedPoint?.(courseId,point.id):undefined;
   const changed=issued && issued.revision!==runtime.revision;
   const [failure,setFailure]=useState<{id:string;message:string}>();
-  const taskStates=new Map(progress.assignments.map(a=>[a.assignmentId,a.status==="accepted"?"已通过":
-    a.status==="submitted"?"待评价":a.status==="needs_revision"?"需修改":a.eligibility.reason||a.eligibility.cta]));
-  const independent=new Set<string>();
-  if (preview) for (const row of progress.assignments) {
-    if (independentPlatformPractice(preview, owner, courseId, runtime.revision, row.assignmentId, row.status)) {
-      independent.add(row.assignmentId);
-      taskStates.set(row.assignmentId, row.eligibility.canStart ? "自学练习 · 无需提交" : row.eligibility.reason || "请先完成前置要求");
-    }
-  }
-  const formal=independent.size ? progress.assignments.filter(a=>!independent.has(a.assignmentId)) : progress.assignments;
-  const receiptCount=(criterion:"submitted"|"accepted")=>formal.filter(a=>
-    satisfiesReceipt(a.status,false,criterion)).length;
+  // This adapter has no class delivery, including for learners with old receipts.
+  const independent=new Set(runtime.assignments.map(a=>a.id));
+  const taskStates=new Map(progress.assignments.map(a=>[a.assignmentId,
+    a.eligibility.canStart || a.eligibility.viewOnly ? privatePracticeLabel :
+      a.eligibility.reason || "请先完成前置要求"]));
   const returnTo=location.pathname+location.search+location.hash;
   const inspectNext=!!owner && !personal && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
   const suggestions=useCourseInspections(owner,inspectNext?[{id:courseId,revision:runtime.revision}]:[],
@@ -102,7 +94,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const chapterNext=current && chapterId?platformNextPractice(runtime,current,practiceAdvice(current,{chapterId})):undefined;
   const next=chapterNext??recommendation;
   if(recommendation && point && current?.nextAction.nodeId===point.id && taskStates.has(recommendation.assignmentId))
-    taskStates.set(recommendation.assignmentId,"下一步 · "+(independent.has(recommendation.assignmentId)?"自主练习":recommendation.action));
+    taskStates.set(recommendation.assignmentId,"下一步 · 自主练习");
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   const originalAttempt=params.get("attemptId");
   if(originalTask && originalAttempt!==null && taskStates.has(originalTask))taskStates.set(originalTask,"查看指定提交");
@@ -164,8 +156,6 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       learning={new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id))}
       optional={new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id))}
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
-      receiptCounts={owner && formal.length?{total:formal.length,
-        submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       milestones={relations} progress={showProgress}
       nextPractice={next?<PracticeRouteNext next={next}
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:

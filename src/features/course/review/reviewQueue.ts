@@ -3,38 +3,28 @@ import type {ReceiptReview} from "@/shared/learning/practiceLifecycle";
 
 export type ReviewItem={id:string;status:string;revision?:string|number;review?:ReceiptReview};
 
-export function reviewScope(query:URLSearchParams) {
-  const source=query.get("source");
-  return source==="platform"||source==="invited"?source:"class";
-}
-
-type ReviewScope=ReturnType<typeof reviewScope>;
-const context=["course","task","node","pending","status"];
-const selection=["group","version","receipt","pick"];
-
-// Keep inactive filters in the link for reloads and new tabs. Only the active
-// scope's own selection may narrow its authorized queue.
-export function reviewScopeSearch(query:URLSearchParams,target:ReviewScope) {
-  const current=reviewScope(query);
-  if(target===current)return query.toString();
-  const next=new URLSearchParams(query);
-  const saved=new URLSearchParams();
-  const resume=query.get(target+"Filters");
-  const previous=resume===null?null:new URLSearchParams(resume);
-  for(const field of [...context,...selection]){
-    const value=query.get(field);
-    const classOnly=field==="group"||field==="pick";
-    if(value!==null && (!classOnly||current==="class"))saved.set(field,value);
-    const restored=previous?previous.get(field):context.includes(field)?value:null;
-    if(restored===null || (target!=="class" && (classOnly || (field==="status" && restored==="none"))))
-      next.delete(field);
-    else next.set(field,restored);
+/** Old multi-queue links may carry another queue's selection. A historical
+ * receipt can be read by exact ID only. Never use it to select a class row. */
+export function reviewDestination(query: URLSearchParams) {
+  const sources = query.getAll("source");
+  const legacy = sources.some(source => source !== "class");
+  if (legacy && query.has("receipt")) {
+    const receipts = query.getAll("receipt");
+    const exact = sources.length === 1 && ["platform","invited"].includes(sources[0])
+      && receipts.length === 1 && receipts[0].trim() === receipts[0];
+    return {kind:"history" as const, attemptId:exact ? receipts[0] : ""};
   }
-  next.delete(target+"Filters");
-  if(saved.size)next.set(current+"Filters",saved.toString());
-  else next.delete(current+"Filters");
-  if(target==="class")next.delete("source");else next.set("source",target);
-  return next.toString();
+  const filters = ["classFilters","platformFilters","invitedFilters"];
+  if (!sources.length && !filters.some(name => query.has(name))) return {kind:"class" as const};
+  const next = legacy ? new URLSearchParams() : new URLSearchParams(query);
+  if (legacy && query.getAll("classFilters").length === 1) {
+    const saved = new URLSearchParams(query.get("classFilters")!);
+    for (const field of ["course","node","task","group","status","version","receipt","pick","pending"]) {
+      if (saved.has(field)) next.set(field, saved.get(field)!);
+    }
+  }
+  for (const name of ["source", ...filters]) next.delete(name);
+  return {kind:"redirect" as const, search:next.toString()};
 }
 
 export function reviewStatusLabel(status:string|undefined,review:ReceiptReview|undefined,fallback:string) {

@@ -74,13 +74,16 @@ function course(courseId:string,title:string,classScoped:boolean): CourseRuntime
     chapters:units.map(([id,name,color],order)=>({id,courseId,title:name,order,color,description:name,outcome:name})),
     lessons:lessons.map(([id,title,chapterId],order)=>({id:"lesson-"+id,title,courseId,chapterId,order})),
     curriculumCoverages:lessons.map(([nodeId])=>({id:"cover-"+nodeId,courseId,nodeId,lessonId:"lesson-"+nodeId,role:"introduce",order:0})),
-    assignments:work.map(([id,,title,description,name],order)=>({
+    // The public sample has no assessment or prerequisite evidence for this
+    // optional exercise. Use a practice-only placement at the same point.
+    assignments:work.map(([id,nodeId,title,description,name],order)=>({
+      ...(!classScoped && {pointPlacement:{nodeId,required:false}}),
       id,courseId,order,title,description,mode:"instruction",expectedOutput:"一份有数据依据的"+name+"。",
       requirements:["写清观察对象和范围。"],acceptanceCriteria:["说明判断依据","给出结论"],
       estimatedMinutes:10,completionCriterion:"submitted",workflowTemplateId:"",
       outputContract:{outputs:[{id:"note",type:"text",field:"answer",name}],references:[]},
     })),
-    assignmentCoverages:work.map(([assignmentId,nodeId])=>({
+    assignmentCoverages:!classScoped ? [] : work.map(([assignmentId,nodeId])=>({
       id:"apply-"+assignmentId,nodeId,role:"apply",assignmentId,required:assignmentId!=="scope-note",
     })),
   };

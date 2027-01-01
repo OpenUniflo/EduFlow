@@ -87,13 +87,13 @@ export function ReviewFeedback({feedback}:{feedback?:AssignmentFeedback}){
   </section>;
 }
 
-export function ReviewSave({decision,busy,disabled,onClick,platform=false}:{
-  decision:ReturnType<typeof reviewDecision>;busy:boolean;disabled?:boolean;onClick?():void;platform?:boolean;
+export function ReviewSave({decision,busy,disabled,onClick}:{
+  decision:ReturnType<typeof reviewDecision>;busy:boolean;disabled?:boolean;onClick?():void;
 }){
-  return <button className={platform?"ef-ui-btn ef-ui-btn--primary":"cw-primary"} type={onClick?"button":"submit"}
+  return <button className="cw-primary" type={onClick?"button":"submit"}
     disabled={busy || disabled || !decision} onClick={onClick}>
     {busy?"保存中…":!decision?"请完成全部分项判定和依据":decision.status==="needs_revision"?"退回修改":
-      platform?"通过并保存分项评价":"通过作业"}
+      "通过作业"}
   </button>;
 }
 
@@ -162,13 +162,13 @@ export function ReviewState({review}:{review?:ReviewItem["review"]}){
   </>;
 }
 
-export function ReviewRecord({review,title,version,submittedAt,criteria,children}:{
-  review?:ReviewItem["review"];title?:string;version?:string|number;submittedAt?:string;criteria?:string[];children?:React.ReactNode;
+export function ReviewRecord({historical,review,title,version,submittedAt,criteria,children}:{
+  historical?:boolean;review?:ReviewItem["review"];title?:string;version?:string|number;submittedAt?:string;criteria?:string[];children?:React.ReactNode;
 }){
   return <section aria-label="原题面与批阅状态">
     <h3>{title||"未记录原题面"}{version!=null && " · 题面 "+version}</h3>
     {submittedAt && <time dateTime={submittedAt}>{new Date(submittedAt).toLocaleString()}</time>}
-    <ReviewState review={review}/>
+    {!historical && <ReviewState review={review}/>}
     {children}
     {!!criteria?.length && <><h4>提交时的验收标准</h4><ol>{criteria.map((line,i)=><li key={i}>{line}</li>)}</ol></>}
   </section>;

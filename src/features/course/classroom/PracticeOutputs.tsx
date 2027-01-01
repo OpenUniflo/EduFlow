@@ -75,7 +75,7 @@ function SourceLinks({d,sources,courseRevision,link}:Pick<Props,"d"|"sources"|"c
       : source.deliveryId && practiceDestination({kind:"class",deliveryId:source.deliveryId});
     return to?[{to,title:titles.get(source.id)??source.title,outputId,name:source.outputContract?.outputs.find(item=>item.id===outputId)?.name}]:[];
   });
-  if(!targets.length)return <p>当前版本没有可打开的来源实践，请联系教师核对。</p>;
+  if(!targets.length)return <p>当前版本没有可打开的来源实践，请核对任务位置。</p>;
   return <ul>{targets.map(target=>
     <li key={JSON.stringify([target.to,target.outputId])}><SourceLink {...target}/></li>)}</ul>;
 }
@@ -200,7 +200,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       desk.remember({id:receipt.id,output:preview.output.id,sources:preview.sources??{}});
     }
     await retry.change(preview.requestId);
-    versions.reload();show(undefined);report("成果版本已保存到本课程的个人空间。本次保存不提交作业。");
+    versions.reload();show(undefined);report(d.platform?"已保存到本课程的个人空间。":"成果版本已保存到本课程的个人空间。本次保存不提交作业。");
   }
   async function read(version:OutputVersion) {
     const result=await classRequest<{outputs:OutputVersion[];trace?:TraceRow[]}>("outputs",{...scope,snapshot:version.id}).catch(error=>{
@@ -299,7 +299,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     return <Button key={output.id} variant="ghost" className="cw-desk-save" aria-live="polite" disabled={pending || desk.busy || (!queued && !version && (!use.allowed || !!match && (!versions.data || versions.checking)))}
       icon={<Icon size={19} aria-hidden/>} onClick={open}>
       <span>{queued?"核对保存结果":version?"查看第 "+version.version+" 版":"存为"+output.name}
-        <small>{queued?output.name:version?"已保存，作业未交":"留给后面的任务用"}</small>
+        <small>{queued?output.name:version?(d.platform?"已保存":"已保存，作业未交"):"留给后面的任务用"}</small>
       </span>
     </Button>;
   }
@@ -319,7 +319,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
       })}>
       {"version" in removing ? <>
         <p>{contract.outputs.find(o=>o.id===removing.output_id)?.name??"个人输入"} v{removing.version}</p>
-        <p>撤销后，后续实践不能再选用这一版本。已提交的记录会保留。</p>
+        <p>撤销后，后续实践不能再选用这一版本。{!d.platform && "已提交的记录会保留。"}</p>
       </> : <>
         <p>{contract.outputs.find(o=>o.id===removing.outputId)?.name} · {new Date(removing.body.generatedAt).toLocaleString()}</p>
         <p>未同步的内容可能丢失，云端已保存的版本会保留。</p>
@@ -354,7 +354,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
         ? linked.selected[link.input].version : undefined;
       const unavailable=selected && versions.data && !items.some(item=>item.id===selected.id && item.digest===selected.digest);
       return <div key={link.input} className="cw-reference"><h3>引用成果 · {inputName(link.input,task)} · {link.required?"必需":"可选"}</h3>
-        {link.allowSelf && link.input!=="workflow" && onSelect && <ProvideInput task={task} name={link.input} pending={pending}
+        {link.allowSelf && link.input!=="workflow" && onSelect && <ProvideInput platform={d.platform} task={task} name={link.input} pending={pending}
           save={(body,requestId,done)=>void perform(async()=>{
             if(!d.started&&!d.platform)await startDelivery(d);
             await classRequest("save-input",scope,{releaseId,input:link.input,requestId,body,confirmed:true});
@@ -402,7 +402,7 @@ function OutputPanel({owner,d,sources=d.outputSources,courseRevision,answer,work
     {preview?.output && <PracticeConfirmDialog native title={"存为"+preview.output.name+"？"} kicker={task.title}
       cancelLabel="返回修改" confirmLabel="确认保存" busy={pending} onCancel={closePreview}
       onConfirm={()=>void perform(save)}>
-      <p>这份内容会保存在本课程，供以后使用。保存不会把作业交给教师。</p>
+      <p>这份内容会保存在本课程，供以后使用。{!d.platform && "保存不会把作业交给教师。"}</p>
       <pre className="cw-answer-text">{outputText(preview.body.value)}</pre>
       {preview.sources && Object.keys(preview.sources).length>0 &&
         <p>同时保存来源信息 · {Object.keys(preview.sources).map(key=>inputName(key,task)).join("、")}</p>}
@@ -471,7 +471,7 @@ function OutputHistory({trace}:{trace:TraceRow[]}) {
   </section>;
 }
 
-function ProvideInput({task,name,pending,save}:{task:PracticeTask;name:string;pending:boolean;
+function ProvideInput({platform,task,name,pending,save}:{platform?:boolean;task:PracticeTask;name:string;pending:boolean;
   save:(body:OutputSnapshot,requestId:string,done:()=>void)=>void}){
   const [text,setText]=useState("");
   const [checked,preview]=useState<{body:OutputSnapshot;requestId:string}>();
@@ -481,7 +481,7 @@ function ProvideInput({task,name,pending,save}:{task:PracticeTask;name:string;pe
     try {
       const body=selfInputSnapshot(task,name,{type,value:type==="text"?text:JSON.parse(text),generatedAt:new Date().toISOString()});
       preview({body,requestId:crypto.randomUUID()});fail("");
-    }catch{fail("输入不符合字段要求，或包含不宜提交的内容。");}
+    }catch{fail("输入不符合字段要求，或包含不宜保存的内容。");}
   }
   return <details><summary>自行提供{type==="text"?"文本":" JSON"}</summary>
     <label>{inputName(name,task)}<textarea value={text} disabled={pending} onChange={event=>{
@@ -489,7 +489,7 @@ function ProvideInput({task,name,pending,save}:{task:PracticeTask;name:string;pe
     }}/></label>
     {error && <p role="alert">{error}</p>}
     {checked ? <>
-      <p>以下内容将保存为本任务的个人输入。选用并提交后教师可查看。</p>
+      <p>以下内容将保存为本任务的个人输入。{!platform && "选用并提交后教师可查看。"}</p>
       <pre>{type==="text"?String(checked.body.value):JSON.stringify(checked.body.value,null,2)}</pre>
       <button type="button" disabled={pending} onClick={()=>save(checked.body,checked.requestId,()=>{
         preview(undefined);setText("");

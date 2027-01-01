@@ -4,15 +4,15 @@ import {createRoot} from "react-dom/client";
 import {MemoryRouter,useSearchParams} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import {receiptReview} from "@/shared/learning/practiceLifecycle";
-import {filterReviews,reviewScopeSearch} from "./reviewQueue";
+import {filterReviews,reviewDestination} from "./reviewQueue";
 import {ReviewCounts,ReviewStatus} from "./ReviewControls";
-import {PersonalGoalReview} from "../pages/PersonalGoalReview";
+import {HistoricalReview} from "./HistoricalReview";
 import {SubmissionGrade} from "../classroom/SubmissionGrade";
 import type {ClassSubmission} from "../classroom/SubmittedWorkflow";
 
-const {api,send}=vi.hoisted(()=>({api:vi.fn(),send:vi.fn()}));
-vi.mock("@/shared/api/apiClient",async original=>({...await original<typeof import("@/shared/api/apiClient")>(),apiRequest:api}));
-vi.mock("../classroom/client",()=>({classRequest:send,statusText:()=>""}));
+const {read,send}=vi.hoisted(()=>({read:vi.fn(),send:vi.fn()}));
+vi.mock("@/app/services/applicationServices",()=>({applicationServices:{learnerStateService:{getAssignmentSubmissionReview:read}}}));
+vi.mock("../classroom/client",()=>({classRequest:send,observeClasswork:()=>()=>{},statusText:()=>""}));
 vi.mock("@/features/workflow/editor/v2/AdvicePanel",()=>({AdvicePanel:()=>null}));
 const rows=["accepted","needs_revision","submitted","none"].map((status,i)=>({id:"receipt-"+i,revision:i===3?2:1,status,
   review:receiptReview({scope:"class",status,current:true,hasQuestion:true,criteria:["Original"],resultAvailable:true})}));
@@ -69,45 +69,67 @@ it("keeps historical receipts addressable without increasing the current counts 
   expect(filter("receipt=previous&version=2").visible).toHaveLength(0);
 });
 
-it("restores the selected class round across review links without applying another queue's version or receipt",()=>{
-  const context={course:"demo",task:"second",node:"sample"};
-  const original={...context,group:"release-乙",version:"2",status:"none"};
+it.each(["platform","invited"])("C01/C02 retires %s links without applying the wrong filters",source=>{
+  const original={course:"demo",task:"second",node:"sample",group:"release-乙",version:"2",status:"none"};
   const roster=new URLSearchParams(original);
-  const platform=new URLSearchParams(reviewScopeSearch(roster,"platform"));
-  expect(Object.fromEntries(platform)).toMatchObject({...context,source:"platform"});
-  for(const key of ["group","version","status"])expect(platform.has(key)).toBe(false);
-  platform.set("version","platform-3");
-  platform.set("receipt","old&attempt");
-  const invited=new URLSearchParams(reviewScopeSearch(platform,"invited"));
-  expect(invited.get("source")).toBe("invited");
-  expect(invited.has("receipt")||invited.has("version")).toBe(false);
-  const back=new URLSearchParams(reviewScopeSearch(invited,"class"));
-  expect(Object.fromEntries(back)).toMatchObject(original);
-  expect(back.has("source")||back.has("receipt")).toBe(false);
-  const again=new URLSearchParams(reviewScopeSearch(back,"platform"));
-  expect(Object.fromEntries(again)).toMatchObject({version:"platform-3",receipt:"old&attempt"});
-  expect(filterReviews(rows,again).visible).toEqual([]);
+  expect(reviewDestination(roster)).toEqual({kind:"class"});
+  const query=new URLSearchParams({source,version:"obsolete",course:"other",pending:"1"});
+  expect(reviewDestination(query)).toEqual({kind:"redirect",search:""});
+  query.set("classFilters",roster.toString());
+  const back=reviewDestination(query);
+  expect(back.kind).toBe("redirect");
+  if(back.kind==="redirect")expect(Object.fromEntries(new URLSearchParams(back.search))).toEqual(original);
+  query.set("receipt","old&attempt");
+  expect(reviewDestination(query)).toEqual({kind:"history",attemptId:"old&attempt"});
+  query.append("receipt","other");
+  expect(reviewDestination(query)).toEqual({kind:"history",attemptId:""});
 });
 
-it.each(["platform","class"])("A57 binds feedback to the exact %s task and original criterion",source=>page(async(host,render)=>{
+it("C01/C02 keeps authorized history read-only even when legacy permissions allow grading",()=>page(async(host,render)=>{
+  read.mockResolvedValueOnce({submission:{attemptId:"old",response:{kind:"answer",text:"Original answer"},
+    assignmentTitle:"Original assignment",review:{canGrade:true,canSupplement:true}}});
+  await render(<HistoricalReview key="old" attemptId="old"/>);
+  expect(read).toHaveBeenCalledWith("old");
+  expect(host.textContent).toContain("Original answer");
+  expect(host.textContent).not.toMatch(/可批阅|邀请|评审|可补充/);
+  expect(host.querySelector("button,form,textarea,select")).toBeNull();
+  read.mockResolvedValueOnce({submission:{attemptId:"other",response:{kind:"answer",text:"Wrong answer"}}});
+  await render(<HistoricalReview key="second" attemptId="second"/>);
+  expect(host.textContent).not.toContain("answer");
+  expect(host.querySelector("[role=alert]")).not.toBeNull();
+  read.mockRejectedValueOnce(Error("denied"));
+  await render(<HistoricalReview key="denied" attemptId="denied"/>);
+  expect(host.textContent).not.toContain("answer");
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("已无查看权限");
+}));
+
+it("C02 ignores a previous account's late response and shows only the withdrawal audit",()=>page(async(host,render)=>{
+  let finish!: (data:unknown)=>void;
+  read.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  await render(<HistoricalReview key="first" attemptId="old"/>);
+  read.mockResolvedValueOnce({submission:{attemptId:"old",submittedAt:"2026-01-01",withdrawnAt:"2026-01-02"}});
+  await render(<HistoricalReview key="second" attemptId="old"/>);
+  await act(async()=>finish({submission:{attemptId:"old",response:{kind:"answer",text:"Previous answer"}}}));
+  expect(host.textContent).toContain("撤回");
+  expect(host.textContent).not.toContain("Previous answer");
+  expect(host.querySelector("button,form,textarea,select")).toBeNull();
+}));
+
+it("A57 binds feedback to the exact class task and original criterion",()=>page(async(host,render)=>{
   const id="receipt";
   const status="submitted";
-  const review=receiptReview({scope:source==="platform"?"platform":"class",current:true,status,
-    hasQuestion:true,criteria:source==="platform"?[{rubric:"Original"}]:["Original"],resultAvailable:true});
+  const review=receiptReview({scope:"class",current:true,status,
+    hasQuestion:true,criteria:["Original"],resultAvailable:true});
   const saved=vi.fn(async()=>{});
   send.mockResolvedValue({receipt:{id,status:"needs_revision",feedback:"Retry"}});
-  api.mockResolvedValue({});
-  const form=(actor:string)=>source==="platform"
-    ? <PersonalGoalReview key={actor} actor={actor} submission={{review,resultId:"pending",courseRevision:"original",attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
-      assignmentId:"a",status,criteria:[{rubric:"Original"}]}} onSaved={saved}/>
-    : <SubmissionGrade key={actor} actor={actor} entry={{review,releaseId:"original",submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
+  const form=(actor:string)=><SubmissionGrade key={actor} actor={actor} entry={{review,releaseId:"original",submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
   await render(form("teacher"));
   const change=async(el:HTMLSelectElement|HTMLTextAreaElement,value:string)=>act(async()=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")!.set!.call(el,value);
     el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));
   });
   expect(host.querySelector("button")?.disabled).toBe(true);
-  if(source==="class") {
+  {
     const gaps=host.querySelectorAll<HTMLAnchorElement>(".cw-review-gaps a");
     expect(Array.from(gaps,a=>a.textContent)).toEqual(["第 1 项判定","第 1 项依据","教师总评"]);
     await act(async()=>gaps[1].click());
@@ -120,29 +142,25 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   expect(host.querySelector("textarea")?.value).toBe("");
   await render(form("teacher"));
   expect(host.querySelector("textarea")?.value).toBe("Sample feedback");
-  if(source==="class")await change(host.querySelectorAll("textarea")[1],"Retry");
+  await change(host.querySelectorAll("textarea")[1],"Retry");
   expect(host.querySelector(".cw-review-gaps a")).toBeNull();
   const save=()=>act(async()=>{
     const action=Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!;
     action.click();
-    if(source==="class")action.click();
+    action.click();
   });
-  const endpoint=source==="platform"?api:send;
+  const endpoint=send;
   endpoint.mockClear();
   endpoint.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await save();
   expect(host.querySelector("[role=alert]")?.textContent).toContain("未收到保存结果");
   expect(saved).not.toHaveBeenCalled();
-  if(source==="class") expect(document.activeElement).toBe(host.querySelector("[role=alert]"));
+   expect(document.activeElement).toBe(host.querySelector("[role=alert]"));
   await save();
   expect(endpoint).toHaveBeenCalledTimes(2);
   const calls=endpoint.mock.calls;
   expect(calls[calls.length-1]).toEqual(calls[calls.length-2]);
   expect(saved).toHaveBeenCalledOnce();
-  if(source==="platform")expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
-    attemptId:id,resultId:"pending",courseRevision:"original",requestId:expect.any(String),
-    judgments:[{index:0,rubric:"Original",passed:false,evidence:"Sample feedback"}],
-  });
-  else expect(send).toHaveBeenCalledWith("review",{id},{releaseId:"original",requestId:expect.any(String),feedback:"Retry",
+  expect(send).toHaveBeenCalledWith("review",{id},{releaseId:"original",requestId:expect.any(String),feedback:"Retry",
     judgments:[{index:0,rubric:"Original",passed:false,evidence:"Sample feedback"}]});
 }));

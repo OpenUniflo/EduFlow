@@ -64,7 +64,7 @@ let learnerSession:{userId:string; refresh?:symbol}|undefined;
 if (browserFirstRelease) microLearningRepository.subscribe(() => {
   if (browserAccount) userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
 });
-const learnerStateService = new ApiLearnerStateService(refreshLearnerState, browserFirstRelease ? {
+const learnerStateService = new ApiLearnerStateService(browserFirstRelease ? {
   async startMaterial(courseId, expectedUserId) {
     if (!browserAccount || browserAccount !== expectedUserId) throw new Error("账号已切换，请重新打开课程。");
     const state = await learningProgressRepository.activateCourse(courseId, expectedUserId);

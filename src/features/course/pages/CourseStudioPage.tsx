@@ -59,7 +59,7 @@ const { courseRepository, knowledgeRepository, userKnowledgeRepository } = appli
 
 
 const knowledgeStatusLabel = { completed: "已掌握", learning: "学习中", available: "已解锁", locked: "前置未满足" } as const;
-const assignmentStatusLabel = { unverified:"待核对", accepted: "已验收", submitted: "已提交", started: "进行中", needs_revision: "需修改", not_started: "未开始", completed: "已完成", "in-progress": "进行中", "not-started": "未开始" } as const;
+const assignmentStatusLabel = { unverified:"待核对", accepted: "已完成", submitted: "有历史记录", started: "进行中", needs_revision: "有历史记录", not_started: "未开始", completed: "已完成", "in-progress": "进行中", "not-started": "未开始" } as const;
 
 function lessonsForChapter(runtime: NonNullable<ReturnType<typeof courseRepository.getCourse>>, chapterId: string) {
   return runtime.lessons.filter((lesson) => lesson.chapterId === chapterId).sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
@@ -718,7 +718,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
         <div className="atlas-skill-header-actions">{view !== "full" ? <button className="atlas-skill-focus" onClick={() => changeView("full")}>展开全部篇章 <ArrowRight size={12} /></button> : <button className="atlas-skill-focus" onClick={() => changeView("overview")}>折叠为篇章总览 <X size={12} /></button>}</div>
       </header>
 
-      {personalDraftPreview ? <section className="creator-warning"><strong>课程草稿预览</strong><p>可以浏览课程结构和内容预览；完成创建前不会记录学习进度、开始小练习或提交实践任务。请使用顶部“返回课程创建”继续编辑。</p></section> : null}
+      {personalDraftPreview ? <section className="creator-warning"><strong>课程草稿预览</strong><p>可以浏览课程结构和内容预览；完成创建前不会记录学习进度、开始小练习或保存实践内容。请使用顶部“返回课程创建”继续编辑。</p></section> : null}
       {runtime.course.courseType === "personal" && assetAudit?.actionability.noExecutableActivities ? <section className="creator-warning"><strong>课程结构已经创建，但当前没有可执行学习活动</strong><p>课程包含 {assetAudit.knowledgeCount} 个学习内容；小练习、学习资料和实践任务目前均为 0。浏览课程不会自动改变学习状态。</p>{assetAudit.practice.assignmentCoverageGap ? <p><strong>实践覆盖不足：</strong>你的创建计划强调实践，但目前没有覆盖这些学习内容的实践任务。</p> : null}</section> : runtime.course.courseType === "personal" && assetAudit?.practice.assignmentCoverageGap ? <section className="creator-warning"><strong>实践覆盖仍有缺口</strong><p>{assetAudit.assignments.missingKnowledgeCount} 个学习内容尚无实践任务；课程结构有效，但实践目标尚未完全可执行。</p></section> : null}
 
       {referenceReview && referenceReview.next.courseId===courseId && <PlatformReferenceReview proposal={referenceReview}

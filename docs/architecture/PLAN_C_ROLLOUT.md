@@ -1,5 +1,7 @@
 # 方案 C 实施记录
 
+> 本文所载平台交件、受邀评审和多队列验收结论仅记录当时版本。现行前端按 [C01、C02 自学与班级提交](FRONTEND_ACCEPTANCE.md) 验收。历史数据仍按原授权保护。
+
 [按阶段查看当前证据和未验收项](PLAN_C_PREVIEW.md)
 
 [实施基线 v1.6](../EduFlow-Plan-C.md) 随 0d11387 入库。开发分支 prototype，原代码 9b6aee4 与本地 origin/main、origin/prototype 起点相同。只记录本地检查结果，未推送或部署。模型密钥不配置。第 3 节保留原阶段编号，第 5 节的 A01–A47 须分别完成业务验收。

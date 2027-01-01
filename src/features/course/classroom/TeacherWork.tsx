@@ -1,12 +1,12 @@
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewFeedback,ReviewQueueControls,ReviewStatus} from "../review/ReviewControls";
-import {filterReviews,reviewScope,reviewScopeSearch,reviewStatusLabel} from "../review/reviewQueue";
-import {PlatformReviews} from "../review/PlatformReviews";
+import {filterReviews,reviewDestination,reviewStatusLabel} from "../review/reviewQueue";
+import {HistoricalReview} from "../review/HistoricalReview";
 import {IssuedTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
 import { ChevronLeft } from "lucide-react";
 import { statusText, useClassData } from "./client";
@@ -25,15 +25,21 @@ function Notice({ error }: { error?: string }) {
   return <p role={error ? "alert" : "status"}>{error ?? "正在读取…"}</p>;
 }
 export function SubmissionsPage({owner}:{owner:string}) {
+  const [query]=useSearchParams();
+  const target=reviewDestination(query);
+  if(target.kind==="redirect")return <Navigate replace to={{pathname:"/teaching/submissions",search:target.search}}/>;
+  if(target.kind==="history")return <main className="cw-page cw-roster">
+    <Link className="cw-back" to="/teaching/submissions"><ChevronLeft size={16}/>班级提交</Link>
+    <HistoricalReview key={JSON.stringify([owner,target.attemptId])} attemptId={target.attemptId}/>
+  </main>;
+  return <ClassSubmissions key={owner} owner={owner}/>;
+}
+
+function ClassSubmissions({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
-  const scope=reviewScope(query);
-  const scopes={class:"班级作业",platform:"平台作业",invited:"受邀评审"} as const;
-  function scopeUrl(target:keyof typeof scopes){
-    return {pathname:"/teaching/submissions",search:reviewScopeSearch(query,target)};
-  }
   const [preview, setPreview] = useState<{ taskId:string;version:number;roundId:string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
-    "groups",{},0,scope==="class",owner,
+    "groups",{},0,true,owner,
   );
   const groups = data?.groups.filter(
     (g) =>
@@ -46,11 +52,11 @@ export function SubmissionsPage({owner}:{owner:string}) {
   // A pending queue can shrink while a teacher is grading. Pin the
   // selected round in the return URL before its last pending row changes.
   useEffect(()=>{
-    if(scope!=="class" || !group || query.has("group") || !query.has("pending"))return;
+    if(!group || query.has("group") || !query.has("pending"))return;
     const next=new URLSearchParams(query);
     next.set("group",group.id);
     setQuery(next,{replace:true});
-  },[scope,group,query,setQuery]);
+  },[group,query,setQuery]);
   function chooseGroup(id:string){
     const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");next.delete("receipt");setQuery(next);
   }
@@ -71,13 +77,6 @@ export function SubmissionsPage({owner}:{owner:string}) {
         <ChevronLeft size={16} />
         {query.get("course") ? "返回课程" : "教学管理"}
       </Link>
-      <nav className="ef-ui-seg" aria-label="批阅范围">
-        {(Object.keys(scopes) as Array<keyof typeof scopes>).map(target=>
-          <Link key={target} className="ef-ui-seg-option" aria-current={scope===target?"page":undefined} to={scopeUrl(target)}>
-            <span className="ef-ui-seg-label">{scopes[target]}</span>
-          </Link>)}
-      </nav>
-      {scope!=="class"?<PlatformReviews owner={owner}/>:<>
       <header className="cw-roster-head"><div>{group && <small>{group.courseTitle} / 班级提交</small>}<h1>{group ? group.taskTitle + " · 作业汇总" : "班级提交"}</h1></div>
        {group && <label>班级与发布轮次<select aria-label="发布轮次" value={group.id} onChange={e=>chooseGroup(e.target.value)}>{inCourse.filter(g=>g.taskId===group.taskId).map(g=><option key={g.id} value={g.id}>{g.className} · 第 {g.roundNumber} 轮 · v{g.revision}</option>)}</select></label>}
       </header>
@@ -97,7 +96,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
             </div></details>}
           <Roster key={JSON.stringify([owner,group.id])} owner={owner} group={group} onPreview={(task, version) => setPreview({taskId:task.id,version,roundId:group.roundId??""})} />
         </>
-      )}</>}
+      )}
     </main>
   );
 }

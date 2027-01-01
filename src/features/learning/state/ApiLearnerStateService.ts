@@ -1,6 +1,6 @@
 import type { ReceiptReview } from "@/shared/learning/practiceLifecycle";
 import { apiRequest, rethrowCommandFailure } from "@/shared/api/apiClient";
-import type { HistoricalPracticeReceipt, AssignmentAttemptHistoryItem, AssignmentAttemptResult, AssignmentEvaluationResponse, AssignmentFeedback, AssignmentResponse, AssignmentResult, AssignmentSubmissionSummary } from "@/shared/learning/assignmentAttempt";
+import type { AssignmentAttemptHistoryItem, AssignmentResponse, AssignmentResult, AssignmentSubmissionSummary } from "@/shared/learning/assignmentAttempt";
 import type { ChapterSummary,NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
 import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission";
 
@@ -48,13 +48,11 @@ export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"review
   attachments?: {id:string; title:string; sha256:string; lines:{line:number;text:string}[]}[];
 };
 
-export type LearnerStateRefresher = (userId: string) => Promise<void>;
-
 type DisplayedPractice = { courseRevision?: string; expectedUserId: string; activeRouteVersionId?:string };
 
 type OpenMaterialResult = { status: string; activityVersion?: string; activityMatched?: boolean; changed: boolean };
 export class ApiLearnerStateService {
-  constructor(private readonly refreshLearnerState: LearnerStateRefresher = async () => undefined, private readonly browser?: {
+  constructor(private readonly browser?: {
     startMaterial(courseId: string, expectedUserId?: string): Promise<OpenMaterialResult>;
     getNavigation(courseId: string): Promise<NavigationDecision>;
     inspectNavigation?(courseId:string):Promise<NavigationPlan>;
@@ -65,7 +63,6 @@ export class ApiLearnerStateService {
     });
   }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string, displayed?: DisplayedPractice) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", ...displayed, courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
-  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown,displayed?:DisplayedPractice) { return apiRequest<HistoricalPracticeReceipt | AssignmentAttemptResult & { historyOnly?:false; attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", ...displayed, practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }).catch(rethrowCommandFailure); }
   getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin,signal?:AbortSignal) {
     const params = new URLSearchParams({ ...origin,courseId, assignmentId });
     if (actionRunId!==undefined) params.set("actionRunId", actionRunId);
@@ -80,22 +77,6 @@ export class ApiLearnerStateService {
       withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation;
       original?:{title?:string;description?:string;requirements?:string[];expectedOutput?:string;criteria?:string[];limitation?:string}};
       result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`, ...(signal ? [{signal}] : []));
-  }
-  withdrawAssignmentAttempt(courseId: string, assignmentId: string, attemptId: string, source: "panel" | "assistant" = "panel") {
-    return apiRequest<{ withdrawn: boolean; attemptId: string; alreadyWithdrawn: boolean; restoredStatus: string | null }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "withdraw-attempt", courseId, assignmentId, attemptId, source }) });
-  }
-  async evaluateAssignment(courseId: string, assignmentId: string, attemptId: string, userId?: string) {
-    const response = await apiRequest<AssignmentEvaluationResponse>("/api/learning", { method: "POST", body: JSON.stringify({ action: "evaluate-assignment", courseId, assignmentId, attemptId }), keepalive: true });
-    // Refresh durable learner projections in the service boundary, not in a
-    // component lifecycle. The request continues even if PracticeObject unmounts.
-    if (userId && response.status !== "evaluating") await this.refreshLearnerState(userId).catch(() => undefined);
-    return response;
-  }
-  handoffAssignmentEvaluation(courseId: string, assignmentId: string, attemptId: string) { return apiRequest<{ status: string; attemptId: string; evaluationStatus: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "handoff-assignment-evaluation", courseId, assignmentId, attemptId }) }); }
-  listAssignmentSubmissions(scope: "platform" | "invited") {
-    return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(
-      `/api/learning?${scope === "invited" ? "scope=invited" : "includeInvitations=0"}`,
-    );
   }
   getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: ReviewDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }

@@ -62,7 +62,8 @@
 
 ## Learner State, Evidence, and Assignment Lifecycle
 
-- The browser-first release persists personal practice and AI evaluation in the current account's browser store. Calling a user-configured model for private feedback never changes authoritative submission results, Evidence or Knowledge mastery. Submission for teacher review remains an explicit server action with a frozen response and independent of personal cloud synchronization.
+- Personal practice uses account-scoped drafts and authorized output storage. Private feedback, saving work and running a workflow cannot generate a submission, grade, pending review, completion or mastery. The frontend must not synthesize evidence to work around an old progress rule.
+- The formal lifecycle below describes issued class work and historical data integrity. A self-study route never starts a submission, withdrawal, evaluator handoff, reviewer invitation or review. An authorized exact historical receipt stays read-only, even if a legacy service still reports write capabilities. A withdrawn teacher-facing receipt reveals only its permitted audit metadata.
 
 
 - Durable `UserKnowledgeState` values are `explore`, `learning`, `learned`, `practicing`, and `mastered`. State transitions are monotonic and belong to a centralized policy/application action, never an individual React component. The only exception is Attempt withdrawal, which may reconcile `mastered` downward as defined in the withdrawal rule below.
@@ -78,7 +79,7 @@
 - Attempt withdrawal is a learner-owned, reversible action. It never deletes the Attempt: the server marks `withdrawn_at`, `withdrawn_by` and `withdrawal_source` (`panel` or `assistant`) in one transaction after revalidating the authenticated learner, Course, Assignment and Attempt. The learner can select any still-authorized Attempt, including earlier and accepted ones. Show the effects before confirmation and preserve downstream submitted snapshots. A second withdrawal of the same Attempt is a no-op.
 - A withdrawn Attempt is not Evidence, completion, course progress or mastery. Withdrawal removes only the KnowledgeEvidence sourced from that Attempt's Results, restores `user_assignment_states` to the latest remaining Attempt (or `started`), reverts an Action run completed by that Attempt, and lets the centralized learner-state policy reconcile a `mastered` state downward. It MUST NOT delete the Attempt, its Results or the history row.
 - AI evaluation and manual review MUST re-check `withdrawn_at`. A late model or teacher result for a withdrawn Attempt is rejected or discarded and cannot re-create Evidence, completion, progress or mastery. Navigation, default records, progress, counts and heatmaps ignore withdrawn Attempts. Task history and an explicit history filter may show withdrawn receipts to authorized viewers. CSV respects that filter.
-- A submission is addressed to an evaluator chosen by the learner at submit time (a teacher or the AI evaluator). All evaluators are treated alike: same formal evaluation, same PerformanceResult semantics (`accepted` / `needs_revision`), same mastery rules, no evaluator-type distinction. A teacher may use AI assistance while remaining the evaluator. Course-level restriction of allowed evaluators is deferred to organization/course-publishing design.
+- Use only the evaluator permitted by the issued class delivery. Existing results retain their original evaluator and evidence identity. Personal AI feedback is separate from this process.
 - KnowledgeEvidence is user-owned, source-identified, and idempotent. Supported MVP evidence is completed Micro paths, accepted Assignments, and passed Workflows.
 - Mastery requires a completed required Learn Path plus every explicitly required Assignment accepted. A Knowledge without an explicit required Assignment remains `learned` after its required Learn Path.
 - Course progress and UserKnowledgeState are separate projections. PersonalLearningPlan is removed; systematic multi-Knowledge learning belongs to a Course, while MicroLearningPath is a within-Knowledge experience.
@@ -105,7 +106,7 @@
 - State–Action–Outcome lineage MUST use explicit validated decision attribution, bounded state summaries, version/hash/cutoff and immutable observations. Manual actions MUST NOT be attributed to a guessed previous recommendation.
 - Course policy is server configuration. Browsers and learners MUST NOT select production policy, write authoritative criterion state, or provide authoritative evaluations. Review remains presentation-local.
 
-- Browser-first personal learning uses account-scoped progress. The on-device Knowledge projection follows the learner-state policy and does not enter formal evidence. Explicit stand-alone teacher review verifies assignment visibility, coverage, ownership, and official hard Assignment dependencies. It records a pending review without uploading local Micro progress or recording an AI result.
+- Browser-first personal learning uses account-scoped progress. The on-device Knowledge projection follows the learner-state policy and does not enter formal evidence. Existing standalone reviews are historical only. Browser state cannot grant access to a receipt.
 
 ## Plan C point progress and prerequisites
 

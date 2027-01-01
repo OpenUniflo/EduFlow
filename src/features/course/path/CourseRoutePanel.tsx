@@ -1,3 +1,4 @@
+import { privatePracticeLabel } from "../classroom/practicePreviewContext";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
 import { type ComponentProps, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +11,6 @@ import { createPortal } from "react-dom";
 import { BookOpen, Wrench, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ObjectShell } from "@/shared/ui/ObjectShell";
-import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import type { HomeCourseProjection } from "./courseLearnerProjection";
 import "./coursePath.css";
@@ -94,14 +94,13 @@ export function CourseRoutePanel({
       const tasks = (tasksAtNode.get(nodeId) ?? []).map((task): WindingStepInput => {
         const id = `assignment:${task.assignmentId}`;
         const done=meetsAssignmentRequirement(task.status,task.completionCriterion);
-        const weight = task.assignment.routePresentation?.gradeWeightPercent;
         return {
           ...meta, id, title: task.title, kind: "practice",
           requirement:points ? task.required ? "required" : "optional" : undefined,
           status: done ? "done" : currentId === id && task.eligibility.canStart ? "current" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
-          stateLabel: done && task.status==="submitted" ? "已提交 · 已完成" : assignmentStatusPresentation(task.status).label,
+          stateLabel: done ? "已完成" : task.status==="started" ? "练习中" : "自主练习",
           minutes: task.estimatedMinutes,
-          meta: weight ? `实践任务 · 占总评 ${weight}%` : "实践任务"
+          meta: privatePracticeLabel
         };
       });
       return [knowledge, ...tasks];
@@ -134,7 +133,7 @@ export function CourseRoutePanel({
       tools={!detailHost && <button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
       footer={<div className="ef-course-route-detail-actions">
         {step.status !== "locked" && action.kind !== "none" && <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(action)}>
-          {task ? task.eligibility.cta : microButtonLabel && action.pathId ? microButtonLabel(action.pathId) : step.learned ? "复习小练习" : "打开小练习"}
+          {task ? "打开练习" : microButtonLabel && action.pathId ? microButtonLabel(action.pathId) : step.learned ? "复习小练习" : "打开小练习"}
         </button>}
         {nextKnowledge && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => onStart(actionFor(nextKnowledge))}>继续学习 {nextKnowledge.title}</button>}
       </div>}>
@@ -149,11 +148,11 @@ export function CourseRoutePanel({
         })}</ul> : <p>无先修学习点</p>}
       </section>
       {task && <>
-        {task.eligibility.reason && <p role="status">{task.eligibility.reason}</p>}
+        {!task.eligibility.viewOnly && task.eligibility.reason && <p role="status">{task.eligibility.reason}</p>}
         {resource && <Link to={buildMaterialDeepLink({ courseId: projection.courseId, ...resource })}>打开手册与模板</Link>}
         {task.assignment.requirements.length > 0 && <section><h3>任务步骤</h3><ol>{task.assignment.requirements.map((item, index) => <li key={index}>{item}</li>)}</ol></section>}
-        <section><h3>提交要求</h3><p>{task.assignment.expectedOutput}</p></section>
-        <section><h3>评价标准</h3><ul>{task.assignment.acceptanceCriteria.map((item, index) => <li key={index}>{item}</li>)}</ul></section>
+        <section><h3>预期成果</h3><p>{task.assignment.expectedOutput}</p></section>
+        <section><h3>自查标准</h3><ul>{task.assignment.acceptanceCriteria.map((item, index) => <li key={index}>{item}</li>)}</ul></section>
       </>}
     </ObjectShell>;
     return detailHost ? createPortal(<RouteNodeInspector anchor={anchor} title={step.title} onClose={close}>{shell}</RouteNodeInspector>, detailHost) : shell;
