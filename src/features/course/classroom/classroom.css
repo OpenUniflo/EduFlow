@@ -839,7 +839,7 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   color: var(--ink-2);
 }
 .cw-action-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.cw-review-compare > .cw-card { display: flex; flex-direction: column; }
+.cw-review-compare > .cw-card { align-self: stretch; display: flex; flex-direction: column; }
 .cw-review-compare > .cw-card > a.cw-action-row {
   margin-block: auto calc(-1 * var(--sp-12));
   border-top: 1px solid var(--line); border-radius:0;

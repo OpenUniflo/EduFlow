@@ -436,10 +436,12 @@
 .cw-course .cw-relation-heading { flex-wrap: wrap; margin-block: var(--sp-8); }
 .cw-relation-entry { border-top: 1px solid var(--line); padding-block: var(--sp-12); }
 .cw-course .cw-panel-content .cw-task-actions > button { padding-inline: var(--sp-4); min-height: 44px; white-space: normal; }
-@media (max-width: 760px) {
-  .cw-course .cw-map-stage > .cw-map-panel:has(.cw-task-detail) {
-    max-height: calc(100% - 76px);
+@media (max-width: 760px) and (min-height: 541px) {
+  .cw-course .cw-map .cw-map-stage > .cw-map-panel:has(.cw-task-detail) {
+    max-height: max(60%, calc(100% - 140px));
   }
+}
+@media (max-width: 760px) {
   .cw-course .cw-task-footer { padding: var(--sp-8) var(--sp-16) max(var(--sp-8),env(safe-area-inset-bottom)); }
   .cw-course .cw-map-panel > header:has(.cw-point-back) button { min-width: 44px; min-height: 44px; }
 }
