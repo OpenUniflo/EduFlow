@@ -1,4 +1,5 @@
 import { AssessedPreview } from "./AssessedPreview";
+import { learnerPracticeBrief } from "../practice/practiceModel";
 import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FrozenRunViewer } from "./FrozenRunViewer";
@@ -79,14 +80,25 @@ export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simul
     }
     return ()=>{live=false;};
   },[release,inspect,task.workflowTemplateId]);
-  if (task.mode==="instruction") return <main className="cw-page cw-answer-page"><article className="cw-answer">
-    <header><button onClick={close}>返回</button><span>{task.courseTitle}</span>{version}</header>
-    <div className="cw-desk-heading"><h1>{task.title}</h1></div>
-    <div className="cw-desk">
-      <section className="cw-reading"><h2>任务说明</h2><TaskBrief task={task} selfCheck/></section>
-      <section className="cw-writing-side"><SimulationAnswer simulation={simulation} change={change}/></section>
-    </div>
-  </article></main>;
+  if (task.mode==="instruction") {
+    const brief=learnerPracticeBrief(task);
+    return <main className="cw-page cw-answer-page"><article className="cw-answer">
+      <header><button onClick={close}>返回</button><span>{task.courseTitle}</span>{version}</header>
+      <div className="cw-desk-heading"><h1>{task.title}</h1></div>
+      <div className="cw-desk">
+        <section className="cw-reading">
+          <h2>任务说明</h2>
+          <p className="cw-prompt">{brief.description}</p>
+          <TaskBrief task={task} selfCheck/>
+        </section>
+        <section className="cw-writing-side">
+          <h2>提交要求</h2>
+          {brief.expectedOutput && <p>{brief.expectedOutput}</p>}
+          <SimulationAnswer simulation={simulation} change={change}/>
+        </section>
+      </div>
+    </article></main>;
+  }
   if ((task.guidance??task.rubric)) return <AssessedPreview work={work} key={release??"draft"} task={task} close={close} initialRelease={fromQueue?initialRelease:undefined}
    edition={version}/>
   return <main className="cw-page cw-task-page">

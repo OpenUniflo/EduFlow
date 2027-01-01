@@ -770,12 +770,16 @@ export function TiltedCourseStage({
       // inset, so a visible chapter frame is never cut by the HUD.
       const safeBottom = inCoursePage && propsRef.current.editingPlane
         ? (engine.width <= 780 ? 144 : 84) : engine.width <= 1180 ? 164 : 140;
-      const usableHeight = Math.max(240, engine.height - safeTop - safeBottom);
+      // In phone landscape the footer occupies a separate grid row. Fit the
+      // available stage without subtracting the controls a second time.
+      const compact = inCoursePage && engine.height < 300 &&
+        hostEl.parentElement?.classList.contains("st-tree") && hostEl.parentElement.clientHeight > engine.height;
+      const usableHeight = compact ? Math.max(1, engine.height - 16) : Math.max(240, engine.height - safeTop - safeBottom);
       // Knowledge labels must stay readable. If the seven chapter columns do
       // not fit at the floor, the view starts at the left edge and the user
       // pans; zooming out to ~6px text was the P4R2 problem this guard fixes.
       const fullScale = Math.min(usableWidth / contentWidth, usableHeight / contentHeight);
-      const current = !fullGraph && fullScale < (inCoursePage && engine.width <= 600 ? 0.76 : 0.5)
+      const current = !fullGraph && fullScale < (compact || (inCoursePage && engine.width <= 600) ? 0.76 : 0.5)
         ? currentNodes.find(node => node.current && !node.ghost) ?? currentNodes.find(node => node.kind === "knowledge" && !node.ghost)
         : undefined;
       const scale = Math.min(1.12, current ? Math.max(0.76, fullScale) : fullScale);
@@ -801,11 +805,14 @@ export function TiltedCourseStage({
       const visibleWidth = usableWidth / scale;
       const visibleHeight = usableHeight / scale;
       const nextTarget = center.clone();
-      const offsetY = (safeTop - safeBottom) / (2 * scale);
+      const offsetY = compact ? 0 : (safeTop - safeBottom) / (2 * scale);
       if (inCoursePage) nextTarget.y += offsetY;
       if (contentWidth > visibleWidth) nextTarget.x = minX + visibleWidth / 2;
       if (contentHeight > visibleHeight) nextTarget.y = maxY - (engine.height / 2 - safeTop) / scale;
-      if (current && !inCoursePage) {
+      if (compact && current) {
+        nextTarget.x = contentWidth > visibleWidth ? current.x : center.x;
+        nextTarget.y = -current.y;
+      } else if (current && !inCoursePage) {
         nextTarget.x = current.x;
         nextTarget.y = -current.y + (safeTop - safeBottom) / (2 * scale);
       } else if (current && currentNodes.some(node => node.kind === "knowledge" && (node.status === "learning" || node.status === "completed"))) {

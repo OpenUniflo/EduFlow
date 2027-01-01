@@ -75,5 +75,14 @@ export function studentPractice(
     wait:waiting.get(step.id),step}))).current?.step;
   if (current) current.status = "current";
   const completed = chapters.reduce((count, chapter) => count + chapter.completed, 0);
-  return { chapters, steps, current, completed, ...receipts, awaitingReview, byId, byTask, onMap, carried, scoped };
+  // A task can be reissued under the same ID. Keep older rounds even when
+  // the task is on this map, but never offer a later edition as history.
+  const earlier = scoped.filter(row => {
+    if (row.revision !== revision) return row.revision < revision;
+    return !onMap.has(row.taskId) && (
+      (!row.latest && byTask.get(row.taskId)?.[0]?.id === row.id) ||
+      row.latest?.status === "needs_revision"
+    );
+  }).sort((a, b) => b.revision - a.revision);
+  return { chapters, steps, current, completed, ...receipts, awaitingReview, byId, byTask, onMap, carried, scoped, earlier };
 }

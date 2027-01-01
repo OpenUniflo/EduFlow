@@ -69,6 +69,11 @@ it("selects the latest round, preserves carried tasks, isolates earlier editions
   expect(plan.byId.has("b")).toBe(false);
   expect(plan.carried.has(carry.id)).toBe(true);
   expect(plan.onMap.has("b")).toBe(false);
+  expect(plan.earlier).toEqual([old, carry]);
+  const removed = row("removed", {revision:1, latest:receipt("needs_revision")});
+  const otherClass = row("other", {revision:1, classId:"other"});
+  expect(studentPractice(map, old, rows, 1).earlier).toEqual([]);
+  expect(studentPractice(map, old, [...rows, removed, otherClass, row("later")], 1).earlier).toEqual([removed]);
   expect(studentPractice(map,current,[{...carry,started:true,latest:null}],2).current).toBeUndefined();
   expect(plan).toMatchObject({submitted:0,accepted:0,total:2});
   expect(studentPractice(map,current,[{...carry,completion:{source:"explicit",criterion:"accepted"}}],2))

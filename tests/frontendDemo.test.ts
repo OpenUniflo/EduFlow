@@ -4,6 +4,7 @@ import { respond } from "@/app/preview/respond";
 import { project } from "@/demo/preview/classroom/edition";
 import { portablePackage } from "@/features/workflow/domain/v2/workflowPackage";
 import { selectedSubmission } from "@/features/course/practice/resultDelivery";
+import { groupStudentDeliveries, studentCourseVersions } from "@/features/course/classroom/courseCatalog";
 import { records } from "@/app/preview/records";
 
 function account(role: "student" | "teacher"): Actor {
@@ -16,6 +17,35 @@ function request(room: Classroom, action: string, body?: object, id = "") {
 }
 
 describe("signed-in classroom preview", () => {
+  it("keeps one course with independent releases, original questions and reviewed attempts after reload", () => {
+    const room = new Classroom(JSON.parse(JSON.stringify(new Classroom().data)));
+    room.changeAccount(account("student"));
+    const {access, deliveries} = room.mine();
+    expect(groupStudentDeliveries(deliveries,access)).toMatchObject([{revision:3}]);
+    const options = studentCourseVersions(deliveries,access);
+    expect(options.map(v=>v.revision)).toEqual([3,2,1]);
+    expect(options.map(v=>room.edition(v.deliveryId).map.chapters.length)).toEqual([3,2,1]);
+    const rounds = deliveries.filter(row=>row.taskId==="compare");
+    expect(rounds.map(d=>[d.roundNumber,d.revision,d.latest?.status])).toEqual([
+      [3,3,undefined],[2,2,"needs_revision"],[1,1,"accepted"],
+    ]);
+    expect(new Set(rounds.map(d=>d.roundId)).size).toBe(3);
+    for (const row of deliveries.filter(d=>d.taskId==="journal" || d.taskId==="audit")) {
+      const source = room.delivery(row.id).outputSources?.[0];
+      expect(deliveries.find(d=>d.id===source?.deliveryId)).toMatchObject({
+        revision:row.revision,roundNumber:row.roundNumber,taskId:row.taskId==="journal"?"compare":"check"
+      });
+    }
+    expect(new Set(rounds.map(d=>room.delivery(d.id).task.description)).size).toBe(3);
+    const [latest,old] = room.history(rounds[2].id);
+    expect(room.receipt(latest)).toMatchObject({revision:1,roundNumber:1,submission:{status:"accepted"}});
+    expect(room.receipt(old)).toMatchObject({revision:1,submission:{status:"needs_revision"}});
+    expect(records(room,new URLSearchParams("range=last30")).resultTotal).toBe(3);
+    room.changeAccount(account("teacher"));
+    expect(room.receipt(old).readOnly).toBe(true);
+    expect(room.roster(rounds[1].roundId).rows[0].latest?.id).toBe(rounds[1].latest?.id);
+  });
+
   it("keeps the previous release, publishes only selected tasks and shares the new plan across logins", () => {
     const room = new Classroom();
     const first = room.data.editions[0];
@@ -32,7 +62,7 @@ describe("signed-in classroom preview", () => {
     room.practice.publish(courseId, classId, settings, publish.requestId);
     expect(request(room, "publish", publish)).toMatchObject({ count: 2 });
     request(room, "publish", publish);
-    expect(room.data.editions).toHaveLength(2);
+    expect(room.data.editions.map(e=>e.grant.revision)).toEqual([4,3,2,1]);
     room.changeAccount();
     expect(() => request(room, "mine")).toThrow();
     const reloaded = new Classroom(JSON.parse(JSON.stringify(room.data)));
@@ -84,7 +114,7 @@ describe("signed-in classroom preview", () => {
     room.practice.publish(course,classId,{compare:false,journal:true},"private");
     expect(() => request(room,"publish",publication)).toThrow(/来源/);
     expect(() => request(room,"publish",{...publication,taskIds:["journal"]})).toThrow(/来源/);
-    expect(room.data.editions).toHaveLength(1);
+    expect(room.data.editions.map(e=>e.grant.revision)).toEqual([3,2,1]);
     room.changeAccount(account("student"));
     const source = room.rows.find(d=>d.taskId==="compare")!;
     const task = room.delivery(room.rows.find(d=>d.taskId==="journal")!.id);
@@ -131,7 +161,7 @@ describe("signed-in classroom preview", () => {
     request(room,"publish",{course,classId,requestId:"update",mode:"update",taskIds:["compare","conclusion"],
       digest:preview.digest,revision:preview.revision});
     const roster=room.roster(edition.rows[0].roundId);
-    expect(roster.rows.map(r=>r.version)).toEqual([2,1]);
+    expect(roster.rows.map(r=>r.version)).toEqual([4,3]);
     expect(roster.rows[1].latest?.id).toBe(latest.id);
     room.changeAccount(account("student"));
     expect(room.mine().deliveries.filter(d=>d.roundId===last.roundId).map(d=>d.id)).toEqual([last.id]);

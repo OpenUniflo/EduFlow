@@ -13,6 +13,7 @@ import "./classCourseScene.css";
 import {
   lazy,
   Suspense,
+  useCallback,
   useRef,
   useId,
   useEffect,
@@ -133,7 +134,9 @@ export function ClassCourseCanvas({
   closeRef.current = close;
   const opened = Boolean(nodeDetail);
   const origin = useRef<HTMLElement | null>(null);
-  const menu = useRef<HTMLDetailsElement>(null);
+  const headerActions = useRef<HTMLDivElement>(null);
+  const openMenu = useCallback(() =>
+    headerActions.current?.querySelector<HTMLDetailsElement>(".cw-tool-menu[open]"), []);
   const [collapsed, fold] = useState(false);
   const collapseButton = useRef<HTMLButtonElement>(null);
   const reopenButton = useRef<HTMLButtonElement>(null);
@@ -169,7 +172,7 @@ export function ClassCourseCanvas({
   function show(next: "tree" | "route") {
     if (next === view) return;
     cancelConnection?.();
-    if (menu.current) menu.current.open = false;
+    openMenu()?.removeAttribute("open");
     const nextParams = changeSurface(
       params,
       next,
@@ -200,8 +203,8 @@ export function ClassCourseCanvas({
   }, [opened]);
   useEffect(() => {
     const outside = (e: PointerEvent) => {
-      if (menu.current && !menu.current.contains(e.target as Node))
-        menu.current.open = false;
+      const menu = openMenu();
+      if (menu && !menu.contains(e.target as Node)) menu.open = false;
     };
     const key = (e: KeyboardEvent) => {
       if (
@@ -210,9 +213,10 @@ export function ClassCourseCanvas({
         document.querySelector('dialog[open],[aria-modal="true"]')
       )
         return;
-      if (menu.current?.open) {
-        menu.current.open = false;
-        menu.current.querySelector("summary")?.focus();
+      const menu = openMenu();
+      if (menu) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
       } else if (cancelConnection) cancelConnection();
       else if (opened) closeRef.current();
       else return;
@@ -224,7 +228,7 @@ export function ClassCourseCanvas({
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", key);
     };
-  }, [opened, cancelConnection]);
+  }, [opened, cancelConnection, openMenu]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
   const status=!edit && pointsOnly ? route.courseStatus : undefined;
   const total = practicePlan?.steps.length ?? status?.requiredCount ?? nodes.length;
@@ -287,10 +291,10 @@ export function ClassCourseCanvas({
           receiptCounts={receiptCounts}
           designStatus={designStatus}
           actions={
-            <div className="cw-header-actions">
+            <div className="cw-header-actions" ref={headerActions}>
               {edit && (
                 <div className="cw-dock-group">
-                  <details className="cw-tool-menu" ref={menu}>
+                  <details className="cw-tool-menu">
                     <summary>
                       <Settings2 size={16} />
                       课程工具

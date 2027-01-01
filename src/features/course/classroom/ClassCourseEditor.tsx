@@ -556,7 +556,8 @@ function Editor({
           onChange={e=>switchEdition(Number(e.target.value)||0,undefined,e.target.value==="public")}>
           {canPreviewCatalog&&<option value="public">平台已发布版</option>}
           <option value={0} disabled={coursePreviewEnabled && !revision}>当前草稿</option>
-          {[...new Set([classEdition,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
+          {[...new Set([classEdition,past,...(issued?.versions??[])])].filter((v): v is number => !!v)
+            .sort((a,b)=>b-a).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
         </select>}
         {unclaimed && prepare && <span>公开课草稿 · 课程未认领，暂不能模拟发给班级</span>}
         {platform && !unclaimed && prepare && !catalog && <label>草稿预览范围 <select value={draftAudience}

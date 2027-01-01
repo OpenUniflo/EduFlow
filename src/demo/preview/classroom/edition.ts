@@ -14,6 +14,7 @@ import type { OutputSnapshot } from "@/features/course/learningPoints/outputSnap
 import type { ClassSubmission } from "@/features/course/classroom/SubmittedWorkflow";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { MilestoneLink } from "@/features/course/classroom/courseSurface";
+import { reviewDecision } from "@/shared/learning/reviewDecision";
 import { templates } from "./workflow";
 import { classroom, sampleClassCourse, sampleGraph, samplePlan } from "./catalog";
 
@@ -76,13 +77,13 @@ export function names(book:Book) {
 }
 
 export function issue(book:Book,group:PracticeClass,choices:Record<string,boolean>,prior:{grant:CourseAccess;rows:Delivery[]}[],
-  requestId:string,mode:string) {
+  requestId:string,mode:string,publishedAt=new Date().toISOString()) {
   const courseId=book.source.course.id;
   const projection=project(book);
   const previous=prior.filter(e=>e.grant.classId===group.id && e.grant.courseId===courseId);
   const revision=Math.max(projection.revision,1,...prior.filter(e=>e.grant.courseId===courseId).map(e=>e.grant.revision+1));
   const grant:CourseAccess={id:"access-"+crypto.randomUUID(),courseId,courseTitle:projection.map.title,
-    classId:group.id,className:group.name,revision,publishedAt:new Date().toISOString(),readings:{}};
+    classId:group.id,className:group.name,revision,publishedAt,readings:{}};
   const tasks=projection.tasks.filter(t=>Object.prototype.hasOwnProperty.call(choices,t.id));
   const visible=new Set(tasks.map(t=>t.id));
   const privateIds=new Set(tasks.filter(t=>!choices[t.id]).map(t=>t.id));
@@ -102,14 +103,60 @@ export function issue(book:Book,group:PracticeClass,choices:Record<string,boolea
     links:book.plan.links.filter(e=>visible.has(e.source)&&visible.has(e.target))});
 }
 
+// Earlier releases use the same scope, round and snapshot rules as a teacher publication.
+function sampleHistory(book:Book) {
+  const editions:Edition[]=[];
+  const submissions:Entry[]=[];
+  for (const [revision,days] of [[1,17],[2,10]] as const) {
+    const snapshot=structuredClone(book);
+    const draft=snapshot.draft!;
+    draft.revision=revision;
+    draft.state.openChapterIds=sampleClassCourse.chapters.slice(0,revision).map(ch=>ch.id);
+    const runtime=draft.previewRuntime!;
+    const compare=runtime.assignments.find(t=>t.id==="compare")!;
+    compare.description=revision===1
+      ? "对照两组原始问卷，记录各组有效问卷数和步行人数。"
+      : "计算两组步行人数占有效问卷数的比例，说明两组能否直接按人数比较。";
+    const at=(hours:number)=>new Date(Date.now()-(days*24-hours)*3600000).toISOString();
+    // A follow-up and its source are always issued in the same round.
+    const choices:Record<string,boolean>={compare:true,journal:true};
+    if (revision===2) {
+      choices.check=true;
+      choices.audit=true;
+      runtime.assignments.find(t=>t.id==="check")!.title="检查两组出行问卷的完整性并说明缺失数据的处理方法";
+    }
+    const edition=issue(snapshot,classroom,choices,editions,crypto.randomUUID(),"new-round",at(0));
+    editions.unshift(edition);
+    const row=edition.rows.find(r=>r.taskId===compare.id)!;
+    row.started=true;
+    const criteria=compare.acceptanceCriteria.map(rubric=>({rubric}));
+    const review=(hour:number,text:string,feedback:string,complete:boolean)=>{
+      const decision=reviewDecision(criteria,criteria.map(({rubric},index)=>({index,rubric,
+        passed:complete || index===0,evidence:index===0 ? "已列出两组人数。" : feedback})))!;
+      submissions.unshift({id:crypto.randomUUID(),delivery_id:row.id,requestId:crypto.randomUUID(),
+        created_at:at(hour),reviewed_at:at(hour+1),feedback,criterionReview:decision.judgments,
+        status:decision.status,response:{kind:"answer",text},runs:[],metrics:practiceMetrics([])});
+    };
+    if (revision===1) {
+      review(1,"第一组 24 份，第二组 18 份。","请补充各组的步行人数。",false);
+      review(3,"第一组 24 份，12 人步行。第二组 18 份，9 人步行。","人数记录完整，与原始问卷一致。",true);
+    } else {
+      review(1,"第一组 12 人步行，第二组 9 人步行，第一组更多。","请用有效问卷数作分母，补充两组的步行占比。",false);
+      edition.rows.find(r=>r.taskId==="check")!.started=true;
+    }
+  }
+  return {editions,submissions};
+}
+
 export function newWorkspace():Workspace {
   const state=emptyCourseAuthoringDraft(sampleClassCourse.course.id);
   state.requiredReadings=["table","proportion"];
   state.readingSeconds={table:5,proportion:5};
   const book:Book={source:sampleClassCourse,plan:structuredClone(samplePlan),
-    draft:{revision:1,updatedAt:new Date().toISOString(),previewRuntime:sampleClassCourse,state}};
+    draft:{revision:3,updatedAt:new Date().toISOString(),previewRuntime:sampleClassCourse,state}};
   const choices=Object.fromEntries(sampleClassCourse.assignments.map(t=>[t.id,book.plan.required[t.id]??true]));
-  const edition=issue(book,classroom,choices,[],crypto.randomUUID(),"new-round");
+  const history=sampleHistory(book);
+  const edition=issue(book,classroom,choices,history.editions,crypto.randomUUID(),"new-round");
   const peer=edition.peerRows.find(r=>r.taskId==="compare")!;
   peer.started=true;
   const submissions:Entry[]=["两组的步行人数分别为 12 人和 9 人，占比均为一半。","第一组步行的人更多。"].map((text,i)=>({
@@ -118,5 +165,5 @@ export function newWorkspace():Workspace {
     reviewed_at:i?new Date(Date.now()-30000).toISOString():null,response:{kind:"answer",text},runs:[],metrics:practiceMetrics([]),
   }));
   return {books:[book],classes:[structuredClone(classroom),{...structuredClone(classroom),name:"示例二班",id:"00000000-0000-4000-8000-000000000011"}],
-    editions:[edition],submissions,answers:{},outputs:[],steps:[]};
+    editions:[edition,...history.editions],submissions:[...submissions,...history.submissions],answers:{},outputs:[],steps:[]};
 }

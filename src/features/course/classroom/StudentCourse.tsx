@@ -245,7 +245,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       onRetry={editionChanged ? undefined : ()=>{mine.reload();mapQuery.reload();}}/>;
   }
 
-  const { byTask, scoped, onMap, byId } = practice;
+  const { byTask, scoped, earlier, byId } = practice;
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
@@ -329,16 +329,6 @@ export function StudentCourse({ session }: { session: MockSession }) {
     byId.get(active.taskId)?.deliveryId===active.id && sameClassTarget(params,grant,active);
   const current=same && matchesRecommendation(params,grant,active,data.nextPractice);
   const reselect=()=>navigate("/classwork/"+encodeURIComponent(deliveryId)+"/course",{replace:true,state:location.state});
-  const earlier = [...byTask.values()]
-    .filter((group) => !onMap.has(group[0].taskId))
-    .flatMap((group) =>
-      group.filter(
-        (delivery, index) =>
-          practice.carried.has(delivery.id) ||
-          (index === 0 && !delivery.latest) ||
-          delivery.latest?.status === "needs_revision",
-      ),
-    );
   function openTask(taskId: string) {
     if(originalReceipt && taskId===originalTask){
       const next=courseParams(params);
@@ -361,10 +351,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
   function changeVersion(revision: number) {
     const target = versions.find((version) => version.revision === revision);
     if (!target || target.revision === here!.revision) return;
-    navigate(
-      `/classwork/${target.deliveryId}/course${view === "route" ? "?view=route" : "?view=course"}`,
-      { state: location.state },
-    );
+    const next = new URLSearchParams({view: view === "route" ? "route" : "course"});
+    if (showProgress) next.set("connections", "milestones");
+    navigate(`/classwork/${target.deliveryId}/course?${next}`, { state: location.state });
   }
   function sourceReturn() {
     const state=location.state;
@@ -501,8 +490,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
                   </select>
                 </label>
                 {earlier.length ? (
-                  <details className="cw-class-old">
-                    <summary>旧任务 · {earlier.length}</summary>
+                  <details className="cw-tool-menu cw-class-old">
+                    <summary><span>历史任务 · {earlier.length}</span><ChevronDown size={14} aria-hidden /></summary>
                     <div>
                       {earlier.map((delivery) => (
                         <button
@@ -510,7 +499,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
                           key={delivery.id}
                           onClick={() => openDelivery(delivery.id)}
                         >
-                          {delivery.choiceLabel ?? delivery.title} · {studentTaskStatus(delivery)} · {roundLabel(delivery)}
+                          <span>{delivery.choiceLabel ?? delivery.title}</span>
+                          <small>{roundLabel(delivery)} · {studentTaskStatus(delivery)}</small>
                         </button>
                       ))}
                     </div>

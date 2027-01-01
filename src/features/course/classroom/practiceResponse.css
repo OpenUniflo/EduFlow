@@ -172,7 +172,7 @@
 @media (max-width: 760px) {
   .cw-answer-page .cw-answer :is(textarea, input, button, summary) { scroll-margin-bottom: calc(var(--ef-mobile-nav-clearance) + var(--ef-assistant-safe-bottom)); }
   .cw-answer .cw-practice-location > div { font-size: var(--fs-12); }
-  .cw-desk-heading .cw-round > span { display: none; }
+  .cw-desk-heading .cw-round > span { font-size: var(--fs-12); }
   .cw-desk-heading .cw-round { order: 0; flex-basis: auto; }
   .cw-desk-heading .cw-round strong { font-size: var(--fs-12); padding-inline: var(--sp-8); }
   .cw-desk .cw-prompt { margin: var(--sp-8) 0 0; }

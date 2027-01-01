@@ -107,7 +107,7 @@ export function TaskRound({ delivery: d, hideStatus, compact }: { delivery: Prac
             {items.map((row, i) => (
               <option key={row.id} value={row.id}>
                 第 {row.roundNumber} 轮 · {i ? "历史" : "当前"} ·{" "}
-                {studentTaskStatus(row)} ·{" "}
+                题面 v{row.revision} · {studentTaskStatus(row)} ·{" "}
                 {stamp.format(new Date(row.roundOpenedAt ?? row.publishedAt))}
               </option>
             ))}
@@ -117,9 +117,7 @@ export function TaskRound({ delivery: d, hideStatus, compact }: { delivery: Prac
       {(!compact || items.length > 1) && <span>题面 v{d.revision}</span>}
       {!hideStatus && <strong>{d.blocked ? "暂不可作答" : studentTaskStatus(active)}</strong>}
       {old ? (
-        <button type="button" onClick={() => ctx.open(current.id)}>
-          返回当前轮次
-        </button>
+        <Button size="32" onClick={() => ctx.open(current.id)}>返回当前轮次</Button>
       ) : due > 0 ? (
         <span>历史待补交 {due}</span>
       ) : null}

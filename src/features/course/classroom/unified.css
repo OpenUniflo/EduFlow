@@ -402,7 +402,8 @@
 /* Progress never shows the learning route. */
 .st-tree[data-relations="milestones"] .ef-imm-tilt-xray { display: none; }
 @media (max-width: 900px) {
-  .cw-map-stage .st-tree[data-relations]:has(> .st-flat) {
+  /* Give the toolbar its own row in both renderers, even after a version change. */
+  .cw-map-stage .st-tree[data-relations] {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
   }
@@ -411,15 +412,19 @@
     min-height: 0;
     padding-block: var(--sp-4) var(--sp-12);
   }
-  .cw-map-stage .st-tree[data-relations] > .st-flat + .st-canvas-footer {
+  .cw-map-stage .st-tree[data-relations] > .st-tree-stage {
+    grid-area: 1 / 1 / 2 / 2;
+  }
+  .cw-map-stage .st-tree[data-relations] > .st-canvas-footer {
     position: static;
+    grid-row: 2;
     margin: var(--sp-4) var(--sp-8) var(--sp-8);
   }
 }
 @media (max-width: 900px) and (max-height: 540px) {
   /* Omit the empty space above the first chapter in short viewports. */
   .cw-map-stage .st-tree[data-relations] .st-flat-inner { margin-block-start: -40px; }
-  .cw-map-stage .st-tree[data-relations] > .st-flat + .st-canvas-footer {
-    margin-inline-end: var(--ef-assistant-safe-right);
+  .cw-map-stage .st-tree[data-relations] > .st-canvas-footer {
+    margin: var(--sp-4) var(--ef-assistant-safe-right) var(--sp-4) var(--sp-8);
   }
 }

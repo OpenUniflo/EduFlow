@@ -55,9 +55,12 @@
 .cw-round[data-history="true"] label span {
   background: var(--page);
 }
-.cw-round button {
-  font-size: var(--fs-13);
-  padding: 5px 9px;
+@media (pointer: coarse) {
+  .cw-round label span, .cw-round .ef-ui-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 .cw-issue-choice {
   display: grid;
