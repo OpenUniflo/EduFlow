@@ -1,4 +1,4 @@
-import {CourseMilestones,MilestoneButton} from "./CourseMilestones";
+import {CourseMilestones,MilestoneButton,localMilestoneNotice} from "./CourseMilestones";
 import {usePracticePreview} from "./practicePreviewContext";
 import {IndependentPractice} from "./IndependentPractice";
 import type {PracticeMove} from "../authoring/practiceLinks";
@@ -626,7 +626,7 @@ function Editor({
       tools={renderTools(false)} back={backToEditor}/>;
   }
   if(params.has("milestones") && !unsaved && !busy)return <CourseMilestones map={liveMap}
-    names={names} titles={taskTitles} marks={marks} toggle={toggleMark} sample={!!sampleMarks}
+    names={names} titles={taskTitles} marks={marks} links={links} toggle={toggleMark} sample={!!sampleMarks}
     only={params.get("milestones")==="marked"} filter={only=>taskList(only?"marked":"all",true)}
     back={()=>taskList(undefined,true)} preview={()=>{
       saved.current={query:params.toString(),panel:"",node:"",task:"",scroll:0};
@@ -642,8 +642,8 @@ function Editor({
     (!relations.selected || task.id===relations.selected))??[];
   const taskRows=selected && pointTasks.map(t=><div className="cw-point-task" key={t.id}>
     <button onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>
-    {names.has(t.id) && <MilestoneButton id={t.id} title={t.title} marks={marks}
-      disabled={busy || unsaved} filtered={showProgress} toggle={toggleMark}/>}
+    {names.has(t.id) && <MilestoneButton id={t.id} title={t.title} marks={marks} links={links}
+      disabled={busy || unsaved} toggle={toggleMark}/>}
     {showProgress && <>
       {relations.cards.get(t.id)?.title!==t.title && <small>{relations.cards.get(t.id)?.title}</small>}
       <TaskChain id={t.id} relations={relations} trace={relationLayer.trace}/>
@@ -949,7 +949,9 @@ function Editor({
     </section></>;
   }
   if(selected && (panel==="tasks" || (panel==="node" && showProgress)))detail=<>
-    <h2>{selected.title}</h2>{taskRows}
+    <h2>{showProgress && relations.selected ? relations.cards.get(relations.selected)?.title : selected.title}</h2>
+    {!sampleMarks && !!pointTasks.length && <small>{localMilestoneNotice}</small>}
+    {taskRows}
     {!pointTasks.length && <p>{showProgress?"这个学习点还没有里程碑。":"暂无实践任务"}</p>}
     {showProgress ? !pointTasks.length && <button onClick={()=>relationLayer.change(false)}>查看学习顺序</button> : taskActions}
   </>;
@@ -959,7 +961,8 @@ function Editor({
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     <p>{revision ? "当前草稿 v"+revision : "当前课程"} · {contextPoint?.title ?? "尚未选定学习点"}</p>
-    {covered.length>0 && <MilestoneButton id={taskId} title={activeTask.title} marks={marks}
+    {covered.length>0 && !sampleMarks && <small>{localMilestoneNotice}</small>}
+    {covered.length>0 && <MilestoneButton id={taskId} title={activeTask.title} marks={marks} links={links}
       disabled={busy||unsaved} toggle={toggleMark}/>}
     {contextPoint ? <button className="cw-primary" disabled={busy} onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>
       : <p role="status">{covered.length?"请先选择本次编辑的学习点。":"请先在下方关联学习点，再编辑任务。"}</p>}
@@ -997,7 +1000,7 @@ function Editor({
       {error && <p role="alert">{error}</p>}
       <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
-        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":
+        map={map} designStatus={busy?"正在保存…":showProgress && !sampleMarks?"本次预览 · 退出编辑后清除，不随课程发布":unsaved?"本页暂存 · 有未保存修改":
           recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
         placement={placement} milestones={relations} progress={showProgress}
         relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}

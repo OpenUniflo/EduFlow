@@ -102,6 +102,17 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
     await act(async () => root.render(<RouterProvider router={router} />));
     expect(host.textContent).toContain("已完成 1 / 1");
     expect(host.textContent).not.toMatch(/知识|隐藏的内容|其他班|学习证据|已学/);
+    const tabs=host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async()=>{
+      // Reverse the pending tab before the router commits its transition.
+      for(const [index,key,view] of [[0,"End","course"],[1,"Home","route"]] as const){
+        tabs[index].dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true}));
+        const active=tabs[1-index];
+        expect(active.ariaSelected).toBe("true");
+        expect(active.getAttribute("aria-controls")).toBe(host.querySelector('[role="tabpanel"]')?.id);
+        expect(new URLSearchParams(router.state.location.search).get("view")).toBe(view);
+      }
+    });
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     await act(async () => { vi.advanceTimersByTime(30000); });
     expect(reload).toHaveBeenCalledTimes(1);

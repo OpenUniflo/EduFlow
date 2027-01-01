@@ -1,4 +1,5 @@
 import {courseStatusLabel,type CourseStatus} from "@/shared/learning/courseFrontier";
+import { selectionIndex } from "@/shared/ui/SegmentedControl";
 import type { ReactNode } from "react";
 import { ArrowLeft, Network, Route } from "lucide-react";
 import type { CourseHeaderModel } from "./courseHeaderModel";
@@ -10,6 +11,9 @@ export type CoursePageHeaderProps = {
   authenticated: boolean;
   courseStatus?:CourseStatus;
   taskProgress?: boolean;
+  panelId?: string;
+  milestones?: {count?:number};
+  practiceOnly?: boolean;
   receiptCounts?: {submitted:number;accepted:number;total:number};
   designStatus?: string;
   actions?: ReactNode;
@@ -27,7 +31,7 @@ export type CoursePageHeaderProps = {
 export function CoursePageHeader({
   courseTitle,
   model,
-  authenticated, taskProgress, receiptCounts, courseStatus, designStatus, actions,
+  authenticated, taskProgress, practiceOnly, panelId, milestones, receiptCounts, courseStatus, designStatus, actions,
   view,
   pending,
   backLabel,
@@ -35,7 +39,7 @@ export function CoursePageHeader({
   onViewChange
 }: CoursePageHeaderProps) {
   const progressLabel = authenticated
-    ? `${taskProgress ? "已完成" : "已学"} ${model.learned} / ${model.total}`
+    ? `${practiceOnly ? "任务已完成" : taskProgress ? "学习点已完成" : "已学"} ${model.learned} / ${model.total}`
     : `公开课程 · 只读 · ${model.chapterCount} 章 · ${model.total} 个学习点`;
   return <header className="ef-course-page-header">
     <button type="button" className="ef-course-page-back" onClick={onBack} aria-label={`返回${backLabel}`}>
@@ -46,6 +50,10 @@ export function CoursePageHeader({
       <span>课程</span>
       <h1 title={courseTitle}>{courseTitle}</h1>
       <div className="ef-course-page-summary">
+        {milestones ? <>
+          {milestones.count!==undefined && <span>里程碑 {milestones.count} 项</span>}
+          {designStatus && <span>{designStatus}</span>}
+        </> : <>
         {authenticated && model.total>0 && !designStatus ? <span
           className="ef-course-page-progress"
           role="progressbar"
@@ -58,29 +66,29 @@ export function CoursePageHeader({
         {!designStatus && courseStatus && (courseStatus.state!=="open" || courseStatus.started) &&
           <span>{courseStatusLabel(courseStatus)}</span>}
         {authenticated && !designStatus && receiptCounts && receiptCounts.total>0 && <>
-          <span>已提交 {receiptCounts.submitted} / {receiptCounts.total}</span>
-          <span>已通过 {receiptCounts.accepted} / {receiptCounts.total}</span>
+          <span>任务已提交 {receiptCounts.submitted} / {receiptCounts.total}</span>
+          <span>任务已通过 {receiptCounts.accepted} / {receiptCounts.total}</span>
         </>}
         {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的学习点">学习记录 · {model.currentChapter}</span> : null}
+        </>}
       </div>
     </div>
     <nav className="ef-course-page-tabs" aria-label="课程视图" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        disabled={pending}
-        aria-selected={view === "route"}
-        className={view === "route" ? "is-on" : ""}
-        onClick={() => onViewChange("route")}
-      ><Route size={14} aria-hidden="true" />路线</button>
-      <button
-        type="button"
-        role="tab"
-        disabled={pending}
-        aria-selected={view === "tree"}
-        className={view === "tree" ? "is-on" : ""}
-        onClick={() => onViewChange("tree")}
-      ><Network size={14} aria-hidden="true" />课程树</button>
+      {(["route","tree"] as const).map((mode,i)=>
+        <button key={mode} type="button" role="tab" disabled={pending}
+          id={panelId && panelId+"-"+mode} aria-controls={panelId}
+          tabIndex={view===mode?0:-1} aria-selected={view===mode}
+          className={view===mode?"is-on":""}
+          onKeyDown={event=>{
+            const next=selectionIndex(event.key,i,2);
+            if(next===undefined)return;
+            event.preventDefault();
+            const button=event.currentTarget.parentElement?.querySelectorAll("button")[next];
+            button?.focus({preventScroll:true});
+            if(next!==i)button?.click();
+          }}
+          onClick={()=>{if(view!==mode)onViewChange(mode);}}
+        >{mode==="route"?<><Route size={14} aria-hidden/>路线</>:<><Network size={14} aria-hidden/>课程树</>}</button>)}
     </nav>
     {actions}
   </header>;

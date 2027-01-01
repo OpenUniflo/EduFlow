@@ -40,10 +40,12 @@ export function PracticeGapLinks({points,scope}:{points:readonly PracticeGap[];s
   })}</div>;
 }
 
-export function PracticeBlock({delivery,className}:{delivery:PracticeDelivery;className?:string}) {
+export function PracticeBlock({delivery,className,back}:{delivery:PracticeDelivery;className?:string;back?:React.MouseEventHandler<HTMLButtonElement>}) {
   if(!delivery.blocked)return null;
   return <div role="status" className={className}>
     <p>{delivery.blocked}</p>
+    {!delivery.missingPoints?.length && back && <button type="button" onClick={back}
+      className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32">返回课程查看学习要求</button>}
     {!!delivery.missingPoints?.length && <PracticeGapLinks points={delivery.missingPoints} scope={{deliveryId:delivery.id}}/>}
   </div>;
 }

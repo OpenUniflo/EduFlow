@@ -110,14 +110,16 @@ export function RecordsPage({owner}:{owner?:string}) {
     setExportStatus("");
     setLoading(true);
     setError("");
-    setData(null);
+    // Keep the same owner's last result in place, inert, until this read settles.
+    // The route is keyed by owner. Never retain an unsuccessful read.
+
     setExpandedId(null);
     setMoreError("");
     const anchor = lastPosition && lastPosition.owner === owner &&
       (resume || (lastPosition.search === location.search && (lastPosition.key === location.key || lastPosition.key === recordKey)))
       ? lastPosition : undefined;
     if (resume && anchor && anchor.search !== location.search) {
-      setParams(anchor.search, {replace: true, state: {resumeRecords:true}});
+      setParams(anchor.search, {replace: true, state: {resumeRecords:true,returnTo}});
       return;
     }
     restore.current = undefined;
@@ -131,11 +133,12 @@ export function RecordsPage({owner}:{owner?:string}) {
       setLoading(false);
     }).catch((reason) => {
       if (!active) return;
+      setData(null);
       setError(errorMessage(reason));
       setLoading(false);
     });
     return () => { generation.current++;active = false; };
-  }, [request, retry, owner, location.key, location.search, recordKey, resume, setParams]);
+  }, [request, retry, owner, location.key, location.search, recordKey, resume, returnTo, setParams]);
 
   useEffect(() => {
     const anchor = restore.current;
@@ -191,7 +194,7 @@ export function RecordsPage({owner}:{owner?:string}) {
     const next = new URLSearchParams(params);
     if(key==="course")next.delete("activity");
     if (value) next.set(key, value); else next.delete(key);
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: {returnTo} });
     setExportStatus("");
   }
 
@@ -202,7 +205,7 @@ export function RecordsPage({owner}:{owner?:string}) {
   }
 
   function resetFilters() {
-    setParams({}, { replace: true });
+    setParams({}, { replace: true, state: {returnTo} });
     setExportStatus("");
   }
 
@@ -251,7 +254,7 @@ export function RecordsPage({owner}:{owner?:string}) {
         <nav className="ef-rec-crumb" aria-label="面包屑"><Link to={returnTo ?? "/"}>{returnTo ? (returnTo.startsWith("/works")?"返回作品":"返回对话") : "首页"}</Link><span aria-hidden="true">/</span><b>记录</b></nav>
         <h1>记录</h1>
         <p className="ef-rec-sum" aria-live="polite">
-          {error ? <b>记录暂时不可用</b> : loading && !data ? <b>正在读取记录…</b> : <>
+          {error ? <b>记录暂时不可用</b> : loading ? <b>{data?"正在更新筛选结果…":"正在读取记录…"}</b> : <>
             <b>{data?.resultTotal ?? 0} 条记录</b>
             <span className="ef-rec-sep" aria-hidden="true" />
             <span>近 7 天有 {summary?.last7Days ?? 0} 天在学习</span>
@@ -265,7 +268,7 @@ export function RecordsPage({owner}:{owner?:string}) {
     </header>
 
     <div className="ef-rec-layout">
-      <section className="ef-rec-main" aria-busy={loading || undefined}>
+      <section className="ef-rec-main" aria-busy={loading || undefined} inert={loading && !!data}>
         {error
           ? <section className="ef-rec-state ef-rec-state--error">
               <AlertTriangle size={28} aria-hidden="true" />
@@ -273,7 +276,7 @@ export function RecordsPage({owner}:{owner?:string}) {
               <RequestErrorDetails message="暂时无法读取记录和统计，导出已暂停。请检查网络后重试，当前筛选会保留。" detail={error} />
               <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
             </section>
-          : loading || !data
+          : !data
             ? <RecordsSkeleton />
             : <>
                 <HeatmapCard summary={data.summary} monthLabels={monthLabels} />
@@ -287,6 +290,7 @@ export function RecordsPage({owner}:{owner?:string}) {
                   moreError={moreError}
                   onLoadMore={() => void loadMore()}
                   filtering={filtering}
+                  taskOnly={!!activity && !types.length && range==="all" && includeWithdrawn}
                   onReset={resetFilters}
                   returnTo={returnTo}
                 />
@@ -394,7 +398,7 @@ function HeatmapCard({ summary, monthLabels }: {
   </article>;
 }
 
-function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, moreError, onLoadMore, filtering, onReset, returnTo }: {
+function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, moreError, onLoadMore, filtering, taskOnly, onReset, returnTo }: {
   data: RecordsResponse;
   groups: ReturnType<typeof groupRecordEventsByDay>;
   today: string;
@@ -404,6 +408,7 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
   moreError: string;
   onLoadMore: () => void;
   filtering: boolean;
+  taskOnly: boolean;
   onReset: () => void;
   returnTo?: string | null;
 }) {
@@ -415,10 +420,10 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
     {!data.events.length
       ? <div className="ef-rec-state">
           <History size={30} aria-hidden="true" />
-          <h2>{!filtering && data.summary.totalActivities === 0 ? "还没有学习记录" : "没有匹配的记录"}</h2>
-          <p>{!filtering && data.summary.totalActivities === 0 ? "学习记录包含阅读、小练习、交件和评价。单独保存或引用的成果可在原实践中查看。" : "换一个类型、课程或时间范围试试。"}</p>
+          <h2>{taskOnly ? "这项任务还没有提交记录" : !filtering && data.summary.totalActivities === 0 ? "还没有学习记录" : "没有匹配的记录"}</h2>
+          <p>{taskOnly ? "提交后，可以在这里查看回执和教师反馈。" : !filtering && data.summary.totalActivities === 0 ? "学习记录包含阅读、小练习、交件和评价。单独保存或引用的成果可在原实践中查看。" : "换一个类型、课程或时间范围试试。"}</p>
           <div className="ef-rec-state-actions">
-            {filtering
+            {taskOnly && returnTo?.startsWith("/works") ? <Link className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" to={returnTo}>返回作品</Link> : filtering
               ? <Button variant="secondary" onClick={onReset}>清除筛选</Button>
               : <>
                   {atlasEnabled && <Link className="ef-ui-btn ef-ui-btn--secondary" to="/archive">去我的地图看看</Link>}
@@ -532,7 +537,7 @@ function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range,
   onRange: (value: RecordRange) => void;
   onReset: () => void;
 }) {
-  const counts = data?.counts;
+  const counts = loading ? undefined : data?.counts;
   return <div className="ef-rec-filter ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-24" aria-label="记录筛选" aria-busy={loading || undefined}>
     <div className="ef-rec-filter-head">
       <b>筛选</b>
@@ -577,8 +582,10 @@ function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range,
       </div>
     </div>
     <div className="ef-rec-scope">
+      {loading ? <span>正在核对记录…</span> : <>
       <span>当前筛选 <b>{data?.resultTotal ?? "—"}</b> 条记录</span>
       <span title={data?.scope.from && data.scope.to ? `${data.scope.from} – ${data.scope.to}` : undefined}>{formatRecordDateRange(data?.scope.from ?? null, data?.scope.to ?? null)}</span>
+      </>}
     </div>
   </div>;
 }

@@ -117,6 +117,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   function inspect(id?:string,place?:ChapterLocation,milestone?:string){
     const next=new URLSearchParams(relationLayer.params);
     for(const name of ["node","focus","station","point","layer","closed","attemptId","resultId"])next.delete(name);
+    if(showProgress && id && !milestone){
+      next.delete("connections");
+      next.delete("chain");
+    }
     selectPlacement(next,map,id,place,milestone);
     if(!id && chapterId)next.set("closed","1");
     setParams(next,{state:location.state});
@@ -169,7 +173,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       relationControl={owner && <RelationSwitch layer={relationLayer} relations={relations}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
-        progressView={showProgress?{relations,trace:relationLayer.trace}:undefined}
+        progressView={showProgress?{relations,trace:relationLayer.trace,restricted:state?.wait==="prerequisite"}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}

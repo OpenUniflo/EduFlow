@@ -8,7 +8,7 @@ export function AnswerFields({ draft, busy = false, edit, desk }: {
   draft: AnswerText;
   busy?: boolean;
   edit: (value: AnswerText) => void;
-  desk?: { expected?: string; counter: ReactNode };
+  desk?: { expected?: string; counter: ReactNode; privateNote?: string };
 }) {
   const [adding, setAdding] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -43,18 +43,18 @@ export function AnswerFields({ draft, busy = false, edit, desk }: {
   if (!desk) return <><label>文字说明{answer}</label>{linkField}</>;
   return <>
     <div className="cw-desk-toolbar">
-      <h2>我的回答</h2>
+      <h2>{desk.privateNote ? "我的练习" : "我的回答"}</h2>
       <Button size="32" variant="ghost" ref={toggle} disabled={busy} aria-expanded={open}
         icon={<Link2 size={16} aria-hidden/>} onClick={()=>{
           setAdding(true);
           requestAnimationFrame(()=>url.current?.focus());
         }}>{open ? "编辑作品链接" : "添加作品链接"}</Button>
     </div>
-    <p className="cw-expected">{desk.expected ? "请提交"+desk.expected : "填写文字或作品链接，交给教师批阅。"}</p>
+    <p className="cw-expected">{desk.privateNote ?? (desk.expected ? "请提交"+desk.expected : "填写文字或作品链接，交给教师批阅。")}</p>
     {linkField}
     <div className="cw-writing">
       {answer}
-      <div className="cw-writing-meta"><span>草稿仅在当前标签页保留</span>{desk.counter}</div>
+      <div className="cw-writing-meta"><span>{desk.privateNote ? "无需提交" : "草稿仅在当前标签页保留"}</span>{desk.counter}</div>
     </div>
   </>;
 }

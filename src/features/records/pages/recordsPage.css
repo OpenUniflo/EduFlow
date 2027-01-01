@@ -986,3 +986,9 @@
 .ef-rec-view {
   white-space: nowrap;
 }
+
+/* Keep the chart and timeline anchored while another filter is in flight. */
+.ef-rec-main[inert] { opacity: .5; }
+@media (prefers-reduced-motion: no-preference) {
+  .ef-rec-main { transition: opacity var(--dur-fast) var(--ease-out); }
+}

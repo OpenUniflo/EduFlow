@@ -25,7 +25,7 @@ export const RECORD_TYPE_LABELS: Record<RecordEventType, string> = {
 const STATUS_LABELS: Record<Exclude<RecordStatus, "version">, string> = {
   learned: "已学",
   read: "已读",
-  pending: "审核中",
+  pending: "待评价",
   needs_revision: "需修改",
   passed: "已通过",
   withdrawn: "已撤回"

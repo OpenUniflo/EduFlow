@@ -1,3 +1,4 @@
+import {waitLabel} from "@/shared/learning/courseFrontier";
 import { hasWebGL2 } from "@/shared/browser/webgl";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
 import { coursePositionLabel, pointLabel } from "./labels";
@@ -118,6 +119,11 @@ function TreeScene({
   );
   const path = progress ? [...milestones?.cards.values()??[]] : practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? knowledge;
   const face = (id: string) => practicePlan ? "mirror-" + id : id;
+  const counts=new Map<string,number>();
+  if(progress && milestones?.available)for(const id of milestones.visible){
+    const chapter=milestones.cards.get(id)?.place.chapterId;
+    if(chapter)counts.set(chapter,(counts.get(chapter)??0)+1);
+  }
   const frames: StageChapter[] = (plan?.frames??layout.frames).map((frame, i) => {
     const section = practicePlan?.chapters.find(c => c.id === frame.id);
     if (section) return {
@@ -132,7 +138,7 @@ function TreeScene({
       tone: 1,
       displayNumber: i + 1,
       title: chapter?.title ?? "",
-      meta: progress ? (plan?.rows.get(frame.id)??0)+" 个里程碑" : chapterActions
+      meta: progress ? milestones?.available ? (counts.get(frame.id)??0)+" 个里程碑" : "" : chapterActions
         ? pointIds.length + ` 个${pointLabel}`
         : required.length ? "已学 " + required.filter(id => learned.has(id)).length + "/" + required.length
         : pointIds.length ? "选学" : chapter?.nodes.length ? "重复引用" : "",
@@ -292,7 +298,8 @@ function TreeScene({
       const card=milestones?.cards.get(p.id);
       if(!card)return [];
       const {place,title,task}=card;
-      const state=taskStates?.get(p.id);
+      const restricted=trail.waiting.some(row=>row.id===place.node.id && row.reason==="prerequisite");
+      const state=restricted ? waitLabel.prerequisite : taskStates?.get(p.id);
       const related=adjacent.has(p.id);
       return [{
         id:p.id,kind:"knowledge",chapterId:place.chapterId,title,index:index+1,

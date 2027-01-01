@@ -252,6 +252,18 @@ export function publicationSources(tasks:readonly PracticeTask[], available:read
   }));
 }
 
+export function PracticeSetting({scope,title,allowClosed,value,change}:{
+  scope:string;title:string;allowClosed:boolean;value:boolean|"closed";change(value:boolean|"closed"):void;
+}){
+  return <label>{scope}
+    <select value={value==="closed"?"closed":value?"required":"private"} aria-label={scope+" · "+title+" · 提交方式"}
+      onChange={e=>change(e.target.value==="closed"?"closed":e.target.value==="required")}>
+      {allowClosed && <option value="closed">本次不发放（保留已发记录）</option>}
+      <option value="private">自主练习（免交）</option><option value="required">需要提交</option>
+    </select>
+  </label>;
+}
+
 export function PublishPanel({
   courseId,
   catalog, close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
@@ -300,6 +312,11 @@ export function PublishPanel({
     [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [classQuery,searchClasses]=useState("");
+  const query=classQuery.trim().toLocaleLowerCase();
+  const filteredClasses=classes.data?.classes.filter(c=>c.name.toLocaleLowerCase().includes(query))??[];
+  const classList=useRef<HTMLDivElement>(null);
+  const classScroll=useRef(0);
   const editScroll = useRef<number | undefined>(undefined);
   const reviewButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -309,6 +326,7 @@ export function PublishPanel({
       dialog.scrollTop = 0;
       dialog.focus({preventScroll:true});
     } else {
+      if(classList.current)classList.current.scrollTop=classScroll.current;
       dialog.scrollTop = editScroll.current;
       editScroll.current = undefined;
       reviewButton.current?.focus({preventScroll:true});
@@ -450,21 +468,44 @@ export function PublishPanel({
             {(preview.error || classes.error) && (
               <p role="alert">{preview.error || classes.error}</p>
             )}
+            {!sample && <small>正式发放的任务需要提交。免交设置和里程碑连线仅供预览，不随课程发布。</small>}
             {sample && <PreviewBadge description="只模拟发放到示例班级，不发送真实作业。"/>}
             {deliveryRows}
             {outdated && <p role="alert">发布内容已有变化，请返回重新核对。</p>}
             {!!issues.length && <p role="alert">{releaseIssueMessage(issues,[...available,...(preview.data?.excluded??[])])??"请检查课程结构和学习要求。"}</p>}
             {!!emptyPoints.length && <p role="alert">以下学习点缺少学习内容，请补充正文或可发布的实践任务后再发布。{emptyPoints.join("、")}</p>}
             {pendingDraft&&<p role="alert">请先保存本页修改，再发布课程。</p>}
+            {!review && classes.data && <fieldset className="cw-recipients">
+              <legend>接收班级 · 已选 {targets.length} 个</legend>
+              {classes.data.classes.length>8 && <input type="search" aria-label="查找接收班级" placeholder="查找班级…"
+                value={classQuery} onChange={e=>searchClasses(e.target.value)}/>}
+              <div ref={classList} onScroll={event=>{classScroll.current=event.currentTarget.scrollTop;}}>
+                {filteredClasses.map(c=><label key={c.id} className="cw-class-choice">
+                  <input type="checkbox" disabled={busy || completed.length>0 || !c.students.length} checked={choices.includes(c.id)}
+                    onChange={e=>setChoices(ids=>e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id))}/>
+                  <span>{c.name} · {c.students.length} 人 {completed.includes(c.id) ? " · 已发布" : ""}</span>
+                </label>)}
+                {!classes.data.classes.length && <Link to="/teaching/classes">先创建班级</Link>}
+                {!!classes.data.classes.length && !filteredClasses.length &&
+                  <small role="status">没有匹配的班级，已选范围不变。</small>}
+              </div>
+            </fieldset>}
             {preview.data && (
               <>
                 <section className="ct-confirm cw-release-overview">
                   <strong>{review ? "请确认投递范围" : "本次投递"} · 草稿 v{preview.data.revision}</strong>
                   {preview.data.openChapters && <span>本版开放章节 · {preview.data.openChapters.join("、")}</span>}
                   {targets.length ? <>
-                    <span>{targets.map(c => c.name).join("、")}</span>
+                    {byClass.map(({target,selected})=>{
+                      const required=selected.filter(t=>submission(target.id,t.id)===true).length;
+                      return <span key={target.id}>{target.name} · {target.students.length} 人
+                        {tasks.length>0 && <> · 需提交 {required} 项
+                          {selected.length>required && ` · 免交 ${selected.length-required} 项`}
+                          {tasks.length>selected.length && ` · 不发放 ${tasks.length-selected.length} 项`}</>}
+                      </span>;
+                    })}
                     <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {reading && !tasks.length?"仅发布课程内容":mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>
-                  </> : <span>请选择下方的接收班级</span>}
+                  </> : <span>请先选择接收班级</span>}
                 </section>
                 {audience && targets.map(target=>{
                   const added=newPointAudience(audience,target.id,target.students.length);
@@ -504,12 +545,8 @@ export function PublishPanel({
                     {(review || taskId) && <strong>{taskName(t)}</strong>}
                     {sample && !review && tasks.includes(t) && <>
                       {!targets.length && <small>选择接收班级后可分别设置是否提交。</small>}
-                      {targets.map(c=><label key={c.id}>{c.name}
-                        <select value={submission(c.id,t.id)==="closed"?"closed":submission(c.id,t.id)?"required":"private"} aria-label={c.name+" · "+taskName(t)+" · 提交方式"}
-                          onChange={e=>setOverrides(v=>({...v,[JSON.stringify([c.id,t.id])]:e.target.value==="closed"?"closed":e.target.value==="required"}))}>
-                          {!taskId && <option value="closed">本次不发放（保留已发记录）</option>}
-                          <option value="private">自主练习（免交）</option><option value="required">需要提交</option>
-                        </select></label>)}
+                      {targets.map(c=><PracticeSetting key={c.id} scope={c.name} title={taskName(t)} allowClosed={!taskId}
+                        value={submission(c.id,t.id)} change={value=>setOverrides(v=>({...v,[JSON.stringify([c.id,t.id])]:value}))}/>)}
                     </>}
                     {preview.data?.issues && (!sample || targets.some(c=>submission(c.id,t.id)===true)) && <small>{completionLabel(t.completionCriterion)}</small>}
                     {tasks.includes(t) && (snapshot||groups.data) && targets.map(target=>{
@@ -554,15 +591,7 @@ export function PublishPanel({
                 </section>}
               </>
             )}
-            {!review&&<><fieldset><legend>接收班级</legend>{classes.data?.classes.map(c=><label key={c.id} className="cw-class-choice">
-              <input type="checkbox" disabled={busy || completed.length>0 || !c.students.length} checked={choices.includes(c.id)}
-                onChange={e=>setChoices(ids=>e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id))}/>
-              {c.name} · {c.students.length} 人 {completed.includes(c.id) ? " · 已发布" : ""}
-            </label>)}</fieldset>
-            {classes.data && !classes.data.classes.length && (
-              <Link to="/teaching/classes">先创建班级</Link>
-            )}
-</>}
+
             <p>
               {emptyClass ? "请为"+emptyClass.target.name+"至少选择一项需发放的任务，或取消该班。" : sample && !hasSubmissions && tasks.length>0 ? "免交练习不会产生待批记录。" : mode === "new-round"
                 ? "每位班内学生都会收到所选任务的新待办。"

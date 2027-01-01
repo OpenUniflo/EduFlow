@@ -1,3 +1,4 @@
+import {AnswerFields} from "./AnswerFields";
 import {submissionSummary} from "../practice/resultPresentation";
 import {useState} from "react";
 import {assertSubmissionSafe} from "@/shared/learning/submissionPrivacy";
@@ -121,9 +122,8 @@ export function SimulationAnswer({simulation,change}:Pick<Scenario,"simulation"|
     simulation.answerInputs.some(value=>!text.includes(value))?"示例回答中缺少模拟选用的成果。":"";
   try{assertSubmissionSafe(response);}catch{reason="请移除私密内容后再试。";}
   return <><form onSubmit={event=>{event.preventDefault();show(!reason)}}>
-    <h2>模拟回答</h2>
-    <label>文字说明<textarea rows={5} value={note} disabled={!simulation.canStart} maxLength={12000} onChange={e=>edit(e.target.value)}/></label>
-    <label>作品链接（可选）<input type="url" value={link} disabled={!simulation.canStart} onChange={e=>attach(e.target.value)}/></label>
+    <AnswerFields draft={{note,link}} busy={!simulation.canStart} edit={v=>{edit(v.note);attach(v.link);}}
+      desk={{counter:<span>{note.length} / 12,000 字符</span>}}/>
     {!!simulation.answerInputs.length && <button type="button" onClick={()=>edit([note,...simulation.answerInputs.filter(v=>!note.includes(v))].filter(Boolean).join("\n"))}>引用选定的示例文字</button>}
     <p role="status">{reason || "仅使用示例内容，离开后不保留。"}</p>
     <button type="submit" disabled={!!reason}>模拟提交回答</button>

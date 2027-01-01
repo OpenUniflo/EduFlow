@@ -44,7 +44,7 @@ const ITEM_TEXT_LABELS: Readonly<Record<string, string>> = {
   accepted: "已通过",
   failed: "需修改",
   needs_revision: "需修改",
-  pending: "审核中",
+  pending: "待评价",
   manual_review_required: "等待老师验收",
   trace_root_cause_found: "已定位最早失败步骤",
   trace_root_cause_missed: "未定位最早失败步骤",

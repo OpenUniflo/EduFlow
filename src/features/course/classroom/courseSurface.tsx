@@ -1,8 +1,7 @@
-import {startTransition,useOptimistic} from "react";
+import {useCourseNavigation} from "../pages/useCourseNavigation";
 import {Flag, Waypoints} from "lucide-react";
 import {Button} from "@/shared/ui/Button";
-import {flushSync} from "react-dom";
-import {useLocation,useNavigate,useSearchParams} from "react-router-dom";
+import {useLocation,useSearchParams} from "react-router-dom";
 import {SegmentedControl} from "@/shared/ui/SegmentedControl";
 import type {ClassCourseMap} from "./courseMap";
 
@@ -90,27 +89,29 @@ export function relationView(map:ClassCourseMap, marks?:ReadonlyMap<string,strin
   const chain=options.chain && cards.has(options.chain) ? options.chain : undefined;
   // Tracing hides unrelated targets without packing the remaining rows again.
   const visible=new Set(chain?[chain]:cards.keys());
-  if(chain)for(const id of visible)for(const edge of links)if(edge.target===id)visible.add(edge.source);
+  if(chain){
+    // A chain includes both sides of a fork or join. Only visible, explicitly
+    // linked tasks can be visited. The directions of the rendered edges stay intact.
+    const neighbors=new Map<string,string[]>();
+    for(const {source,target} of links){
+      for(const [from,to] of [[source,target],[target,source]]){
+        const group=neighbors.get(from)??[];
+        group.push(to);
+        neighbors.set(from,group);
+      }
+    }
+    for(const id of visible)for(const next of neighbors.get(id)??[])visible.add(next);
+  }
   const selected=options.selected && visible.has(options.selected)?options.selected:undefined;
   const structure=JSON.stringify({slots:[...cards.values()].map(c=>[c.id,c.place.chapterId]),links});
-  return {cards,structure,links:links.filter(edge=>visible.has(edge.source)&&visible.has(edge.target)),visible,chain,selected};
+  return {available:marks!==undefined,cards,structure,links:links.filter(edge=>visible.has(edge.source)&&visible.has(edge.target)),visible,chain,selected};
 }
 
 /** Share the pending layer with cards, edges, details and the switch. Once
  * navigation commits, the URL owns it again (including Back and reload). */
 export function useRelationLayer(current:URLSearchParams) {
-  const location=useLocation();
-  const navigate=useNavigate();
-  const [params,show]=useOptimistic(current);
+  const [params,update]=useCourseNavigation(current);
   const progress=["milestones","output"].includes(params.get("connections")??"");
-  // A second action (e.g. Esc while clearing a chain) must start from the
-  // pending search, even before the nested router commits its transition.
-  function update(next:URLSearchParams){
-    flushSync(()=>startTransition(()=>{
-      show(next);
-      void navigate({search:next.toString(),hash:location.hash},{state:location.state,preventScrollReset:true});
-    }));
-  }
   function trace(id?:string){
     const next=new URLSearchParams(params);
     if(id)next.set("chain",id);else next.delete("chain");
@@ -142,7 +143,7 @@ export function TaskChain({relations,id,trace}:{relations:Relations;id?:string;t
   return <>
     {before && <small className="cw-chain-neighbor">上一阶段 · {before}</small>}
     {after && <small className="cw-chain-neighbor">下一阶段 · {after}</small>}
-    {(!id || before && !relations.chain) && <Button variant="ghost" className="cw-trace" icon={<Waypoints size={15} aria-hidden/>} size="32"
+    {(!id || !relations.chain) && <Button variant="ghost" className="cw-trace" icon={<Waypoints size={15} aria-hidden/>} size="32"
     onClick={()=>trace(id)}>{id?"只看这条任务链":"全部里程碑"}</Button>}
   </>;
 }
@@ -158,7 +159,7 @@ export function RelationSwitch({layer,relations}:{
       onChange={value=>layer.change(value==="milestones")}/>
     {layer.progress && (relations.chain || !relations.cards.size) && <div className="cw-milestone-caption">
       {relations.chain ? <TaskChain relations={relations} trace={layer.trace}/> :
-        <span role="status">本课程还没有里程碑</span>}
+        <span role="status">{relations.available?"本课程还没有里程碑":"里程碑暂未接入，仍可查看学习顺序"}</span>}
     </div>}
   </div>;
 }

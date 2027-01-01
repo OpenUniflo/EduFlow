@@ -14,7 +14,7 @@ import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { browserWorkflow } from "@/shared/browser/release";
 import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
 import { Fragment, type MouseEventHandler, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Clock3, FileText, FolderOpen, GitBranch, History, Link2, MoreHorizontal, Paperclip, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, Clock3, FileText, FolderOpen, GitBranch, History, Link2, MoreHorizontal, Paperclip, Plus, Search, X } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiRequestError } from "@/shared/api/apiClient";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -115,7 +115,7 @@ export function portfolioStatus(item: PortfolioTask): { label: string; tone: Pil
 export function portfolioSearchText(item: PortfolioTask) {
   const status = portfolioStatus(item).label;
   const history = item.withdrawnAttemptId || item.classTask?.delivery && item.classTask.withdrawnAt ? " 上次提交已撤回" : "";
-  const date = item.classTask ? `${item.classTask.delivery ? roundLabel(item.classTask.delivery) : ""} ${item.updatedAt} ${formatTime(item.updatedAt)}` : "";
+  const date = ` ${item.classTask?.delivery ? roundLabel(item.classTask.delivery) : ""} ${item.updatedAt} ${formatTime(item.updatedAt)}`;
   return `${item.courseTitle} ${item.assignmentTitle} ${item.classTask?.className ?? ""} ${status}${history}${date}`.toLocaleLowerCase();
 }
 
@@ -317,10 +317,10 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       try {
         const api = workflowApiV2;
         let failed = false;
-        const receipts = browserWorkflow || coursePreviewEnabled ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
-          .then(result=>result.receipts).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
-        const rows = browserWorkflow || coursePreviewEnabled ? classRequest<{deliveries:StudentDelivery[]}>("mine")
-          .then(result=>result.deliveries).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
+        const receipts = classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
+          .then(result=>result.receipts).catch(()=>{failed=true;return [];});
+        const rows = classRequest<{deliveries:StudentDelivery[]}>("mine")
+          .then(result=>result.deliveries).catch(()=>{failed=true;return [];});
         const works = browserWorkflow && api instanceof BrowserWorkflowApi
           ? receipts.then(items => api.portfolioWorkflows(receiptWorkflowSummaries(items))) : loadAllWorkflows();
         const links = browserWorkflow ? readAccountData<TaskLinks>(userId, "practice-links") : undefined;
@@ -339,7 +339,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       }
     }
     void loadPortfolio();
-    const stop = browserWorkflow || coursePreviewEnabled ? observeClasswork(() => void loadPortfolio()) : undefined;
+    const stop = observeClasswork(() => void loadPortfolio());
     return () => { active = false; stop?.(); };
   }, [retry, learnerStateService, userId]);
 
@@ -354,7 +354,14 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       if (!origin) return;
       const target = Array.from(library.current?.querySelectorAll<HTMLElement>("[data-works-focus]") ?? [])
         .find(element => element.dataset.worksFocus === origin.control);
-      if (target?.getClientRects().length) target.focus({ preventScroll: true });
+      if (target?.getClientRects().length) {
+        target.focus({ preventScroll: true });
+        const card = target.closest<HTMLElement>(".ef-works-card") ?? target;
+        const rect = card.getBoundingClientRect();
+        if (rect.top<0 || rect.bottom>window.innerHeight) {
+          (rect.height>window.innerHeight ? target : card).scrollIntoView({block:"nearest",behavior:"instant"});
+        }
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [loading, syncing, scrollKey, origin]);
@@ -418,7 +425,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const workflowCount = workflows?.length ?? 0;
   const practiceCount = practice?.length ?? 0;
   const scopedWorkflows = (workflows ?? []).filter(item => scope === "all" || (scope === "course" ? Boolean(item.sourceTemplateId || item.sourceName) : !item.sourceTemplateId && !item.sourceName));
-  const filteredWorkflows = scopedWorkflows.filter(item => `${item.name} ${item.description} ${item.sourceName ?? ""}`.toLocaleLowerCase().includes(searchText));
+  const filteredWorkflows = scopedWorkflows.filter(item => `${item.name} ${item.description} ${workflowSource(item)} ${workflowStatus(item).label} ${item.updatedAt} ${formatTime(item.updatedAt)}`.toLocaleLowerCase().includes(searchText));
   const courseFilter=tab==="practice"?params.get("course")??"":"";
   const options=courseGroups(practice??[]);
   const filteredPractice = (practice ?? []).filter(item => (!courseFilter || item.courseId===courseFilter) && portfolioSearchText(item).includes(searchText));
@@ -440,7 +447,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     <header className="ef-works-head">
       <div className="ef-works-copy">
         <nav className="ef-works-crumb" aria-label="面包屑"><Link to="/">首页</Link><span aria-hidden="true">/</span><b>作品</b><span aria-hidden="true">/</span><span>总览</span></nav>
-        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${classroomError ? "已读取 " : ""}${totalCount} 项作品`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !workflows ? "…" : `${workflowCount} 个工作流`}</span><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 项任务`}</span></>}</p></div>
+        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${workflowCount} 个工作流`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 项任务`}</span></>}</p></div>
       </div>
       <div className="ef-works-actions">
         <TextField className="ef-works-search" data-works-focus="search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder={gallery?"搜索模板名称或说明":"搜索作品、课程、状态或日期"} maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
@@ -475,12 +482,12 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
         <section className="ef-works-grid" aria-label="我的作品列表">
           {visible.map(entry => entry.kind === "workflow"
             ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onHistory={()=>{setMenu(null);showRuns(entry.item)}} onOpen={event => openWorkflow(entry.item, event.currentTarget)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
-            : <PracticeCard returnTo={returnTo} key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={() => rememberPosition(scrollKey)} onOpen={event => openPractice(entry.item, event.currentTarget)} />)}
+            : <PracticeCard returnTo={returnTo} key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={event => rememberPosition(scrollKey,event.currentTarget)} onOpen={event => openPractice(entry.item, event.currentTarget)} />)}
         </section>
         <nav className="ef-works-pagination" aria-label="作品分页">
           <label>每页 <select aria-label="每页数量" value={pageSize} onChange={event => change("size", event.target.value)}><option value="12">12 条</option><option value="24">24 条</option></select></label>
           <span>共 {filtered.length} 项 · 第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} 项</span>
-          <div className="ef-works-pager"><Button size="32" variant="secondary" disabled={page <= 1} onClick={() => change("page", String(page - 1))}>上一页</Button><span>第 {page} / {pages} 页</span><Button size="32" variant="secondary" disabled={page >= pages} onClick={() => change("page", String(page + 1))}>下一页</Button></div>
+          {pages>1 && <div className="ef-works-pager"><Button size="32" variant="secondary" disabled={page <= 1} onClick={() => change("page", String(page - 1))}>上一页</Button><span>第 {page} / {pages} 页</span><Button size="32" variant="secondary" disabled={page >= pages} onClick={() => change("page", String(page + 1))}>下一页</Button></div>}
         </nav>
       </> : classroomError && tab!=="workflow" ? null : <section className="ef-works-state">
         <FolderOpen size={30} aria-hidden="true" />
@@ -620,50 +627,53 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
   </article>;
 }
 
-function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;item: PortfolioTask; onOpen: MouseEventHandler<HTMLButtonElement>; onReceipt: () => void }) {
+function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;item: PortfolioTask; onOpen: MouseEventHandler<HTMLButtonElement>; onReceipt: MouseEventHandler<HTMLAnchorElement> }) {
   const task = item.classTask;
   const target = JSON.stringify([item.courseId, item.courseRevision, item.assignmentId, item.attemptId,
     item.withdrawnAttemptId, task?.classId, task?.revision, task?.deliveryId, task?.receiptId]);
   const status = portfolioStatus(item);
   const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实践"} : practiceContentSummary(item);
-  const thumbnailAttempt = practiceAttemptThumbnail(item);
-  const thumbnailTime = formatTime(item.submittedAt ?? item.updatedAt);
-  const meta = item.classTask ? {copy:item.courseTitle, tail:item.classTask.className} : practiceMetaParts(item);
-  return <article className="ef-works-card">
-    <button type="button" className="ef-works-thumb ef-works-thumb--code" data-works-focus={`task-thumb:${target}`} onClick={onOpen} aria-label={`打开任务 ${item.assignmentTitle}`}>
-      <span className="ef-works-kind">任务</span>
-      <span className="ef-works-practice">
-        <span className="ef-works-practice-icon" aria-hidden="true"><Icon size={18} /></span>
-        <span className="ef-works-practice-copy">
-          {summary ? <strong title={summary}>{summary}</strong> : null}
-          {item.classTask?.delivery ? <small>{roundLabel(item.classTask.delivery)}{item.classTask.due ? " · 历史待补交 "+item.classTask.due : ""}</small> : <small>{item.classTask?.receiptId && "历史回执 · "}{summary ? `${thumbnailAttempt} · ${thumbnailTime}` : thumbnailAttempt}</small>}
-        </span>
+  const meta = task ? {copy:item.courseTitle, tail:""} : practiceMetaParts(item);
+  const action = task && !task.delivery ? "查看回执" : item.status==="needs_revision" ? "查看修改要求"
+    : item.status==="submitted" || item.status==="accepted" || item.attemptId ? "查看提交"
+    : task?.delivery ? "查看任务" : "打开任务";
+  const revision=task?.delivery ? roundLabel(task.delivery) : task ? "历史回执 · 题面 v"+task.revision : practiceAttemptThumbnail(item);
+  return <article className="ef-works-card ef-works-task">
+    <button type="button" className="ef-works-card-main" data-works-focus={`task-title:${target}`} onClick={onOpen}>
+      <span className="ef-works-task-top">
+        <span className="ef-works-practice-icon" aria-hidden="true"><Icon size={17} /></span>
+        <span>{task?.className || summary || "实践任务"}</span>
+        <Pill tone={status.tone} dot>{status.label}</Pill>
+      </span>
+      <span className="ef-works-title" role="heading" aria-level={2}>{item.assignmentTitle}</span>
+      <span className="ef-works-task-context">{[meta.copy,meta.tail].filter(Boolean).join(" · ")}</span>
+      <span className="ef-works-task-context">{task && summary+" · "}{revision}{task?.due ? " · 历史待补交 "+task.due : ""}</span>
+      <span className="ef-works-foot">
+        <strong>{action}<ArrowRight size={14} aria-hidden/></strong>
+        <time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time>
       </span>
     </button>
-    <button type="button" className="ef-works-card-main" data-works-focus={`task-title:${target}`} onClick={onOpen}>
-      <span className="ef-works-title" role="heading" aria-level={2} data-qualified={task?.delivery?.choiceLabel ? true : undefined} title={item.assignmentTitle}>{item.assignmentTitle}</span>
-      <span className="ef-works-meta" title={`${meta.copy} · ${meta.tail}`}><span className="ef-works-meta-copy">{meta.copy} · </span><span className="ef-works-meta-tail">{meta.tail}</span></span>
-      <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
-    </button>
+    <footer className="ef-works-relations">
     {coursePreviewEnabled && positionLinks(item.positions,task?
       {deliveryId:task.deliveryId,taskId:item.assignmentId,receiptId:task.receiptId}:
       {courseId:item.courseId,taskId:item.assignmentId,attemptId:item.attemptId,edition:item.courseRevision})
-      .map(link=><Link className="ef-works-receipt" key={link.to} to={link.to} state={{returnTo}} onClick={onReceipt}>
+      .map(link=><Link className="ef-works-receipt" data-works-focus={`position:${target}:${link.to}`} key={link.to} to={link.to} state={{returnTo}} onClick={onReceipt}>
         {link.label}</Link>)}
-    {coursePreviewEnabled && <Link className="ef-works-receipt" to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
-      state={{returnTo}} onClick={onReceipt}>交件与评价记录</Link>}
-    {!task && item.withdrawnAttemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
+    <Link className="ef-works-receipt" data-works-focus={`history:${target}`} to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
+      state={{returnTo}} onClick={onReceipt}><History size={14} aria-hidden/>提交记录</Link>
+    {!task && item.withdrawnAttemptId && coursePreviewEnabled && <Link className="ef-works-receipt" data-works-focus={`withdrawn:${target}`}
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId,attemptId:item.withdrawnAttemptId})}
       state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 打开回执</Link>}
-    {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
+    {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt" data-works-focus={`current:${target}`}
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId})}
       state={{returnTo}} onClick={onReceipt}>进入当前任务</Link>}
     {task?.delivery && task.receiptId && (
-      <Link className="ef-works-receipt" to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
+      <Link className="ef-works-receipt" data-works-focus={`receipt:${target}`} to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
         aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}打开回执`}>
         {task.withdrawnAt ? "上次提交已撤回 · " : ""}打开回执
       </Link>
     )}
+    </footer>
   </article>;
 }
 

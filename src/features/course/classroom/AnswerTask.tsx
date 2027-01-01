@@ -224,6 +224,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       {!editable ? <section className="cw-writing-side">
         <h2>{latest?"我的提交":"提交要求"}</h2>
         {expected && <p>{expected}</p>}
+        {d.blocked && <PracticeBlock delivery={d} back={close}/>}
         {receipts}
       </section> : !d.started || opening ? <section className="cw-writing-side cw-before-start">
         <PenLine size={28} aria-hidden/>
@@ -280,7 +281,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       <h1>{task.title}</h1>
       <TaskRound compact delivery={d} hideStatus={!!latest}/>
     </div>
-    <PracticeBlock delivery={d}/>
+    {editable && <PracticeBlock delivery={d} back={close}/>}
     {latest && <section className="cw-card cw-answer-result" aria-label="当前回执">
       <h2>{statusText(latest.status)}</h2>
       {latest.feedback && <p className="cw-answer-text">教师评语 · {latest.feedback}</p>}

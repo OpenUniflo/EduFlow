@@ -537,7 +537,7 @@ export function AssessedTask({
           <h2>{task.title}</h2>
           <TaskRound delivery={d}/>
           {message}
-          <PracticeBlock className="rf-warn" delivery={d}/>
+          <PracticeBlock className="rf-warn" delivery={d} back={close}/>
           <PracticeOutputs owner={owner} d={d} runs={recent} workflowId={wid} linked={linked} onSelect={async(input,item,body)=>{
             if(body.type==="workflow"){
               const opened=await openOutputWorkflow(d,item.id,body);

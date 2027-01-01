@@ -239,10 +239,12 @@
   transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
-.ef-works-card:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--brand) 34%, var(--line-strong));
-  box-shadow: var(--sh-2);
+@media (hover: hover) and (pointer: fine) {
+  .ef-works-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--brand) 34%, var(--line-strong));
+    box-shadow: var(--sh-2);
+  }
 }
 
 .ef-works-thumb {
@@ -587,14 +589,6 @@ button.ef-works-thumb {
   line-height: var(--lh-12);
 }
 
-.ef-works-receipt {
-  align-self: flex-start;
-  padding: var(--sp-8) var(--sp-12);
-  color: var(--brand-ink);
-  font-size: var(--fs-12);
-  text-decoration: underline;
-}
-
 .ef-works-foot {
   display: flex;
   align-items: center;
@@ -615,57 +609,75 @@ button.ef-works-thumb {
   white-space: nowrap;
 }
 
-.ef-works-practice {
-  position: absolute;
-  z-index: 2;
-  top: 52px;
-  right: var(--sp-16);
-  bottom: var(--sp-12);
-  left: var(--sp-16);
+.ef-works-task .ef-works-card-main {
+  gap: var(--sp-8);
+  padding: var(--sp-16);
+  overflow-wrap: anywhere;
+  border-radius: var(--r-16);
+}
+
+.ef-works-task-top, .ef-works-task .ef-works-foot strong, .ef-works-receipt {
   display: flex;
   align-items: center;
-  gap: var(--sp-12);
-  overflow: hidden;
+  gap: var(--sp-8);
+  font-size: var(--fs-13);
+  color: var(--brand-ink);
 }
+
+.ef-works-task-top {
+  color: var(--ink-2);
+  margin-bottom: var(--sp-8);
+}
+
+.ef-works-task-top > :last-child { margin-inline-start: auto; flex: none; }
 
 .ef-works-practice-icon {
   display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: var(--ctl-32);
+  height: var(--ctl-32);
+  flex: none;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--surface) 22%, transparent);
   border-radius: var(--r-8);
-  background: color-mix(in srgb, var(--surface) 8%, transparent);
-  color: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
 }
 
-.ef-works-practice-copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-4);
+.ef-works-task .ef-works-title {
+  font-size: var(--fs-16);
+  line-height: 1.45;
+  white-space: normal;
 }
 
-.ef-works-practice-copy strong {
-  display: block;
-  overflow: hidden;
-  color: color-mix(in srgb, var(--surface) 96%, transparent);
+.ef-works-task-context {
+  color: var(--ink-2);
   font-size: var(--fs-13);
-  line-height: var(--lh-13);
-  font-weight: var(--fw-600);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.5;
 }
 
-.ef-works-practice-copy small {
-  display: block;
-  overflow: hidden;
-  color: color-mix(in srgb, var(--surface) 66%, transparent);
-  font-size: var(--fs-12);
-  line-height: var(--lh-12);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ef-works-task .ef-works-foot {
+  margin-top: auto;
+  padding-top: var(--sp-12);
+  flex-wrap: wrap;
+}
+
+.ef-works-task .ef-works-relations {
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-8);
+}
+
+.ef-works-receipt {
+  min-height: var(--ctl-32);
+  padding: var(--sp-4) var(--sp-8);
+  border-radius: var(--r-8);
+  color: var(--ink-2);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.ef-works-receipt:is(:hover,:focus-visible) {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
 }
 
 .ef-works-pagination {
@@ -817,7 +829,7 @@ button.ef-works-thumb {
   .ef-works-page { padding: var(--sp-16); }
   .ef-works-grid { grid-template-columns: 1fr; }
   .ef-works-actions { width: 100%; padding-top: 0; }
-  .ef-works-search { flex: 1; width: auto; }
+  .ef-works-search { flex: 1 1 100%; width: 100%; min-width: 0; }
   .ef-works-title-row { gap: var(--sp-8); }
   .ef-works-pager { margin-left: 0; }
 }
@@ -848,7 +860,7 @@ button.ef-works-thumb {
   text-align: left;
 }
 
-.ef-works-relations:hover {
+button.ef-works-relations:hover {
   background: var(--brand-soft);
   color: var(--brand-ink);
 }
@@ -1154,11 +1166,11 @@ button.ef-works-thumb {
 
 @media (max-width: 900px) {
   .ef-works-page { padding-bottom: var(--ef-assistant-safe-bottom); }
+  .ef-works-card { scroll-margin-block-end: var(--ef-assistant-safe-bottom); }
+  .ef-works-pager { flex-wrap: wrap; }
   .ef-works-pagination {
-    position: sticky;
-    bottom: var(--ef-mobile-nav-clearance);
-    z-index: 3;
-    padding: var(--sp-8) var(--ef-assistant-safe-right) var(--sp-8) var(--sp-12);
+    padding: var(--sp-12);
+    gap: var(--sp-8);
     border-radius: var(--r-16);
     background: var(--surface);
     box-shadow: var(--sh-1);

@@ -79,11 +79,13 @@ export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simul
     }
     return ()=>{live=false;};
   },[release,inspect,task.workflowTemplateId]);
-  if (task.mode==="instruction") return <main className="cw-page"><article className="cw-answer">
-    <button onClick={close}>返回</button>
-    <p>{task.courseTitle} · {frozen?.className} · 只读预览 {initialRelease && "v"+initialRelease}</p>
-    {version}<h1>{task.title}</h1><section className="cw-card"><TaskBrief task={task}/></section>
-    <SimulationAnswer simulation={simulation} change={change}/>
+  if (task.mode==="instruction") return <main className="cw-page cw-answer-page"><article className="cw-answer">
+    <header><button onClick={close}>返回</button><span>{task.courseTitle}</span>{version}</header>
+    <div className="cw-desk-heading"><h1>{task.title}</h1></div>
+    <div className="cw-desk">
+      <section className="cw-reading"><h2>任务说明</h2><TaskBrief task={task} selfCheck/></section>
+      <section className="cw-writing-side"><SimulationAnswer simulation={simulation} change={change}/></section>
+    </div>
   </article></main>;
   if ((task.guidance??task.rubric)) return <AssessedPreview work={work} key={release??"draft"} task={task} close={close} initialRelease={fromQueue?initialRelease:undefined}
    edition={version}/>

@@ -22,6 +22,8 @@ it("uses visible teaching order, never flag order, point count or the number of 
   expect(view.cards.get("two")?.title).toBe("Task two");
   expect(view.links).toEqual([]);
   expect(relationView(map,undefined,plan).cards.size).toBe(0);
+  expect(relationView(map,undefined).available).toBe(false);
+  expect(relationView(map,new Map()).available).toBe(true);
 });
 
 it("ignores declared outputs, saved uses and prerequisites, including when both endpoints are marked",()=>{
@@ -53,4 +55,14 @@ it("removes unmarked and unavailable endpoints and never leaks their labels or t
   removed.delete("two");
   expect(relationView(map,removed,plan).links).toEqual([plan[2]]);
   expect(relationView(map,marks,plan).links).toEqual(plan);
+});
+
+it("shows the same connected chain from either end and the middle, preserving full layout slots",()=>{
+  const full=relationView(map,marks,plan);
+  for(const chain of ["one","two","last"]){
+    const view=relationView(map,marks,plan,{chain});
+    expect(view.links).toEqual(plan);
+    expect(view.visible).toEqual(new Set(["one","two","last"]));
+    expect(view.structure).toBe(full.structure);
+  }
 });

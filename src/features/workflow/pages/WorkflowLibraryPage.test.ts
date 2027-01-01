@@ -66,6 +66,16 @@ describe("class task cards in Works", () => {
   });
 });
 
+it("matches the visible date and status on a non-class submission",()=>{
+  const [item]=classPortfolioItems([receipt()]);
+  const time=new Date(item.updatedAt);
+  const visible=[time.getMonth()+1,time.getDate()].map(n=>String(n).padStart(2,"0")).join("-")+" "+
+    [time.getHours(),time.getMinutes()].map(n=>String(n).padStart(2,"0")).join(":");
+  const search=portfolioSearchText({...item,classTask:undefined});
+  expect(search).toContain(visible);
+  expect(search).toContain("已通过");
+});
+
 describe("issued classroom tasks",()=>{
   const row = {classId:base.classId,courseId:base.courseId,taskId:base.taskId,className:base.className,title:base.title,courseTitle:base.course,
     revision:5,started:false,latest:null,publishedAt:base.time,id:"current",roundNumber:2};

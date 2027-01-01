@@ -1,3 +1,4 @@
+import {waitLabel} from "@/shared/learning/courseFrontier";
 import { useAssistantRegistration } from "@/features/assistant/AssistantSurfaceContext";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { fallbackAssistantContext } from "@/features/assistant/presentationContext";
@@ -290,9 +291,17 @@ export function StudentCourse({ session }: { session: MockSession }) {
     ...(data.blocked ?? []).map(id => [id, "prerequisite"] as const),
   ]);
   const prerequisiteBlocked=!!point && (waits[point.id]==="prerequisite" || data.blocked?.includes(point.id));
+  if(prerequisiteBlocked && point && taskStates){
+    for(const task of point.tasks)if(taskStates.has(task.id) && !byTask.get(task.id)?.[0]?.latest)
+      taskStates.set(task.id,waitLabel.prerequisite);
+  }
   const authorizedMap=data.map;
   function inspectPoint(id?: string,place?:ChapterLocation,milestone?:string) {
     const next = new URLSearchParams(relationLayer.params);
+    if(showProgress && id && !milestone){
+      next.delete("connections");
+      next.delete("chain");
+    }
     selectPlacement(next,authorizedMap,id,place,milestone);
     next.delete("focus");
     next.delete("station");
@@ -304,6 +313,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const active = scoped.find(row => row.id === requested);
   const resume=lastVisit?.scope===scope && !activeId && !originalReceipt && !checking
     ? scoped.find(row=>row.id===lastVisit.id && row.revision===here.revision):undefined;
+  const resumeRestricted=resume && data.map.chapters.some(ch=>ch.nodes.some(node=>
+    (waits[node.id]==="prerequisite" || data.blocked?.includes(node.id)) && node.tasks.some(t=>t.id===resume.taskId)));
   const advice=params.has("nextRound");
   const same=!!grant && grant.id===deliveryId && grant.revision===grantedRevision && !!active &&
     byId.get(active.taskId)?.deliveryId===active.id && sameClassTarget(params,grant,active);
@@ -405,7 +416,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
-              progressView={showProgress?{relations,trace:relationLayer.trace}:undefined}
+              progressView={showProgress?{relations,trace:relationLayer.trace,restricted:prerequisiteBlocked}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               independent={independent} taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
@@ -444,7 +455,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               <div className="cw-header-actions cw-class-actions">
                 {resume && <Button size="32" className="cw-resume-task" title={resume.title}
                   onClick={()=>openDelivery(resume.id,lastVisit?.search)}>
-                  {resume.latest && resume.latest.status!=="needs_revision"?"查看作业":resume.started?"继续作答":"返回任务"}
+                  {resume.latest && resume.latest.status!=="needs_revision"?"查看作业":resume.started && !resumeRestricted?"继续作答":"返回任务"}
                 </Button>}
                 <label className="cw-class-version">
                   <span>课程版本</span>

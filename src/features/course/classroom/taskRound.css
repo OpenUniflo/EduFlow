@@ -222,3 +222,39 @@ dialog.cw-publish-dialog .cw-issue-choice select { width: auto; max-width: 100%;
     align-items: start;
   }
 }
+
+.cw-publish-dialog .cw-recipients { min-width: 0; margin-inline: 0; }
+.cw-publish-dialog .cw-recipients > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: var(--sp-4);
+  max-height: min(28dvh, 200px);
+  overflow-y: auto;
+  margin-top: var(--sp-8);
+}
+.cw-publish-dialog .cw-recipients label.cw-class-choice {
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-8);
+  border-radius: var(--r-8);
+  overflow-wrap: anywhere;
+}
+.cw-recipients .cw-class-choice:has(:checked) { background: var(--brand-soft); color: var(--brand-ink); }
+.cw-recipients .cw-class-choice input { flex: none; accent-color: var(--brand); }
+
+.cw-rehearsal {
+  display: grid;
+  gap: 12px;
+  max-height: 48dvh;
+  overflow-y: auto;
+  padding: 4px;
+}
+.cw-rehearsal label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.cw-rehearsal select { width: auto; max-width: 100%; }

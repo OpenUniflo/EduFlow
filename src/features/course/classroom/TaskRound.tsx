@@ -113,7 +113,7 @@ export function TaskRound({ delivery: d, hideStatus, compact }: { delivery: Prac
         </label>
       )}
       {(!compact || items.length > 1) && <span>题面 v{d.revision}</span>}
-      {!hideStatus && <strong>{studentTaskStatus(active)}</strong>}
+      {!hideStatus && <strong>{d.blocked ? "暂不可作答" : studentTaskStatus(active)}</strong>}
       {old ? (
         <button type="button" onClick={() => ctx.open(current.id)}>
           返回当前轮次

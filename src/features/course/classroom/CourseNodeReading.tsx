@@ -55,7 +55,7 @@ export function CourseNodeReading({
   independent?: Pick<ReadonlySet<string>, "has">;
   tasksOnly?: boolean;
   milestones?:ReadonlyMap<string,unknown>;
-  progressView?:Omit<ComponentProps<typeof TaskChain>,"id">;
+  progressView?:Omit<ComponentProps<typeof TaskChain>,"id"> & {restricted?:boolean};
   progress?: string;
   notices?:ReactNode;
   activities?:ReactNode;
@@ -72,6 +72,7 @@ export function CourseNodeReading({
   );
   const tasks=progressView ? node.tasks.filter(t=>progressView.relations.visible.has(t.id) &&
     (!progressView.relations.selected || progressView.relations.selected===t.id)) : node.tasks;
+  const milestone=progressView && tasks.length===1 ? progressView.relations.cards.get(tasks[0].id) : undefined;
   const linked=linkedPractices(map,node).filter(task=>!taskStates || taskStates.has(task.id));
   const related = map.chapters
     .flatMap((c) => c.nodes)
@@ -80,11 +81,12 @@ export function CourseNodeReading({
     <article className="course-reading">
       <div className="cr-eyebrow">
         <BookOpen size={15} />第 {chapter + 1} 章 ·{" "}
-        {coursePositionLabel(map.chapters[chapter]?.title, lessonTitle === node.title ? undefined : lessonTitle)}
+        {coursePositionLabel(map.chapters[chapter]?.title, lessonTitle === node.title ? undefined : lessonTitle, milestone ? node.title : undefined)}
       </div>
-      <h2>{node.title}</h2>
+      <h2>{milestone?.title ?? node.title}</h2>
       {progressView ? <small>{tasks.length?null:"这个学习点没有已标记的实践任务"}</small> :
-        <>{progress && <small>{progress}</small>}{notices}</>}
+        progress && <small>{progress}</small>}
+      {notices}
       {!tasksOnly && !progressView && (
         <>
           {node.content?.trim() && <section>
@@ -115,7 +117,7 @@ export function CourseNodeReading({
         </>
       )}
       {tasks.length > 0 && <section>
-        <h3>{progressView?"里程碑":practiceLabel} · {tasks.length}</h3>
+        {!milestone && <h3>{progressView?"里程碑":practiceLabel} · {tasks.length}</h3>}
         {tasks.map((t) => (
           <Fragment key={t.id}>
           <button
@@ -125,7 +127,7 @@ export function CourseNodeReading({
           >
             {milestones?.has(t.id) ? <Flag className="cw-point-flag" size={16} aria-label="里程碑" role="img"/> : <Workflow size={16} />}
             <span>
-              {taskTitles?.get(t.id) ?? t.title}
+              {milestone && "打开任务 · "}{taskTitles?.get(t.id) ?? t.title}
               {!independent?.has(t.id) && t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
               {taskStates ? " · " + (taskStates.get(t.id) ?? "尚未布置") : ""}
             </span>
@@ -142,7 +144,7 @@ export function CourseNodeReading({
         </button>)}
       </section>}
       {!progressView && previousTasks}
-      {!tasksOnly && !progressView && related.length > 0 && (
+      {!tasksOnly && (!progressView || progressView.restricted) && related.length > 0 && (
         <section>
           <h3>前置{pointLabel}</h3>
           {related.map((n) => (

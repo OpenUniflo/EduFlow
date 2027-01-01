@@ -5,7 +5,8 @@ import {courseStops} from "./courseStops";
 import {courseStatusLabel, type CourseWait} from "@/shared/learning/courseFrontier";
 import { practiceLabel, pointLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
-import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import {useCourseNavigation} from "../pages/useCourseNavigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { CoursePageHeader } from "../pages/CoursePageHeader";
 import "../pages/coursePage.css";
 import "./classCourseScene.css";
@@ -13,6 +14,7 @@ import {
   lazy,
   Suspense,
   useRef,
+  useId,
   useEffect,
   useLayoutEffect,
   useState,
@@ -119,6 +121,7 @@ export function ClassCourseCanvas({
   const navigate = useNavigate();
   const learner = studentView || !!practicePlan;
   const pointsOnly=!practicePlan;
+  const panelId=useId();
   const route=courseStops(map,learned,edit?"design":learner?"learner":"preview",taskStates,learning,true,optional,waits);
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -138,8 +141,8 @@ export function ClassCourseCanvas({
     restoreFocus.current = false;
     (collapsed ? reopenButton : collapseButton).current?.focus({ preventScroll: true });
   }, [collapsed]);
-  const [params, setParams] = useSearchParams();
-  const location = useLocation();
+  const [currentParams] = useSearchParams();
+  const [params, setParams] = useCourseNavigation(currentParams);
   const view = courseViewState(
     params,
     !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
@@ -176,7 +179,7 @@ export function ClassCourseCanvas({
     )
       memory.scroll = undefined;
     if (view === "route") memory.routeAnchor = focus;
-    setParams(nextParams, { state: location.state });
+    setParams(nextParams);
   }
   useEffect(() => {
     if (!opened) return;
@@ -272,7 +275,8 @@ export function ClassCourseCanvas({
             currentChapter: null,
           }}
           authenticated={signedIn}
-          taskProgress={!edit}
+          taskProgress={!edit} practiceOnly={!!practicePlan} panelId={panelId}
+          milestones={progress ? {count:milestones?.available ? milestones.visible.size : undefined} : undefined}
           courseStatus={status}
           receiptCounts={receiptCounts}
           designStatus={designStatus}
@@ -321,6 +325,7 @@ export function ClassCourseCanvas({
         />
       </div>
       <div
+        id={panelId} role="tabpanel" aria-labelledby={panelId+"-"+view}
         className="cw-map-stage"
         data-detail={view === "tree" && opened && !collapsed}
       >

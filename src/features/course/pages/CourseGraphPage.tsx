@@ -4,7 +4,7 @@ import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset} from "../requiredMicro";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useId, useEffect, useMemo, useRef, useState } from "react";
 import { Link,useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { canDesignCourse } from "@/features/auth/capabilities";
@@ -13,6 +13,7 @@ import type { MicroLearningProvider } from "@/features/learning/micro/microLearn
 import type { CourseDesignAssistantProvider } from "@/features/course/courseDesignAssistant";
 import { courseSceneKey, readCourseEnterSnapshot } from "../immersive/courseTransition";
 import { CourseLearnerRoutePage } from "./CourseLearnerRoutePage";
+import {useCourseNavigation} from "./useCourseNavigation";
 import { CoursePageHeader } from "./CoursePageHeader";
 import { buildCourseHeaderModel } from "./courseHeaderModel";
 import { courseViewFromSearch, courseViewSearch, resolveCourseEntry, type CourseView } from "./courseEntry";
@@ -110,15 +111,17 @@ export function CourseGraphPage(props:CourseGraphPageProps){
 
 // Authoring and the flag-off renderer retain their own presentation controls.
 function LegacyCoursePage(props: CourseGraphPageProps) {
+  const panelId=useId();
   const { courseId = "", chapterId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [currentParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useCourseNavigation(currentParams);
   const [headerRevision, setHeaderRevision] = useState(0);
   useEffect(() => applicationServices.userKnowledgeRepository.subscribe(() => setHeaderRevision((value) => value + 1)), []);
   const designRoute = searchParams.get("experience") === "design";
   const design = designRoute && canDesignCourse(props.session);
-  const view = courseViewFromSearch(location.search);
+  const view = courseViewFromSearch(searchParams.toString());
   const entry = useMemo(() => resolveCourseEntry(location.state, courseId), [courseId, location.state]);
   const runtime = applicationServices.courseRepository.getCourse(courseId);
   const scopeUser=coursePreviewEnabled && !design ? props.session?.userId : undefined;
@@ -142,7 +145,7 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
   }
   const changeView = (next: CourseView) => {
     if (next === view) return;
-    const query=courseViewSearch(location.search, next);
+    const query=courseViewSearch(searchParams.toString(), next);
     const target=anchor.current;
     if(target?.courseId===courseId){
       query.set("anchor",target.node);
@@ -150,7 +153,7 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
       else query.delete("station");
     }
     query.delete("focus");
-    setSearchParams(query, {state:location.state});
+    setSearchParams(query);
   };
 
   if (design) {
@@ -171,7 +174,7 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
       <div className="ef-course-page-header-region">
         <CoursePageHeader
           courseTitle={runtime.course.courseType === "personal" ? runtime.course.subtitle || runtime.course.title : runtime.course.title}
-          model={headerModel}
+          panelId={panelId} model={headerModel}
           taskProgress={Boolean(coursePoints)}
           authenticated={Boolean(props.session)}
           view={view}
@@ -180,7 +183,7 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
           onViewChange={changeView}
         />
       </div>
-      <div className={`ef-course-page-body is-${view}`}>
+      <div id={panelId} role="tabpanel" aria-labelledby={panelId+"-"+view} className={`ef-course-page-body is-${view}`}>
         {view === "tree" ? (
           <Suspense fallback={<CourseRouteLoading sceneKey={isCourseVisibleToViewer(runtime.course,props.session?.userId)
             ? courseSceneKey(props.session?.userId,courseId,runtime.revision) : undefined} />}>

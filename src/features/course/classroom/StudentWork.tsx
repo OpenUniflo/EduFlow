@@ -501,7 +501,7 @@ function TaskWorkspace({
                 }
                 linked.select(input,item,body);
               }}/>
-              <PracticeBlock delivery={d}/>
+              <PracticeBlock delivery={d} back={close}/>
               {promptId&&<WorkflowDialog title="启动输入" className="wf-run-dialog" onClose={()=>{if(!uploading)ask("")}}>
                 <div className="wf-schema-form">{fileInputs[task.cases.findIndex(c=>c.id===promptId)]}</div>
                 <div className="wf-dialog-actions"><button disabled={uploading} onClick={()=>ask("")}>取消</button>

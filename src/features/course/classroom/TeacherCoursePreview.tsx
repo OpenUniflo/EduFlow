@@ -4,7 +4,7 @@ import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import type {MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
 import {simulationActivities,type TeachingEdition,type TeachingPlan} from "./simulationActivities";
-import {linkedPractices,type ClassCourseMap} from "./courseMap";
+import {filterTeachingOrder,visiblePracticeLinks,linkedPractices,type ClassCourseMap} from "./courseMap";
 import {classPointLabel,pointTimeLabel} from "./courseRelease";
 import {initialScenario,simulateActivity,simulateReceipt} from "./simulationTimeline";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
@@ -19,8 +19,43 @@ import {SimulationOriginals} from "./SimulationOriginals";
 import {draftTask,simulateCourse,type SimulationFacts} from "./courseSimulation";
 import PracticePreview from "./PracticePreview";
 import {practicePosition} from "./TaskRound";
-import {privatePracticeLabel,usePracticePreview,withPrivatePlacements} from "./practicePreviewContext";
+import {type PrivateAnswer,privatePracticeLabel,usePracticePreview,withPrivatePlacements} from "./practicePreviewContext";
+import {useClassData} from "./client";
+import type {PracticeClass} from "./model";
+import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
+import {PracticeSetting} from "./PublishPanel";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
+
+// A rehearsal is local to one draft preview. It never creates a delivery.
+type Rehearsal={audience:string;name?:string;choices:Map<string,boolean|"closed">};
+const rehearsalKey=(audience:string,task:string)=>JSON.stringify([audience,task]);
+function RehearseIssue({current,tasks,apply,close}:{
+  current:Rehearsal;tasks:PreviewTask[];apply(next:Rehearsal):void;close():void;
+}){
+  const classes=useClassData<{classes:PracticeClass[]}>("classes",{});
+  const [audience,choose]=useState(current.audience || "self");
+  const [choices,setChoices]=useState(current.choices);
+  const group=classes.data?.classes.find(c=>"class:"+c.id===audience);
+  const titles=taskChoiceTitles(tasks);
+  return <PracticeConfirmDialog native kicker="学生视角" title="模拟发放"
+    description="只影响当前预览，不发放作业，也不修改已发布版本。切换方案会重置模拟进度和练习。"
+    cancelLabel="取消" confirmLabel="应用到预览" confirmDisabled={audience!=="self" && !group}
+    onCancel={close} onConfirm={()=>apply({audience,name:group?.name,choices})}>
+    <div className="cw-rehearsal">
+      <label>预览范围<select value={audience} onChange={e=>choose(e.target.value)}>
+        <option value="self">自学练习 · 全部免交</option>
+        {classes.data?.classes.map(c=><option key={c.id} value={"class:"+c.id}>{c.name}</option>)}
+      </select></label>
+      {classes.error && <p role="alert">{classes.error}<button onClick={classes.reload}>重试</button></p>}
+      {!classes.error && !classes.data && <small role="status">正在读取班级…</small>}
+      {group && tasks.map(t=>{
+        const k=rehearsalKey(audience,t.id);
+        return <PracticeSetting key={k} scope={titles.get(t.id)??t.title} title={group.name} allowClosed
+          value={choices.get(k)??true} change={value=>setChoices(prev=>new Map(prev).set(k,value))}/>;
+      })}
+    </div>
+  </PracticeConfirmDialog>;
+}
 
 export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version,tools,memory,back,className,milestones,links}:{
   snapshot:ClassCourseMap;runtime:CourseRuntimeData;paths:MicroLearningPath[];version:number;
@@ -35,16 +70,38 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   const id=runtime.course.id;
   const source=issued??plan;
   const pendingAllowed=!issued && !plan?.platform;
-  const tasks:PreviewTask[]=source?.tasks??[...new Set(snapshot.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>t.id))))].flatMap(key=>{
+  const authored:PreviewTask[]=source?.tasks??[...new Set(snapshot.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>t.id))))].flatMap(key=>{
     const task=draftTask(runtime,snapshot,key);
     return task?[task]:[];
   });
   const sample=usePracticePreview();
-  const independent=sample && source?.independent?.filter(t=>t.courseId===id && !tasks.some(a=>a.id===t.id)) || [];
+  const canRehearse=!sample && pendingAllowed && plan?.source!=="catalog" && authored.length>0;
+  const [config,configure]=useState<Rehearsal>({audience:"",choices:new Map()});
+  const [settings,showSettings]=useState(false);
+  const [notes,saveNotes]=useState(new Map<string,PrivateAnswer>());
+  const rehearsal=canRehearse && !!config.audience;
+  function reset(next?:Rehearsal){
+    configure(next??{audience:"",choices:new Map()});
+    set(initialScenario());
+    saveNotes(new Map());
+    showSettings(false);
+    if(next)setParams(panelParams(relationLayer.params),{replace:true});
+  }
+  const policy=(task:string)=>config.audience==="self"?false:config.choices.get(rehearsalKey(config.audience,task))??true;
+  const tasks=rehearsal?authored.filter(t=>policy(t.id)===true):authored;
+  const independent=rehearsal?authored.filter(t=>policy(t.id)===false):
+    sample && source?.independent?.filter(t=>t.courseId===id && !tasks.some(a=>a.id===t.id)) || [];
+  const formal=new Set(tasks.map(t=>t.id));
+  const scenario=rehearsal?{...snapshot,
+    teaching:snapshot.teaching && filterTeachingOrder(snapshot.teaching,formal),
+    chapters:snapshot.chapters.map(ch=>({...ch,nodes:ch.nodes.map(n=>({
+      ...visiblePracticeLinks(n,formal),tasks:n.tasks.filter(t=>formal.has(t.id))
+    }))}))
+  }:snapshot;
   const privateIds=new Set(independent.map(t=>t.id));
   const taskTitles=taskChoiceTitles([...tasks,...independent]);
   const activity=simulationActivities(snapshot,paths,source?.micro);
-  const {progress,map:issuedMap,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
+  const {progress,map:issuedMap,practice,taskStates,eligibility,canReview}=simulateCourse(scenario,tasks,id,version,activity,facts,source);
   const map=withPrivatePlacements(issuedMap,snapshot,privateIds);
   for(const taskId of privateIds)taskStates.set(taskId,privatePracticeLabel);
   const relations=relationView(map,milestones,links,{...relationLayer,states:taskStates});
@@ -83,13 +140,20 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   }
   function inspect(node?:string,task?:string,milestone?:boolean,place?:ChapterLocation){
     const next=panelParams(relationLayer.params);
-    selectPlacement(next,map,node,place,milestone?task:undefined);
+    if(showProgress && node && node!==key && !task && !milestone){
+      next.delete("connections");
+      next.delete("chain");
+    }
+    selectPlacement(next,map,node,place,milestone?task:showProgress && node===key?relationLayer.selected:undefined);
     if(task && !milestone)next.set("task",task);
     setParams(next,{replace:true});
   }
   const exercise=independent.find(t=>t.id===params.get("task") && available.some(item=>item.id===t.id));
-  if(exercise && selection.selected && !selection.missing)return <PracticePreview practice={{task:exercise}}
-    className={className??"学生视角"} close={()=>inspect(key)}
+  if(exercise && selection.selected && !selection.missing)return <PracticePreview key={exercise.id}
+    rehearsal={rehearsal} blocked={progress.blocked?.includes(key)?"请先完成前置学习。":undefined}
+    practice={rehearsal?{task:exercise,read:()=>notes.get(exercise.id),
+      save:value=>saveNotes(prev=>new Map(prev).set(exercise.id,value))}:{task:exercise}}
+    className={rehearsal?config.name:className??"学生视角"} close={()=>inspect(key)}
     position={practicePosition(selection.selected,point?.title)} />;
   if(task)return <TeacherTaskPreview key={JSON.stringify([task.id,frozen && facts.originals?.[frozen.releaseId]])} draft={task} initialRelease={issued?version:undefined}
     frozen={frozen?{id:frozen.releaseId,className:className??"班级",roundNumber:frozen.roundNumber}:undefined}
@@ -97,6 +161,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     picker={frozen && <SimulationOriginals task={frozen} targetTitle={taskTitles.get(frozen.id)} issues={issued?.issues} facts={facts} change={set}/>}
     simulation={eligibility(task)} change={status=>setPractice(task.id,status)} close={()=>inspect(key)}/>;
   return <main className="cw-page cw-course cw-class-course">
+    {canRehearse && settings && <RehearseIssue current={config} tasks={authored} apply={reset} close={()=>showSettings(false)}/>}
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"
       milestones={relations} progress={showProgress}
@@ -104,9 +169,11 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
       relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}
-      tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
+      tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}
+        {canRehearse && <button onClick={()=>showSettings(true)}>模拟发放{rehearsal && " · "+(config.name??"自学")}</button>}
+        <button onClick={()=>reset()}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles} independent={privateIds}
-        progressView={showProgress?{relations,trace:relationLayer.trace}:undefined}
+        progressView={showProgress?{relations,trace:relationLayer.trace,restricted:progress.waits?.[key]==="prerequisite" || progress.blocked?.includes(key)}:undefined}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={[classPointLabel(progress,key),
           pointTimeLabel(progress.times?.[key],step=>"模拟第 "+step+" 步")].filter(Boolean).join(" · ")}
         notices={<>
