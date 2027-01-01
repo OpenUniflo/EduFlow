@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { browserFirstRelease, browserRuntime, browserWorkflow } from "@/shared/browser/release";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
@@ -74,9 +75,12 @@ async function boot() {
       courses: coursePreviewEnabled, atlas: atlasEnabled, browserRuntime, device: browserFirstRelease,
       endpoint: import.meta.env.VITE_SUPABASE_URL
     }, pause);
+    const practicePreview = frontendDemo
+      ? (await import("@/app/preview/install")).installClassroomPreview()
+      : undefined;
     const { default: App } = await import("@/app/App");
     await waitForRelease();
-    const router = createBrowserRouter([{ path: "*", element: <App />, errorElement: <ApplicationErrorPage /> }]);
+    const router = createBrowserRouter([{ path: "*", element: <App practicePreview={practicePreview} />, errorElement: <ApplicationErrorPage /> }]);
     root.render(
       <React.StrictMode>
         <GlassDefs />

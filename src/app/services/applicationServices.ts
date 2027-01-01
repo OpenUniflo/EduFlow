@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { ReleaseFailure, releaseCache, waitForRelease } from "@/shared/api/releaseClient";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import { hydrateFeatures, type DeploymentFeatures } from "@/shared/browser/deploymentFeatures";
@@ -76,7 +77,7 @@ const learnerStateService = new ApiLearnerStateService(refreshLearnerState, brow
   },
 } : undefined);
 const courseAuthoringDraftRepository = new ApiCourseAuthoringDraftRepository();
-const homeMainlineConfigRepository: HomeMainlineConfigRepository = browserFirstRelease
+const homeMainlineConfigRepository: HomeMainlineConfigRepository = browserFirstRelease || frontendDemo
   ? { load: async () => EMPTY_HOME_MAINLINE_CONFIG, cached: () => EMPTY_HOME_MAINLINE_CONFIG }
   : new SupabaseHomeMainlineConfigRepository();
 const domainGovernanceRepository = new ApiDomainGovernanceRepository();
@@ -97,7 +98,7 @@ export const applicationServices: ApplicationServices = {
   preview: previewApplicationServices
 };
 
-function getBrowserNavigation(courseId: string): NavigationDecision {
+export function getBrowserNavigation(courseId: string): NavigationDecision {
   const runtime = courseRepository.getCourse(courseId);
   if (!runtime) throw new Error("课程尚未加载。");
   const graph = knowledgeRepository.getVisibleGraph(globalKnowledgeAccess);
@@ -161,6 +162,14 @@ async function loadBrowserPrivateCourses(userId: string) {
 
 type KnowledgeHydration = { features?: DeploymentFeatures; graph: KnowledgeGraph; governance: DomainGovernanceState; profile: { displayName: string; role: UserRole; capabilities: UserCapability[] } | null };
 
+type Profile = NonNullable<KnowledgeHydration["profile"]>;
+let sampleSession: ((account?: {userId:string; profile: Profile}) => void) | undefined;
+
+export function bindSampleSession(setAccount: NonNullable<typeof sampleSession>) {
+  if (!frontendDemo) throw Error("未开启前端演示。");
+  sampleSession = setAccount;
+}
+
 async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<typeof loadPublishedCatalog>>) {
   const session=learnerSession;
   const snapshot = browserFirstRelease ? publication ?? await loadPublishedCatalog() : undefined;
@@ -207,6 +216,13 @@ export async function hydrateApplicationServices(userId: string) {
   function assertSession(){
     if(session!==learnerSession) throw new Error("学习账号已切换。");
   }
+  if (frontendDemo) {
+    const profile = await apiRequest<Profile>("/api/knowledge?view=profile");
+    assertSession();
+    if (!sampleSession || !["teacher","student","admin"].includes(profile.role)) throw Error("请核对登录角色。");
+    const {role,capabilities}=profile;
+    sampleSession({userId,profile:{role,capabilities,displayName:role==="student"?"林同学":role==="teacher"?"陈老师":"管理员"}});
+  }
   const catalogProfile = await hydrateCatalog(userId);
   assertSession();
   if (browserFirstRelease) {
@@ -214,7 +230,6 @@ export async function hydrateApplicationServices(userId: string) {
     userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
     await learningProgressRepository.hydrateBrowserAccount(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id));
     assertSession();
-    type Profile = NonNullable<KnowledgeHydration["profile"]>;
     if (!navigator.onLine) {
       const cachedProfile = await readAccountData<Profile>(userId, releaseCache("browser-profile"));
       if (!cachedProfile) throw new Error("Reconnect once to load the account profile.");
@@ -312,6 +327,7 @@ export async function refreshLearnerState(userId: string) {
 /** Synchronously drops every user-scoped projection before another identity can hydrate. */
 export function resetAuthenticatedApplicationServices() {
   learnerSession=undefined;
+  sampleSession?.();
   browserAccount = undefined;
   privateCourseRead = undefined;
   forgetBrowserModelKey();

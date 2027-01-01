@@ -36,6 +36,10 @@ export default defineConfig(({ mode }) => {
     if (env[name]) process.env[name] = env[name];
   }
   const release = activeRelease(process.env);
+  if (env.VITE_EDUFLOW_FRONTEND_DEMO === "true" &&
+      (release.mode !== "preview" || release.storage !== "api" || !release.browserRuntime)) {
+    throw Error("前端演示版需要独立的完整 Preview 和浏览器运行环境。");
+  }
   return {
     define: {
       __EDUFLOW_RELEASE__: JSON.stringify(release),

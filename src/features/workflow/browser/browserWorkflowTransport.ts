@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { browserNetworkAddressSpace } from "@/shared/browser/networkAddressSpace";
 import { BrowserToolConnectionError } from "./browserToolConnectionError";
 
@@ -77,6 +78,7 @@ export function browserToolEndpoint(value: string) {
 }
 
 export async function browserWorkflowFetch(transport: BrowserTransport, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (frontendDemo) throw new Error("演示版不连接外部工具。");
   const request = new Request(input, init);
   const { url, addressSpace } = browserToolEndpoint(request.url);
   if (transport === "direct") {

@@ -559,3 +559,49 @@
 
 .ef-release-notice {position:fixed;z-index:90;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;padding:8px 14px;border:1px solid var(--line);border-radius:var(--r-12);box-shadow:var(--sh-2);background:var(--surface);color:var(--ink);font-size:var(--fs-14);}
 .ef-release-notice button {background:var(--brand-soft);color:var(--brand-ink);padding:4px 10px;border:0;border-radius:var(--r-8);cursor:pointer;}
+
+.ef-demo-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ef-demo-toggle .ef-ui-preview-badge {
+  gap: var(--sp-4);
+  padding-inline: var(--sp-4);
+}
+
+.ef-demo-dialog {
+  width: min(420px, calc(100vw - var(--sp-32)));
+  padding: var(--sp-24);
+  margin: auto;
+  border: 0;
+  border-radius: var(--r-24);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.ef-demo-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.ef-demo-dialog h2 {
+  font-size: var(--fs-20);
+}
+
+.ef-demo-dialog p {
+  margin-block: var(--sp-16);
+  font-size: var(--fs-14);
+  line-height: var(--lh-16);
+  color: var(--ink-2);
+}
+
+.ef-demo-dialog > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+}

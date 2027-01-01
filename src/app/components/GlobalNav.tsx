@@ -1,3 +1,5 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
+import { PreviewControl } from "../preview/PreviewControl";
 import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { useClassData } from "@/features/course/classroom/client";
 import { Bell, Blocks, Eye, GraduationCap, History, Home, LayoutGrid, LogIn, Network, Settings2, ShieldCheck, Users } from "lucide-react";
@@ -109,6 +111,7 @@ export function GlobalNav({ session, onLogout, onOpenResources }: { session?: Mo
           {getPrimaryNavigationItems(session).map((item) => <NavItem key={item.id} item={item} pending={item.id==="teaching"?assigned.data?.pending:0} />)}
         </div>
         <div className="ef-nav-spacer" />
+        {frontendDemo && session && <PreviewControl />}
         {session ? (
           <div className="ef-nav-me-wrap">
             <button

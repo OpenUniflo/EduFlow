@@ -1,3 +1,4 @@
+import { frontendDemo } from "./previewTransport";
 import { serviceFetch } from "./releaseClient";
 import { createClient } from "@supabase/supabase-js";
 
@@ -15,5 +16,11 @@ export const supabaseUrl = requiredClientEnv("VITE_SUPABASE_URL", import.meta.en
 export const supabaseClient = createClient(
   supabaseUrl,
   requiredClientEnv("VITE_SUPABASE_PUBLISHABLE_KEY", import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
-  { global: { fetch: serviceFetch } }
+  {
+    global: { fetch: serviceFetch },
+    ...(frontendDemo ? { auth: {
+      storageKey: "eduflow-demo-" + new URL(supabaseUrl).hostname,
+      detectSessionInUrl: false,
+    } } : {}),
+  }
 );

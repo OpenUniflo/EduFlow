@@ -1,4 +1,6 @@
-const databaseName = "eduflow-browser";
+import { frontendDemo } from "../api/previewTransport";
+
+const databaseName = frontendDemo ? "eduflow-preview-browser" : "eduflow-browser";
 const storeName = "records";
 let opening: Promise<IDBDatabase> | undefined;
 

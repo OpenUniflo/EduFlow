@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from "ai";
 import { browserNetworkAddressSpace } from "./networkAddressSpace";
@@ -18,6 +19,7 @@ export async function streamBrowserModel(options: {
   onText?: (text: string) => void;
   onToolResult?: (result: { id: string; name: string; input: unknown; output: unknown }) => void;
 }) {
+  if (frontendDemo) throw new Error("演示版不连接外部模型。");
   const endpoint = modelEndpoint(options.configuration.endpoint);
   const hostname = new URL(endpoint).hostname;
   const targetAddressSpace = browserNetworkAddressSpace(hostname);

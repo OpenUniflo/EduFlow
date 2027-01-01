@@ -1,3 +1,4 @@
+import { frontendDemo, isLoginRequest, previewResponse } from "./previewTransport";
 import { acceptsRelease, pairedApiPath, releaseHeader, releaseKey, releaseToken, type ReleaseContract } from "../releaseContract";
 
 declare const __EDUFLOW_RELEASE__: ReleaseContract;
@@ -21,13 +22,13 @@ export class ReleaseFailure extends Error {
 // Scope only replaceable projections and retry metadata. Same-contract upgrades
 // retain drafts and idempotency keys even if the deployed commit changes.
 export function releaseScope() {
-  return active && releaseKey(active);
+  return active && (frontendDemo ? "demo:" : "") + releaseKey(active);
 }
 
 /** A map toggle or model change cannot change the ownership of an attempt. */
 export function retryScope() {
   const r = active;
-  return r && [r.mode,r.target,r.rules,r.api,r.schema,r.storage].join(".");
+  return r && (frontendDemo ? "demo:" : "") + [r.mode,r.target,r.rules,r.api,r.schema,r.storage].join(".");
 }
 
 export function releaseCache(name: string) {
@@ -145,18 +146,33 @@ export async function waitForRelease() {
 export const serviceFetch: typeof fetch = async (input, init) => {
   await waitForRelease();
   if (offlineBoot) throw new TypeError("恢复网络后将核对服务版本。");
+  if (frontendDemo) {
+    const url = new URL(input instanceof Request ? input.url : input, location.origin);
+    if (!isLoginRequest(url, init?.method ?? (input instanceof Request ? input.method : "GET"))) {
+      return Response.json({message:"演示版仅允许登录和退出。"}, {status:403});
+    }
+  }
   const response = await fetch(input, init);
   await waitForRelease();
   return response;
 };
 
 export const apiFetch: typeof fetch = async (input, init) => {
-  if (!active) return fetch(input, init);
+  if (!active) {
+    if (frontendDemo) throw Error("请等待演示环境核验。");
+    return fetch(input, init);
+  }
   await waitForRelease();
   if (offlineBoot) throw new TypeError("恢复网络后将核对服务版本。");
   const url = new URL(input instanceof Request ? input.url : input, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) {
     throw new Error("服务地址不属于当前站点。");
+  }
+  if (frontendDemo) {
+    const request = input instanceof Request ? input : undefined;
+    (init?.signal ?? request?.signal)?.throwIfAborted();
+    const result = previewResponse(url, init?.method ?? request?.method ?? "GET", init?.body ?? request?.body);
+    if (result) return result;
   }
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   headers.set(releaseHeader, releaseToken(active));

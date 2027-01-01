@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { PracticePreviewContext, type PracticePreviewSource } from "@/features/course/classroom/practicePreviewContext";
 import { MicroSyncNotice } from "./integrations/MicroSyncNotice";
 import { browserAI, browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
@@ -372,6 +373,11 @@ function Application() {
       (applicationServices.learningProgressRepository as { flush?: () => Promise<unknown> }).flush?.()
     ]);
     if (!session || (await sessionForView())?.user.id !== session.userId) return;
+    if (frontendDemo) {
+      const { error } = await supabaseClient.auth.signOut({ scope: "local" });
+      if (!error) window.location.replace("/login");
+      return;
+    }
     await supabaseClient.auth.signOut();
     setSession(null);
     navigate("/", { replace: true });

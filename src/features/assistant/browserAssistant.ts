@@ -1,3 +1,4 @@
+import { frontendDemo } from "@/shared/api/previewTransport";
 import { useAssistantDrafts } from "./conversation/composerDrafts";
 import { studyDestination, studyPart } from "./presentationContext";
 import {matchesLocation} from "@/shared/learning/courseLocations";
@@ -220,8 +221,8 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     let proof: ReplayScope | undefined;
     let turnId: string | undefined;
     try {
-      const configuration = await readBrowserModelConfiguration(session.userId);
-      if (!configuration) {
+      const configuration = frontendDemo ? undefined : await readBrowserModelConfiguration(session.userId);
+      if (!configuration && !frontendDemo) {
         setError("请先在「设置」中配置本机 AI 模型。");
         return false;
       }
@@ -243,6 +244,14 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const history=saved.conversations[id].messages;
       const turn=history[history.length-1];
       turnId=turn?.id;
+      if (!configuration) {
+        signal.throwIfAborted();
+        const hint = session.role === "student"
+          ? "打开「地图」，选择班级课程，再点「进入课程」。切换到「里程碑进度」，就能看到各项任务。"
+          : "打开「教学」，进入课程查看里程碑或发布到班级。学生提交后，可在「班级提交」里批阅。";
+        await saveReply(id, "示例回复 · 本次预览未连接模型。"+hint, context, undefined, false, turnId);
+        return true;
+      }
       const lastContext=turn?.metadata?.browserContext;
       let mentionIds:string[]=[];
       let known=true;
