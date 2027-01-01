@@ -89,10 +89,11 @@ it("refuses a stale explicit run even for a valid answer receipt",async()=>{
   }
 });
 
-it("opens a teacher review only once when a double click arrives before navigation commits",async()=>{
-  const group={id:"group",courseId:"course",taskId:"task",revision:1};
+it("returns once to the original round after a double click and a reordered teacher queue",async()=>{
+  const group={id:"group",courseId:"course",taskId:"task",taskTitle:"Sample task",revision:1};
+  const groups=[group,{...group,id:"next",taskId:"other",taskTitle:"Next task"}];
   const row={version:1,student:"Sample",latest:{id:"second",status:"submitted",review:{canGrade:true}}};
-  read.mockImplementation(action=>({data:action==="groups"?{groups:[group]}:action==="roster"?
+  read.mockImplementation(action=>({data:action==="groups"?{groups}:action==="roster"?
     {rows:[row],requirements:{}}:{submission:{...row.latest,created_at:"2026-10-01",response:{text:"Answer"}},
       student:"Sample",versions:[],task:{title:"Sample"},revision:1}}));
   function Review(){
@@ -104,7 +105,7 @@ it("opens a teacher review only once when a double click arrives before navigati
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   vi.stubGlobal("scrollTo",vi.fn());
   try{
-    await act(async()=>root.render(<MemoryRouter initialEntries={["/teaching/submissions?group=group"]}>
+    await act(async()=>root.render(<MemoryRouter initialEntries={["/teaching/submissions"]}>
       <Review/>
     </MemoryRouter>));
     const link=host.querySelector(".cw-review-link")!;
@@ -112,8 +113,10 @@ it("opens a teacher review only once when a double click arrives before navigati
       for(const detail of [1,2])link.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,detail,clientX:300}));
     });
     expect(host.querySelector(".cw-receipt-answer")?.textContent).toContain("Answer");
+    groups.reverse();
     await act(async()=>host.querySelector<HTMLButtonElement>(".cw-receipt-nav button")!.click());
     expect(host.querySelector(".cw-review-link")?.textContent).toBe("批阅");
+    expect(host.querySelector(".cw-teaching-header")?.textContent).toContain("Sample task");
   } finally {
     await act(async()=>root.unmount());
     vi.unstubAllGlobals();

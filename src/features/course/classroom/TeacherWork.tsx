@@ -51,10 +51,10 @@ function ClassSubmissions({owner}:{owner:string}) {
   const group=query.has("group")
     ? groups?.find(g=>g.id===query.get("group") || g.roundId===query.get("group"))
     : (query.has("pending")?groups?.find(g=>g.pending):undefined)??groups?.[0];
-  // A pending queue can shrink while a teacher is grading. Pin the
-  // selected round in the return URL before its last pending row changes.
+  // Both the default list and the pending queue can reorder after grading.
+  // Pin the displayed round without adding another entry to browser history.
   useEffect(()=>{
-    if(!group || query.has("group") || !query.has("pending"))return;
+    if(!group || query.has("group"))return;
     const next=new URLSearchParams(query);
     next.set("group",group.id);
     setQuery(next,{replace:true});
