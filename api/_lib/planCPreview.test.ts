@@ -78,6 +78,15 @@ describe("plan C release isolation", () => {
       { SUPABASE_URL: url + ".invalid" }, { VITE_SUPABASE_URL: url + ".invalid" }
     ]) expect(() => planCPreview({ ...enabled, ...invalid })).toThrow();
   });
+  it("enables the full course and atlas preview only for the exact additional branch and matching target", () => {
+    const branch = { ...preview, VERCEL_GIT_COMMIT_REF: "frontend/ux-s2-prototype-v25" };
+    expect(activeRelease(branch)).toEqual(activeRelease(preview));
+    expect(activeRelease(branch)).toMatchObject({ mode: "preview", courses: true, atlas: true, rules: "2.4" });
+    expect(planCPreview({ ...branch, EDUFLOW_PLAN_C_PREVIEW: undefined })).toBe(false);
+    expect(() => activeRelease({ ...branch, VERCEL_GIT_COMMIT_REF: branch.VERCEL_GIT_COMMIT_REF + "-copy" })).toThrow();
+    expect(() => activeRelease({ ...branch, VERCEL_ENV: "production" })).toThrow();
+    expect(() => activeRelease({ ...branch, VITE_SUPABASE_URL: "https://example.invalid" })).toThrow();
+  });
   it.each([{ VERCEL_ENV: "production" }, { VERCEL_GIT_COMMIT_REF: "main" },
     { SUPABASE_URL: url + ".invalid" }, { VITE_SUPABASE_URL: "https://example.invalid" },
     { EDUFLOW_PLAN_C_PREVIEW: "local" }])("rejects mixed configuration %o", change => {

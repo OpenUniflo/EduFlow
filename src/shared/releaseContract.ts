@@ -56,7 +56,8 @@ function selectedTarget(env: Settings) {
   }
   if (preview === 'local' && !hosted && pair(local)) return { mode:'preview' as const, target:'local' };
   if (preview && /^[a-z]{20}$/.test(preview) && env.VERCEL_ENV === 'preview' &&
-      env.VERCEL_GIT_COMMIT_REF === 'prototype' && pair('https://' + preview + '.supabase.co')) {
+      (env.VERCEL_GIT_COMMIT_REF === 'prototype' || env.VERCEL_GIT_COMMIT_REF === 'frontend/ux-s2-prototype-v25') &&
+      pair('https://' + preview + '.supabase.co')) {
     return { mode:'preview' as const, target:preview };
   }
   return null;
