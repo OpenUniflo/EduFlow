@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { SubmittedWorkRoute } from "./SubmittedWorkRoute";
+import { SubmissionsPage } from "./TeacherWork";
 import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { RoundContext } from "./TaskRound";
 import { SubmissionHistory } from "./SubmissionHistory";
@@ -83,6 +84,37 @@ it("refuses a stale explicit run even for a valid answer receipt",async()=>{
     expect(host.textContent).not.toContain("Confidential answer");
     expect(host.querySelector("output")?.textContent).toContain("run=stale");
   }finally{
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a teacher review only once when a double click arrives before navigation commits",async()=>{
+  const group={id:"group",courseId:"course",taskId:"task",revision:1};
+  const row={version:1,student:"Sample",latest:{id:"second",status:"submitted",review:{canGrade:true}}};
+  read.mockImplementation(action=>({data:action==="groups"?{groups:[group]}:action==="roster"?
+    {rows:[row],requirements:{}}:{submission:{...row.latest,created_at:"2026-10-01",response:{text:"Answer"}},
+      student:"Sample",versions:[],task:{title:"Sample"},revision:1}}));
+  function Review(){
+    return useLocation().pathname==="/teaching/submissions" ? <SubmissionsPage owner="teacher"/> :
+      <SubmittedWorkRoute teacher owner="teacher" submissionId="second"/>;
+  }
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  vi.stubGlobal("scrollTo",vi.fn());
+  try{
+    await act(async()=>root.render(<MemoryRouter initialEntries={["/teaching/submissions?group=group"]}>
+      <Review/>
+    </MemoryRouter>));
+    const link=host.querySelector(".cw-review-link")!;
+    await act(async()=>{
+      for(const detail of [1,2])link.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,detail,clientX:300}));
+    });
+    expect(host.querySelector(".cw-receipt-answer")?.textContent).toContain("Answer");
+    await act(async()=>host.querySelector<HTMLButtonElement>(".cw-receipt-nav button")!.click());
+    expect(host.querySelector(".cw-review-link")?.textContent).toBe("批阅");
+  } finally {
     await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }

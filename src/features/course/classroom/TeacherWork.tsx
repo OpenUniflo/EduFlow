@@ -9,6 +9,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
 import { TeachingHeader } from "./TeachingHeader";
+import { useActivationGuard } from "@/shared/ui/useActivationGuard";
 import { ChevronRight, FileText } from "lucide-react";
 import { statusText, useClassData } from "./client";
 import { type ClassSubmission as Submission, type ClassReview } from "./SubmittedWorkflow";
@@ -123,8 +124,11 @@ function Roster({ group, owner, onPreview }: { owner:string; group: PracticeGrou
       window.scrollTo({top:saved.top});
     }catch{/* Optional restoration for the same queue entry. */}
   },[returnKey,data]);
+  const openReview=useActivationGuard();
   function remember(event:React.MouseEvent<HTMLAnchorElement>){
     if(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.button!==0)return;
+    // A cold detail route can leave this list clickable until its chunk loads.
+    if(!openReview(event)){event.preventDefault();return;}
     try{sessionStorage.setItem(returnKey,JSON.stringify({top:window.scrollY,target:event.currentTarget.dataset.review}));}
     catch{/* Navigation still works without tab storage. */}
   }

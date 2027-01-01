@@ -184,9 +184,10 @@
   .cw-attempts li { display:block; padding:var(--sp-16); }
   .cw-attempts li a.cw-attempt-link { gap:var(--sp-8); }
   .cw-attempt-link > time { flex-basis:100%; }
-  .cw-attempt-link > span:last-child { position:static; min-height:44px; margin-left:auto; }
+  /* Keep both row actions clear of the floating assistant during scrolling. */
+  .cw-attempt-link > span:last-child { position:static; min-height:44px; margin:0 var(--sp-40) 0 auto; }
   .cw-attempt-actions .ef-ui-btn { min-height:44px; }
-  .cw-attempt-actions { display:flex; justify-content:flex-end; margin-right:96px; }
+  .cw-attempt-actions { display:flex; justify-content:flex-end; margin-right:calc(96px + var(--sp-40)); }
   .cw-attempts li:has(.cw-attempt-actions) .cw-attempt-link > span:last-child {
     position:absolute; top:auto; bottom:var(--sp-16);
   }
