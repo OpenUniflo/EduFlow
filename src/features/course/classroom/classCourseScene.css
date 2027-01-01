@@ -273,6 +273,7 @@
 }
 [data-course-edit-plane] {
   position: absolute;
+  z-index: 10;
   width: 0;
   height: 0;
   overflow: visible;
@@ -748,20 +749,20 @@
   font-variant-numeric: tabular-nums;
 }
 .st-point-body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); }
-.st-point-title, .st-mark-row {
+.st-point-title {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   justify-content: space-between;
 }
-.st-point-title strong, .st-mark-row span, .st-point-summary span, .st-point-outputs > span:first-child {
+.st-point-title strong, .st-point-summary span {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
 }
 .st-point-card .st-point-title strong { font-size: var(--fs-13); line-height: var(--lh-13); color: var(--ink); }
-.st-point-summary, .st-point-outputs {
+.st-point-summary {
   grid-area: 2 / 1;
   display: grid;
   grid-template-columns: minmax(0,1fr);
@@ -769,12 +770,9 @@
   color: var(--ink-2);
 }
 .st-point-summary span + span { color: var(--brand-ink); }
-.st-point-card .st-mark-row { color: color-mix(in srgb,var(--practice) 56%,var(--ink)); }
-.st-point-card .st-mark-row em { flex: none; font-size: var(--fs-12); font-style: normal; }
-.st-point-card .st-mark-row[data-saved=false] em { color: var(--muted); }
-.st-tree[data-relations=learning] .st-point-outputs,
-.st-tree[data-relations=output] .st-point-summary { visibility: hidden; opacity: 0; pointer-events: none; }
-.st-tree .st-point-card.is-pill :is(.st-point-index,.st-point-summary,.st-point-outputs,.st-flag),
+.st-tree[data-relations=milestones] .st-point-index { background: color-mix(in srgb,var(--practice) 55%,var(--ink)); }
+.st-tree[data-relations=milestones] .st-point-summary span + span { color: color-mix(in srgb,var(--practice) 55%,var(--ink)); }
+.st-tree .st-point-card.is-pill :is(.st-point-index,.st-point-summary,.st-flag),
 .st-tree .st-point-card.is-dot > * { display: none; }
 .st-tree .st-point-card.is-pill .st-point-title { justify-content: center; }
 .cw-course .cw-panel-content .cw-point-task {
@@ -819,14 +817,13 @@
 }
 .st-point-content { display: contents; }
 @media (prefers-reduced-motion: no-preference) {
-  .st-point-summary, .st-point-outputs { transition: opacity var(--dur-fast) var(--ease-out), visibility var(--dur-fast); }
-  .st-tree[data-relations] .st-dependency, .st-tree[data-relations] .st-point-card:not(.is-flagged) {
+  .st-tree[data-relations] .st-dependency, .st-tree[data-relations] .st-point-card {
     animation: st-appear var(--dur-fast) var(--ease-out);
   }
 }
-@keyframes st-appear { from { opacity: 0; } }
+/* Keep a readable card on every frame, including an interrupted switch. */
+@keyframes st-appear { from { opacity: .68; } }
 
-.cw-map-stage:has(.cw-relation-switch :focus-visible) :is(.st-point-summary,.st-point-outputs),
 .cw-relation-switch .ef-ui-seg:has(:focus-visible)::before { transition: none; }
 
 /* Edit handles share the unscaled plane of the existing point cards. */
@@ -838,8 +835,37 @@
   border: 1px solid var(--practice); background: var(--surface);
   user-select: none; transition: transform var(--dur-fast) var(--ease-out);
 }
+.st-canvas-chapter:has(.st-chapter-heading-controls[open]) { z-index: 8; }
+.st-link-tools:has(~ .st-canvas-chapter .st-chapter-heading-controls[open]) { visibility: hidden; }
+.st-link-paths { position: absolute; left: 0; top: 0; overflow: visible; }
+.st-link-paths polyline {
+  stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer;
+  outline: none; stroke-linejoin: round;
+}
+.st-link-paths polyline:is(:hover,:focus-visible,[aria-pressed=true]) {
+  stroke: color-mix(in srgb,var(--practice) 22%,transparent);
+}
 .cw-map .st-link-tools > .st-link-port {
-  width: 26px; height: 26px; border-radius: 50%; cursor: crosshair; box-shadow: var(--sh-1);
+  width: var(--ctl-32); height: var(--ctl-32); border-radius: var(--r-full); cursor: crosshair;
+  border: 0; background: transparent; box-shadow: none;
+}
+.st-link-port span {
+  width: 11px; height: 11px; border-radius: var(--r-full);
+  background: var(--surface); border: 2px solid var(--practice); box-shadow: var(--sh-1);
+}
+.cw-map .st-link-tools > .st-link-port:is(:hover,:focus-visible,[aria-pressed=true]) {
+  background: var(--surface); box-shadow: var(--sh-1);
+}
+.st-link-port:is(:hover,:focus-visible) span { background: var(--practice); }
+.cw-map .st-link-tools > .st-link-delete {
+  width: var(--ctl-32); height: var(--ctl-32); border-radius: var(--r-full); cursor: pointer;
+  color: var(--danger); border-color: currentColor; box-shadow: var(--sh-1);
+}
+.st-link-notice {
+  position: absolute; z-index: 6; bottom: 96px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; padding: var(--sp-4) var(--sp-12);
+  background: var(--surface); border-radius: var(--r-12); box-shadow: var(--sh-2);
+  font-size: var(--fs-14); gap: var(--sp-8);
 }
 .cw-map .st-link-tools > .st-link-port:active { transform: translate(-50%,-50%) scale(.95); }
 .cw-map .st-link-tools > .st-link-target {
@@ -851,15 +877,7 @@
   border-style: solid;
 }
 .st-link-line { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 60; stroke: var(--practice); stroke-width: 2; stroke-dasharray: 5 4; }
-.st-chain-key, .st-chain-key span { display: inline-flex; align-items: center; gap: var(--sp-8); white-space: nowrap; color: var(--ink-2); font-size: var(--fs-13); }
-.st-chain-key span::before { content: ""; width: 20px; border-top: 2px dashed var(--practice); }
-.st-chain-key .used::before { border-top-style: solid; }
 .cw-chain-neighbor { display: block; color: var(--ink-2); overflow-wrap: anywhere; }
-.rf .cw-link-choice { display: grid; gap: var(--sp-12); border: 0; padding: 0; margin: 0; min-width: 0; }
-.rf .cw-link-choice label { display: flex; align-items: center; gap: var(--sp-12); flex-wrap: wrap; }
-.rf .cw-link-choice p { margin: 0; }
-.rf .cw-link-choice svg { color: var(--practice); }
-.rf .cw-link-choice small { color: var(--ink-2); }
 @media (pointer:coarse) { .cw-map .st-link-tools > .st-link-port { width: 36px; height: 36px; } }
 @media (prefers-reduced-motion:reduce) { .cw-map .st-link-tools > button { transition:none; } }
 .rf-modal[open]:has(.cw-link-choice) { width: min(480px, 94vw); overscroll-behavior: contain; }

@@ -47,12 +47,14 @@ export function ChapterCanvasTools({
   knowledge,
   actions,
   milestones,
+  edges,
 }: {
   frames: StageChapter[];
   points: CardPoint[];
   knowledge: (CourseMapNode & { chapterId: string })[];
   actions: ChapterActions;
   milestones: boolean;
+  edges:ReturnType<typeof import("./classPlane").routeClassEdges>;
 }) {
   const [drag, setDrag] = useState<{
     kind: "chapter" | "node" | "relation";
@@ -103,7 +105,7 @@ export function ChapterCanvasTools({
   }
   return (
     <>
-      {milestones && actions.linkTools && <MilestonePorts tools={actions.linkTools} points={points}/>}
+      {milestones && actions.linkTools && <MilestonePorts tools={actions.linkTools} points={points} edges={edges}/>}
       {frames.map((frame, index) => {
         const name = frame.title;
         const nodes = knowledge.filter((n) => n.chapterId === frame.id);

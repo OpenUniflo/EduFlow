@@ -154,7 +154,8 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     [next[index], next[target]] = [next[target], next[index]];
     onChange(next.map((item, order) => ({ ...item, order })), coverages);
   };
-  const outputEditor=dialog?.allowCriterion && <OutputContractEditor workflow={workflow} assignments={assignments}
+  // Existing contracts remain editable. New ordinary tasks only need a flag.
+  const outputEditor=dialog?.allowCriterion && (workflow || !!focus?.outputContract) && <OutputContractEditor workflow={workflow} assignments={assignments}
     editing={focus?.id} value={contract} change={next=>{markDirty(true);setContract(next);setError("");}}/>;
   const linkedElsewhere = focus && coverages.some(c=>c.assignmentId===focus.id && c.nodeId!==knowledgeId);
   const placement = dialog?.allowPracticeOnly && !linkedElsewhere && <label><input type="checkbox" checked={practiceOnly}

@@ -19,6 +19,8 @@ export type PracticePreviewSource = {
   /** Optional sample-only task flags. The map values are display names, never learner content. */
   milestones?: {
     read(courseId: string, revision: "draft" | number | string, classId?: string): ReadonlyMap<string, string>;
+    progress(courseId: string, revision: "draft" | number | string, classId?: string): readonly import("./courseSurface").MilestoneLink[];
+    saveProgress(courseId: string, links: readonly import("./courseSurface").MilestoneLink[]): void;
     mark(courseId: string, taskId: string, enabled: boolean): void;
   };
   requiresSubmission(courseId: string, taskId: string): boolean;

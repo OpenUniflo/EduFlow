@@ -1,4 +1,3 @@
-import {MilestoneLink} from "./MilestoneLink";
 import {CourseMilestones,MilestoneButton} from "./CourseMilestones";
 import {usePracticePreview} from "./practicePreviewContext";
 import {IndependentPractice} from "./IndependentPractice";
@@ -26,7 +25,7 @@ import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Flag,Send,ArrowLeft,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,RelationSwitch,relationView,selectPlacement,TaskChain,useRelationLayer} from "./courseSurface";
+import {type MilestoneLink,courseLocation,RelationSwitch,relationView,selectPlacement,TaskChain,useRelationLayer} from "./courseSurface";
 import {courseViewState,changeSurface, panelParams,storedView,rememberView} from "./editorView"
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { CoursePageHeader } from "../pages/CoursePageHeader";
@@ -409,12 +408,13 @@ function Editor({
     open(task ? "task" : id ? (next.has("tasks") ? "tasks" : "node") : "");
 
   },[panelRoute,map,resume,setParams,nodes,platform]);
-  function inspect(id: string, task = "", _layer?:boolean, place?:ChapterLocation) {
-    if(!preview && connecting && id){addConnection(connecting,id);return;}
+  function inspect(id: string, task = "", milestone?:boolean, place?:ChapterLocation) {
+    if(!preview && !milestone && connecting && id){addConnection(connecting,id);return;}
     const next=panelParams(params);
     if(id) next.set("anchor",id);
     next.delete("layer");
-    selectPlacement(next,map,id,place);
+    selectPlacement(next,map,id,place,milestone?task:undefined);
+    if(milestone)task="";
     next.delete("point");
     if(id)next.set("node",id);
     if(task)next.set("task",task);
@@ -472,20 +472,24 @@ function Editor({
   }
   const taskTitles=taskChoiceTitles(runtime.assignments);
   const relationLayer=useRelationLayer(params);
-  const [linkPair,setLinkPair]=useState<{from:string;to:string}>();
-  // The connection is only a proposal for the active view. Back and Forward
-  // must never reopen it or carry its endpoints across course editions.
-  useLayoutEffect(()=>setLinkPair(undefined),[params]);
+  useLayoutEffect(()=>{if(relationLayer.progress)connect("");},[relationLayer.progress]);
   const sampleMarks=usePracticePreview()?.milestones;
   const [marks,setMarks]=useState(()=>new Map(sampleMarks?.read(base.course.id,"draft")));
-  const outputNames=new Map(runtime.assignments.map(task=>[task.id,
-    task.outputContract?.outputs.map(output=>output.name).join("、") || task.expectedOutput || ""]));
+  const [links,setLinks]=useState<readonly MilestoneLink[]>(()=>sampleMarks?.progress(base.course.id,"draft")??[]);
+  const names=new Map(runtime.assignments.map(task=>[task.id,marks.get(task.id) || task.title]));
+  function saveProgress(next:readonly MilestoneLink[]){
+    sampleMarks?.saveProgress(base.course.id,next);
+    setLinks(next);
+  }
   function toggleMark(id:string){
-    if(busy || unsaved || preview || !outputNames.has(id))return;
+    if(busy || unsaved || preview || !names.has(id))return;
     const next=new Map(marks);
-    if(next.has(id))next.delete(id);else next.set(id,outputNames.get(id) ?? "");
+    if(next.has(id)){
+      next.delete(id);
+      saveProgress(links.filter(edge=>edge.source!==id && edge.target!==id));
+    }else next.set(id,names.get(id) ?? "");
     sampleMarks?.mark(base.course.id,id,next.has(id));
-    setMarks(next);
+    setMarks(sampleMarks?new Map(sampleMarks.read(base.course.id,"draft")):next);
   }
   function taskList(value?:string,replace=false){
     const next=panelParams(params);
@@ -613,6 +617,8 @@ function Editor({
     // explicitly authored paths and must not read the teacher's own progress.
     const paths=issued?.paths??plan?.paths??(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived");
     return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,issued?.tasks.map(task=>task.releaseId),catalog,draftAudience,plan?.revision])}
+      links={past ? sampleMarks?.progress(base.course.id,past,issued?.classId)
+        : catalog ? sampleMarks?.progress(base.course.id,base.revision ?? "") : links}
       milestones={past ? sampleMarks?.read(base.course.id,past,issued?.classId)
         : catalog ? sampleMarks?.read(base.course.id,base.revision ?? "") : marks}
       runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
@@ -620,29 +626,25 @@ function Editor({
       tools={renderTools(false)} back={backToEditor}/>;
   }
   if(params.has("milestones") && !unsaved && !busy)return <CourseMilestones map={liveMap}
-    names={outputNames} titles={taskTitles} marks={marks} toggle={toggleMark} sample={!!sampleMarks}
+    names={names} titles={taskTitles} marks={marks} toggle={toggleMark} sample={!!sampleMarks}
     only={params.get("milestones")==="marked"} filter={only=>taskList(only?"marked":"all",true)}
     back={()=>taskList(undefined,true)} preview={()=>{
       saved.current={query:params.toString(),panel:"",node:"",task:"",scroll:0};
       setStudentView({view:"tree"});
       const next=changeSurface(params,"tree",false,"");
-      next.set("connections","output");
+      next.set("connections","milestones");
       next.set("student","1");
       setParams(next);
     }}/>;
-  const showOutputs=relationLayer.output && courseViewState(params,params.has("resume") ? memory.view??"tree" : "tree")==="tree";
-  const relations=relationView(map,undefined,runtime.assignments,marks,{planned:true,chain:relationLayer.chain});
-  const endpoints=new Map<string,string[]>();
-  if(showOutputs && !unsaved && !relations.chain)for(const id of relations.cards.keys()){
-    const ids=relations.tasks.get(id)?.viewIds;
-    if(ids?.length===1)endpoints.set(ids[0],[...endpoints.get(ids[0])??[],id]);
-  }
-  const pointTasks=selected?.tasks.filter(task=>!showOutputs || relations.cards.has(task.id))??[];
+  const showProgress=relationLayer.progress && courseViewState(params,params.has("resume") ? memory.view??"tree" : "tree")==="tree";
+  const relations=relationView(map,marks,links,relationLayer);
+  const pointTasks=selected?.tasks.filter(task=>!showProgress || relations.visible.has(task.id) &&
+    (!relations.selected || task.id===relations.selected))??[];
   const taskRows=selected && pointTasks.map(t=><div className="cw-point-task" key={t.id}>
     <button onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>
-    {outputNames.has(t.id) && <MilestoneButton id={t.id} title={t.title} marks={marks}
-      disabled={busy || unsaved} filtered={showOutputs} toggle={toggleMark}/>}
-    {showOutputs && <>
+    {names.has(t.id) && <MilestoneButton id={t.id} title={t.title} marks={marks}
+      disabled={busy || unsaved} filtered={showProgress} toggle={toggleMark}/>}
+    {showProgress && <>
       {relations.cards.get(t.id)?.title!==t.title && <small>{relations.cards.get(t.id)?.title}</small>}
       <TaskChain id={t.id} relations={relations} trace={relationLayer.trace}/>
     </>}
@@ -815,7 +817,7 @@ function Editor({
         if(saved)open("resources");
         return !!saved;
       }}/>;
-  if (panel === "node" && selected && !showOutputs)
+  if (panel === "node" && selected && !showProgress)
     detail = (
       <>
         <h2>{selected.title}</h2>
@@ -916,7 +918,7 @@ function Editor({
         {taskRows}
       </>
     );
-  if(panel==="node" && selected && !showOutputs){
+  if(panel==="node" && selected && !showProgress){
     detail=<>{detail}<section className="cw-relations"><h3>学习前置</h3>
     {map.relations?.filter(r=>r.source===node||r.target===node).map(r=>{
       const edge=draft.addedDependencies.find(e=>e.id===r.id);
@@ -946,10 +948,10 @@ function Editor({
       <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
     </section></>;
   }
-  if(selected && (panel==="tasks" || (panel==="node" && showOutputs)))detail=<>
+  if(selected && (panel==="tasks" || (panel==="node" && showProgress)))detail=<>
     <h2>{selected.title}</h2>{taskRows}
-    {!pointTasks.length && <p>{showOutputs?"这个学习点还没有里程碑。":"暂无实践任务"}</p>}
-    {showOutputs ? !pointTasks.length && <button onClick={()=>relationLayer.change(false)}>查看学习顺序</button> : taskActions}
+    {!pointTasks.length && <p>{showProgress?"这个学习点还没有里程碑。":"暂无实践任务"}</p>}
+    {showProgress ? !pointTasks.length && <button onClick={()=>relationLayer.change(false)}>查看学习顺序</button> : taskActions}
   </>;
   if (panel === "task" && activeTask && !past) detail=<>
     <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
@@ -997,15 +999,20 @@ function Editor({
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
         map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":
           recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
-        placement={placement} displayOutputs={relations.cards}
-        connections={showOutputs?relations.links:undefined}
-        relationControl={<RelationSwitch layer={relationLayer} simulation relations={relations} map={map}
-          inspect={(id,place)=>inspect(id,"",undefined,place)}/>}
+        placement={placement} milestones={relations} progress={showProgress}
+        relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}
         edit={
           {
-                linkTools:!busy && endpoints.size>1 ? {
-                  labels:new Map([...endpoints].map(([id,tasks])=>[id,tasks.map(t=>relations.cards.get(t)?.title).join("、")])),
-                  connect:(from,to)=>{fail("");setLinkPair({from,to});}
+                linkTools:showProgress && !busy && !unsaved && !relations.chain && relations.cards.size>1 ? {
+                  labels:new Map([...relations.cards].map(([id,card])=>[id,card.title])),
+                  connect(source,target){
+                    const check=validateDependencyAddition([...relations.cards.keys()], [...links],source,target);
+                    if(!check.valid)return check.reason==="cycle"?"不能形成循环":check.reason==="duplicate"?"这两个里程碑已连接":"请选择另一个里程碑";
+                    saveProgress([...links,{source,target}]);
+                  },
+                  remove(source,target){
+                    saveProgress(links.filter(edge=>edge.source!==source || edge.target!==target));
+                  },
                 }:undefined,
                 saving: busy, draftCount:orphan.length,
                 openChapterIds:owned.data?.learningPoints && !platform ? draft.openChapterIds??map.chapters.map(c=>c.id) : undefined,
@@ -1060,10 +1067,6 @@ function Editor({
         }}
         nodeDetail={detail}
       />
-      {linkPair && endpoints.has(linkPair.from) && endpoints.has(linkPair.to) &&
-        <MilestoneLink assignments={runtime.assignments} from={endpoints.get(linkPair.from)!} to={endpoints.get(linkPair.to)!}
-          busy={busy} error={error} close={()=>setLinkPair(undefined)}
-          save={async assignments=>{if(await commit({...draft,assignments}))setLinkPair(undefined);}}/>}
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
         <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={node} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
           cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>

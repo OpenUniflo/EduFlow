@@ -222,7 +222,7 @@ function nodeColor(node: StageNode) {
 }
 
 function cardSignature(node: StageNode) {
-  if(node.milestones)return JSON.stringify([node.index,node.title,node.statusLine,node.actions,node.milestones]);
+  if(node.courseCard)return JSON.stringify([node.index,node.title,node.statusLine,node.actions,node.flagged]);
   return [
     node.id, node.title, node.kind, node.status ?? "", node.meta ?? "", node.statusLine ?? "", node.code ?? "", node.count ?? "",
     node.current ? "1" : "", node.target ? "1" : "", node.ghost ? "1" : "", node.empty ? "1" : "",
@@ -241,8 +241,7 @@ function cardClass(node: StageNode) {
     node.ghost ? "is-ghost" : "",
     node.empty ? "is-empty" : "",
     node.flagged ? "is-flagged" : "",
-    node.milestones ? "st-point-card" : "",
-    node.milestones?.length ? "is-marked" : "",
+    node.courseCard ? "st-point-card" : "",
     node.dim ? "is-dim" : "",
     node.mirror ? "is-mirror" : "",
     node.highlight ? "is-hl" : "",
@@ -267,25 +266,18 @@ function actionChips(node: StageNode) {
 }
 
 // The CSS3D renderer and the flat fallback share one card. All authored
-// strings are escaped here. Switching the view only crossfades the two rows.
+// strings are escaped here.
 export function pointCardHtml(node: StageNode) {
-  const marks=node.milestones??[];
-  const rows=marks.slice(0,2).map((mark,i)=>{
-    const label=i===1 && marks.length>2 ? "另 "+(marks.length-1)+" 项" : mark.title;
-    const version=i===1 && marks.length>2 ? "" : mark.version;
-    return `<span class="st-mark-row" data-saved="${mark.saved}"><span>${escapeHtml(label)}</span><em>${escapeHtml(version)}</em></span>`;
-  }).join("");
   return `<span class="st-point-index">${escapeHtml(String(node.index))}</span>
     <span class="st-point-body">
       <span class="st-point-title"><strong>${escapeHtml(node.title)}</strong>${node.flagged ? '<i class="st-flag"></i>' : ""}</span>
       <span class="st-point-summary"><span>${escapeHtml(node.statusLine??"")}</span>
         <span>${escapeHtml(node.actions?.[0]??"")}</span></span>
-      <span class="st-point-outputs">${marks.length===1 && marks[0].task!==marks[0].title ? "<span>"+escapeHtml(marks[0].task)+"</span>" : ""}${rows}</span>
     </span>`;
 }
 
 function cardHtml(node: StageNode) {
-  if (node.milestones) return pointCardHtml(node);
+  if (node.courseCard) return pointCardHtml(node);
   const step = node.step ? `<i class="ef-imm-step">${node.step}</i>` : "";
   const badge = node.kind === "knowledge" && (node.current || node.target)
     ? `<em class="ef-imm-badge ${node.current ? "is-current" : "is-target"}">${node.current ? "当前" : "目标"}</em>`
@@ -530,6 +522,10 @@ export function TiltedCourseStage({
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     const cssRenderer = new CSS3DRenderer();
+    // WebKit may flatten nested perspective transforms when compositing
+    // CSS3D cards. At the front, every course anchor is on z=0, so the same
+    // camera's scale on that plane is exact for the cards and their controls.
+    const frontProjection = new THREE.OrthographicCamera(-1,1,1,-1);
     cssRenderer.domElement.className = "ef-imm-css3d";
     cssRenderer.domElement.style.pointerEvents = "none";
     cssRenderer.domElement.style.zIndex = "2";
@@ -2304,7 +2300,7 @@ export function TiltedCourseStage({
         if (!points) continue;
         const kind = child.userData.kind as StageEdge["kind"];
         if (child.userData.directed) {
-          // Both dependency and output paths use the learning point plane.
+          // Teaching and milestone paths use the same course plane.
           const offset = offsets.knowledge;
           child.position.set(offset.x, -offset.y, offset.z);
           continue;
@@ -2749,7 +2745,15 @@ export function TiltedCourseStage({
       drawXray();
       updateBeams(delta);
       renderer.render(scene, camera);
-      cssRenderer.render(cssScene, camera);
+      if (propsRef.current.editingPlane && camera.position.z > 0 && Math.abs(camera.quaternion.w) > 1 - 1e-10) {
+        frontProjection.position.copy(camera.position);
+        const zoom = camera.projectionMatrix.elements[5] / camera.position.z;
+        if (frontProjection.zoom !== zoom) {
+          frontProjection.zoom = zoom;
+          frontProjection.updateProjectionMatrix();
+        }
+        cssRenderer.render(cssScene, frontProjection);
+      } else cssRenderer.render(cssScene, camera);
     }
     function updateEdgeHighlights() {
       const hover = engine.hover ?? engine.externalHover;

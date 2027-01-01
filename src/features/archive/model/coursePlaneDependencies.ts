@@ -1,6 +1,6 @@
 import type { Vec3 } from "./atlas3dLayout";
 
-/** A real KnowledgeEdge that should be drawn on the Archive course plane. */
+/** An explicit relation on the Archive or classroom course plane. */
 export type PlaneDependencyEdge = {
   id: string;
   source: string;
@@ -156,7 +156,7 @@ export function buildPlaneDependencyRoutes(input: {
   }
 
   return edges.flatMap((edge) => {
-    if (edge.relation !== "prerequisite" && edge.relation !== "enables" && edge.relation !== "output") return [];
+    if (edge.relation !== "prerequisite" && edge.relation !== "enables" && edge.relation !== "output" && edge.relation !== "progress") return [];
     if (edge.source === edge.target) return [];
     const source = cards.get(edge.source);
     const target = cards.get(edge.target);

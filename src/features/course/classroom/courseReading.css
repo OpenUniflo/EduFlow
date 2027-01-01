@@ -1,5 +1,4 @@
-.cw-course .course-reading .cr-link span,
-.cw-course .course-reading .cr-outputs {
+.cw-course .course-reading .cr-link span {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -8,21 +7,6 @@
   color: var(--muted);
   font-weight: var(--fw-400);
 }
-.cw-course .course-reading .cr-outputs {
-  font-size: var(--fs-13);
-  padding-inline: 10px;
-}
-.cw-course .course-reading .cr-outputs summary {
-  color: var(--brand-ink);
-  cursor: pointer;
-  padding-block: 6px;
-}
-.cw-course .course-reading .cr-outputs details > div {
-  padding: 10px 0;
-  display: grid;
-  gap: 6px;
-  border-top: 1px solid var(--line);
-}
 .cw-course .course-reading .cr-material {
   padding-block: var(--sp-8);
   overflow-wrap: anywhere;
@@ -30,14 +14,3 @@
 }
 .cw-course .course-reading .cr-material :is(pre, .atlas-table-wrap) { overflow: auto; }
 .cw-course .course-reading .cr-material :is(td, th) { padding: var(--sp-4); text-align: start; }
-.cw-course .course-reading .cr-outputs .cr-saved-text {
-  max-height: 12em;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  background: var(--page);
-  color: var(--ink);
-  border-radius: var(--r-8);
-  padding: var(--sp-12);
-  margin: var(--sp-8) 0;
-  line-height: 1.7;
-}

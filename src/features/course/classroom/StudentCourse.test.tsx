@@ -41,9 +41,9 @@ it("reverses the course layer in the input frame inside the app's nested routes"
     const map={title:"Course",chapters:[{id:"ch",title:"Chapter",nodes:[
       {id:"b",title:"Point",content:"",materials:[],tasks:[{id:"t",title:"Report"}]},
     ]}]};
-    const relations=relationView(map,undefined,[],new Map([["t","Report"]]),{chain:layer.chain});
+    const relations=relationView(map,new Map([["t","Report"]]),[],layer);
     return <>
-      <RelationSwitch layer={layer} map={map} inspect={vi.fn()} relations={relations}/>
+      <RelationSwitch layer={layer} relations={relations}/>
       <output>{layer.params.toString()}</output>
     </>;
   }
@@ -54,7 +54,7 @@ it("reverses the course layer in the input frame inside the app's nested routes"
   try{
     await act(async()=>root.render(<RouterProvider router={router}/>));
     const buttons=host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
-    const outputs=search+"&connections=output";
+    const outputs=search+"&connections=milestones";
     await act(async()=>{
       // Sample before React can flush a deferred navigation at the end of act.
       buttons[0].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));

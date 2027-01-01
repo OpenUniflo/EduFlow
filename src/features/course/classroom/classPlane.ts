@@ -50,7 +50,7 @@ async function layout({ chapters, edges }: Structure) {
   );
   const pitch = PLANE_CARD_HEIGHT + PLANE_CARD_GAP;
   const frames = plane.chapters.map((ch, i) => {
-    const height = Math.max(144, 122 + locals[i].nodes.length * 98);
+    const height = frameHeight(locals[i].nodes.length);
     return {
       id: ch.id,
       x: 144 + ((ch.x - plane.chapters[0].x) * 320) / ch.width,
@@ -63,11 +63,41 @@ async function layout({ chapters, edges }: Structure) {
     local.nodes.map((n) => ({
       id: n.nodeId,
       x: frames[i].x,
-      y: 142 + ((n.y - PLANE_CHAPTER_HEADER) * 98) / pitch,
+      y: rowCenter((n.y - PLANE_CHAPTER_HEADER) / pitch),
     })),
   );
   const dependencies = routeClassEdges({points,frames},edges);
   return { frames, points, dependencies };
+}
+
+const rowCenter=(index:number)=>142+index*98;
+const frameHeight=(rows:number)=>Math.max(144,122+rows*98);
+
+// Both projections use these frames, even when a chapter has more flags than
+// points. Filtering a chain or switching views never changes the row slots.
+export function milestonePlane(layout:Awaited<ReturnType<typeof classPlane>>,
+  structure:string){
+  const {slots,links}=JSON.parse(structure) as {
+    slots:[string,string][];links:import("./courseSurface").MilestoneLink[];
+  };
+  const rows=new Map<string,number>();
+  const points=[];
+  const columns=new Map(layout.frames.map(frame=>[frame.id,frame.x]));
+  for(const [id,chapter] of slots){
+    const x=columns.get(chapter);
+    if(x===undefined)continue;
+    const index=rows.get(chapter)??0;
+    rows.set(chapter,index+1);
+    points.push({id,x,y:rowCenter(index)});
+  }
+  const frames=layout.frames.map(frame=>{
+    const height=Math.max(frame.height,frameHeight(rows.get(frame.id)??0));
+    return {...frame,height,y:frame.y+(height-frame.height)/2};
+  });
+  const dependencies=routeClassEdges({frames,points},links.map(edge=>({
+    ...edge,id:JSON.stringify([edge.source,edge.target]),relation:"progress",
+  })));
+  return {frames,points,dependencies,rows};
 }
 
 export function routeClassEdges({points,frames}:{
@@ -88,7 +118,7 @@ export function routeClassEdges({points,frames}:{
     edges,
   }).map((edge) => ({
     ...edge,
-    kind: edge.relation==="output" ? "plain" as const : "knowledge" as const,
+    kind: edge.relation==="progress" ? "plain" as const : "knowledge" as const,
     points: edge.points.map((p) => ({ ...p, y: -p.y })),
   }));
 }

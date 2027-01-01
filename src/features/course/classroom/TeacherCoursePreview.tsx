@@ -22,9 +22,10 @@ import {practicePosition} from "./TaskRound";
 import {privatePracticeLabel,usePracticePreview,withPrivatePlacements} from "./practicePreviewContext";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
-export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version,tools,memory,back,className,milestones}:{
+export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version,tools,memory,back,className,milestones,links}:{
   snapshot:ClassCourseMap;runtime:CourseRuntimeData;paths:MicroLearningPath[];version:number;
   issued?:TeachingEdition;plan?:TeachingPlan;
+  links?:readonly import("./courseSurface").MilestoneLink[];
   milestones?:ReadonlyMap<string,string>;
   className?:string;tools:ReactNode;memory:EditorView;back():void;
 }){
@@ -46,8 +47,8 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   const {progress,map:issuedMap,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
   const map=withPrivatePlacements(issuedMap,snapshot,privateIds);
   for(const taskId of privateIds)taskStates.set(taskId,privatePracticeLabel);
-  const relations=relationView(map, undefined, [...tasks,...independent],milestones,{planned:true,chain:relationLayer.chain});
-  const showOutputs=courseViewState(params,"tree")==="tree" && relationLayer.output;
+  const relations=relationView(map,milestones,links,{...relationLayer,states:taskStates});
+  const showProgress=courseViewState(params,"tree")==="tree" && relationLayer.progress;
   const query=new URLSearchParams(params);
   if(query.has("task") && !query.has("point") && !query.has("node"))query.set("station",query.get("task")!);
   for(const name of ["node","point"]){
@@ -80,10 +81,10 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     }
     set({...facts,inputs,tasks:{...facts.tasks,[id]:status},timeline:simulateReceipt(facts,id,status)});
   }
-  function inspect(node?:string,task?:string,_layer?:boolean,place?:ChapterLocation){
+  function inspect(node?:string,task?:string,milestone?:boolean,place?:ChapterLocation){
     const next=panelParams(relationLayer.params);
-    selectPlacement(next,map,node,place);
-    if(task)next.set("task",task);
+    selectPlacement(next,map,node,place,milestone?task:undefined);
+    if(task && !milestone)next.set("task",task);
     setParams(next,{replace:true});
   }
   const exercise=independent.find(t=>t.id===params.get("task") && available.some(item=>item.id===t.id));
@@ -98,15 +99,14 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   return <main className="cw-page cw-course cw-class-course">
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"
-      displayOutputs={relations.cards} connections={showOutputs?relations.links:undefined} outputCounts={relations.counts}
+      milestones={relations} progress={showProgress}
       map={map} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
-      relationControl={<RelationSwitch layer={relationLayer} simulation relations={relations} map={map}
-        inspect={(id,place)=>inspect(id,undefined,undefined,place)}/>}
+      relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}
       tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles} independent={privateIds}
-        outputs={showOutputs?{relations,trace:relationLayer.trace,issue:"只读模拟 · 不读取学生私人版本",inspect:(id,place)=>inspect(id,undefined,undefined,place)}:undefined}
+        progressView={showProgress?{relations,trace:relationLayer.trace}:undefined}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={[classPointLabel(progress,key),
           pointTimeLabel(progress.times?.[key],step=>"模拟第 "+step+" 步")].filter(Boolean).join(" · ")}
         notices={<>

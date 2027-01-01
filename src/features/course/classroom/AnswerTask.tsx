@@ -287,7 +287,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
       <ReviewFeedback feedback={{criterionReview:latest.criterionReview}}/>
       {editable && d.started && latest.status==="needs_revision" && <>
         <button className="cw-primary" disabled={busy} onClick={()=>void act(()=>restore(latest.id))}>载入上次回答并修改</button>
-        <p>本次修改只影响新草稿，已交版本及其引用保留在原回执。</p>
+        <p>本次修改只影响新草稿，已提交的内容保留在原回执中。</p>
       </>}
     </section>}
     <PracticeOutputs desk={{render:desk,open:openSaved,busy,saved:draft.saved,
@@ -305,7 +305,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
     {replaceDraft && editable && <PracticeConfirmDialog native title="替换当前草稿？" kicker={task.title}
       cancelLabel="保留当前草稿" confirmLabel="载入所选回答" onCancel={()=>setReplaceDraft(undefined)}
       onConfirm={()=>{focusAfter.current="answer";edit(replaceDraft);setReplaceDraft(undefined);}}>
-      <p>将替换尚未提交的文字、链接和关联作品。原回执不会改变，请重新核对引用。</p>
+      <p>将替换尚未提交的文字、链接和关联作品。原回执不会改变。</p>
     </PracticeConfirmDialog>}
     {editable && picker==="pick" && <PracticeDialog label="从我的作品选择" close={()=>setPicker(undefined)}>
       <AnswerWorkPicker embedded title={task.title} choose={choose} close={()=>setPicker(undefined)}/>

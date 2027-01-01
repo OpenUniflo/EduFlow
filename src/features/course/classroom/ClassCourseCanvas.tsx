@@ -53,9 +53,8 @@ export type MapEdit = {
 };
 export function ClassCourseCanvas({
   sceneKey,
-  connections,
-  outputCounts,
-  displayOutputs,
+  milestones,
+  progress,
   map,
   courseId,
   designStatus,
@@ -86,10 +85,8 @@ export function ClassCourseCanvas({
   taskStates,
 }: {
   sceneKey?:string;
-  connections?:readonly import("../learningPoints/outputConnections").CourseConnection[];
-  /** Present for authorized dual-layer courses. Missing entries are unknown. */
-  outputCounts?: ReadonlyMap<string, number>;
-  displayOutputs?: import("./courseSurface").OutputDisplay;
+  milestones?:import("./courseSurface").Relations;
+  progress?:boolean;
   map: ClassCourseMap;
   courseId: string;
   designStatus?: string;
@@ -223,7 +220,7 @@ export function ClassCourseCanvas({
   const status=!edit && pointsOnly ? route.courseStatus : undefined;
   const total = practicePlan?.steps.length ?? status?.requiredCount ?? nodes.length;
   const completed = practicePlan?.completed ?? status?.completedCount ?? nodes.filter(node => learned.has(node.id)).length;
-  const choose = (id: string) => {
+  const choose = (id: string, milestone?:string) => {
     if (practicePlan) {
       const step = practicePlan.byId.get(id);
       if (step) inspect(step.nodeId, step.taskId);
@@ -231,7 +228,7 @@ export function ClassCourseCanvas({
     }
     if (collapsed) fold(false);
     const place=route.placements.find(row=>row.id===id);
-    if(place)inspect(place.nodeId,undefined,false,place);
+    if(place)inspect(place.nodeId,milestone,!!milestone,place);
   };
   const current = practicePlan ? practicePlan.current : route.current;
   const next = learner && !edit && (nextPractice || current || status && status.state !== "empty") ? (
@@ -357,8 +354,7 @@ export function ClassCourseCanvas({
             >
               <ClassCourseTree
                 sceneKey={sceneKey}
-                connections={connections}
-                outputCounts={outputCounts} displayOutputs={displayOutputs}
+                milestones={milestones} progress={progress}
                 courseId={courseId}
                 practicePlan={practicePlan}
                 optional={optional}
@@ -400,7 +396,7 @@ export function ClassCourseCanvas({
           <aside aria-label="课程详情" className="cw-map-panel cw-card" inert={collapsed} aria-hidden={collapsed}>
             <header>
               <span>
-                {connections !== undefined ? "里程碑" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
+                {progress ? "里程碑进度" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
               </span>
               <button ref={collapseButton} onClick={toggleDetails} aria-label="收起详情">
                 <ChevronDown size={17} />
@@ -409,8 +405,8 @@ export function ClassCourseCanvas({
                 <X size={17} />
               </button>
             </header>
-            <div key={selectedTask || anchor} className="cw-panel-content">
-              {connections === undefined && selected && next}
+            <div key={selectedTask || (progress && milestones?.selected) || anchor} className="cw-panel-content">
+              {!progress && selected && next}
               {nodeDetail}
             </div>
           </aside>

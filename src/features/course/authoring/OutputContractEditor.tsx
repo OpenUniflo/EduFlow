@@ -22,7 +22,7 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
     change({...value,outputs:outputs.map((o,i)=>i===index ? output : o)});
   }
   return <details className="cw-output-settings">
-    <summary>本次产出与来源 · {outputs.length} 项输出 · {references.length} 项引用</summary>
+    <summary>保留结果 · {outputs.length} 项{references.length>0 && " · 已配置输入 "+references.length+" 项"}</summary>
     <p>无需复用的练习可以留空。保存成果由学生确认，不会自动提交。</p>
     {!!references.length && <p>学生尚无成果时可进入学习。{empty.allowed
       ? "可以跳过引用，使用自己的输入。"
@@ -72,7 +72,5 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
         <button type="button" onClick={()=>change({...value,references:references.filter((_,j)=>i!==j)})}>移除引用</button>
       </fieldset>;
     })}
-    {!!sources.length && (workflow || !references.length) && <button type="button" onClick={()=>
-      change({...value,references:[...references,{input:workflow?"":"answer",taskId:"",outputId:"",required:false}]})}>使用之前的产出</button>}
   </details>;
 }

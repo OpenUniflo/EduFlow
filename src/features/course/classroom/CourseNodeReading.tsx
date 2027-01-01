@@ -2,7 +2,7 @@ import { DocumentSegmentContent } from "@/features/material/reader/DocumentMater
 import { coursePositionLabel, practiceLabel, pointLabel } from "./labels";
 import { Fragment, type ComponentProps, type ReactNode } from "react";
 import { Flag, BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
-import { TaskOutputs, TaskChain } from "./courseSurface";
+import { TaskChain } from "./courseSurface";
 import "./courseReading.css";
 import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
 
@@ -41,7 +41,7 @@ export function CourseNodeReading({
   openNode,
   previousTasks,
   tasksOnly,
-  outputs,
+  progressView,
   milestones,
   progress,
   notices,
@@ -55,7 +55,7 @@ export function CourseNodeReading({
   independent?: Pick<ReadonlySet<string>, "has">;
   tasksOnly?: boolean;
   milestones?:ReadonlyMap<string,unknown>;
-  outputs?:Omit<ComponentProps<typeof TaskOutputs>,"id"|"map"> & Pick<ComponentProps<typeof TaskChain>,"trace">;
+  progressView?:Omit<ComponentProps<typeof TaskChain>,"id">;
   progress?: string;
   notices?:ReactNode;
   activities?:ReactNode;
@@ -70,9 +70,8 @@ export function CourseNodeReading({
       ?.filter((edge) => edge.target === node.id)
       .map((edge) => edge.source),
   );
-  const available=outputs ? node.tasks.filter(t=>!taskStates || taskStates.has(t.id) || outputs.relations.tasks.get(t.id)?.versions.length) : node.tasks;
-  const marked=outputs && available.filter(task=>milestones?.has(task.id) || task.id===outputs.focus?.taskId);
-  const tasks=marked ?? available;
+  const tasks=progressView ? node.tasks.filter(t=>progressView.relations.visible.has(t.id) &&
+    (!progressView.relations.selected || progressView.relations.selected===t.id)) : node.tasks;
   const linked=linkedPractices(map,node).filter(task=>!taskStates || taskStates.has(task.id));
   const related = map.chapters
     .flatMap((c) => c.nodes)
@@ -84,9 +83,9 @@ export function CourseNodeReading({
         {coursePositionLabel(map.chapters[chapter]?.title, lessonTitle === node.title ? undefined : lessonTitle)}
       </div>
       <h2>{node.title}</h2>
-      {outputs ? <small>{outputs.issue ?? (tasks.length?null:"这个学习点没有已标记的实践任务")}</small> :
+      {progressView ? <small>{tasks.length?null:"这个学习点没有已标记的实践任务"}</small> :
         <>{progress && <small>{progress}</small>}{notices}</>}
-      {!tasksOnly && !outputs && (
+      {!tasksOnly && !progressView && (
         <>
           {node.content?.trim() && <section>
             <h3>学习内容</h3>
@@ -116,7 +115,7 @@ export function CourseNodeReading({
         </>
       )}
       {tasks.length > 0 && <section>
-        <h3>{outputs?"任务与已存版本":practiceLabel} · {tasks.length}</h3>
+        <h3>{progressView?"里程碑":practiceLabel} · {tasks.length}</h3>
         {tasks.map((t) => (
           <Fragment key={t.id}>
           <button
@@ -132,19 +131,18 @@ export function CourseNodeReading({
             </span>
             <ChevronRight size={14} />
           </button>
-          {outputs && <TaskChain id={t.id} relations={outputs.relations} trace={outputs.trace}/>}
-          {outputs && <TaskOutputs id={t.id} map={map} {...outputs}/>}
+          {progressView && <TaskChain id={t.id} relations={progressView.relations} trace={progressView.trace}/>}
           </Fragment>
         ))}
       </section>}
-      {!outputs && linked.length>0 && <section>
+      {!progressView && linked.length>0 && <section>
         <h3>相关实践</h3>
         {linked.map(task=><button className="cr-link" key={task.id} onClick={()=>openTask(task.id)}>
           <Workflow size={16}/><span>{taskTitles?.get(task.id) ?? task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>
         </button>)}
       </section>}
-      {!outputs && previousTasks}
-      {!tasksOnly && !outputs && related.length > 0 && (
+      {!progressView && previousTasks}
+      {!tasksOnly && !progressView && related.length > 0 && (
         <section>
           <h3>前置{pointLabel}</h3>
           {related.map((n) => (

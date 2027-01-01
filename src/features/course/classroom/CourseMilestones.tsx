@@ -60,7 +60,7 @@ export function CourseMilestones({map,marks,toggle,names,titles,only,filter,prev
         <h2><span>{chapterNumberLabel(place.chapterNumber)}</span>{place.node.title}</h2>
         {tasks.map(({id,title})=><div key={id} className="cw-mark-task">
           <strong>{titles.get(id) ?? title}</strong>
-          <span>{names.get(id) && <><FileText size={15} aria-hidden/>{names.get(id)}</>}</span>
+          <span>{names.get(id) && names.get(id)!==title && <><FileText size={15} aria-hidden/>{names.get(id)}</>}</span>
           <MilestoneButton id={id} title={titles.get(id) ?? title} marks={marks} filtered={only} toggle={change}/>
         </div>)}
       </section>)}
