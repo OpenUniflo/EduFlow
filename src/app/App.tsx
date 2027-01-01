@@ -258,12 +258,14 @@ function Application() {
     function leaveAccount(switched: boolean) {
       const epoch = ++authEpoch.current;
       resetAccount();
-      if (switched) {
-        // The other tab owns the new login. Discard this page's callbacks and
-        // route before booting under it. Never sign out the shared SDK session.
+      if (switched || frontendDemo) {
+        // Stop the protected route before it can remember the old account's
+        // location as the next login destination. Keep the sample classroom.
+        // A cross-tab switch still belongs to the other tab's SDK session.
+        if (!switched) clearSavedResponseDrafts();
         setReady(false);
         active = false;
-        window.location.replace("/");
+        window.location.replace(switched ? "/" : "/login");
         return;
       }
       rememberBrief();
@@ -374,8 +376,8 @@ function Application() {
     ]);
     if (!session || (await sessionForView())?.user.id !== session.userId) return;
     if (frontendDemo) {
-      const { error } = await supabaseClient.auth.signOut({ scope: "local" });
-      if (!error) window.location.replace("/login");
+      // SIGNED_OUT owns both session cleanup and navigation.
+      await supabaseClient.auth.signOut({ scope: "local" });
       return;
     }
     await supabaseClient.auth.signOut();
