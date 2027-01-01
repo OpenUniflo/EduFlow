@@ -1,3 +1,4 @@
+import { usePracticeConfirmation } from "../practice/PracticeConfirmDialog";
 import { RunThreshold } from "./RunThreshold";
 import {TeachingSource} from "./TeachingSources";
 import {caseSchema,isValueSlot,isSlot,isLocalFileUsed,refs} from "@/features/workflow/domain/v2/files";
@@ -179,8 +180,9 @@ export function RatingStudio({
       live = false;
     };
   }, [template]);
-  const changeTemplate = (id: string) => {
-    if (s.cases.length && !window.confirm("更换后请重新核对案例输入和预期输出，保留现有内容？")) return;
+  const {ask,dialog}=usePracticeConfirmation();
+  const changeTemplate = async (id: string) => {
+    if (s.cases.length && !await ask("将保留现有案例。更换后请重新核对输入和预期输出。")) return;
     fail("");
     setTemplate(id);
     patch({ inputSchema: undefined, outputSchema: undefined, resultFields:s.submissionMode==="results"?[]:undefined });
@@ -225,6 +227,7 @@ export function RatingStudio({
   const choose = r.source === "choose";
   return (
     <div className="rf rf-studio" ref={root}>
+      {dialog}
       <nav>
         {["题目设置", "测试案例", showSubmission?"任务要求":"自查要点"].map((label, i) => (
           <button

@@ -37,6 +37,7 @@ export function CourseNodeReading({
   openTask,
   taskStates,
   taskTitles,
+  unavailableLabel="尚未布置",
   independent,
   openNode,
   previousTasks,
@@ -52,6 +53,7 @@ export function CourseNodeReading({
   openTask(id: string): void;
   openNode(id: string): void;
   taskTitles?: ReadonlyMap<string,string>;
+  unavailableLabel?:string;
   independent?: Pick<ReadonlySet<string>, "has">;
   tasksOnly?: boolean;
   milestones?:ReadonlyMap<string,unknown>;
@@ -129,7 +131,7 @@ export function CourseNodeReading({
             <span>
               {milestone && "打开任务 · "}{taskTitles?.get(t.id) ?? t.title}
               {!independent?.has(t.id) && t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
-              {taskStates ? " · " + (taskStates.get(t.id) ?? "尚未布置") : ""}
+              {taskStates ? " · " + (taskStates.get(t.id) ?? unavailableLabel) : ""}
             </span>
             <ChevronRight size={14} />
           </button>

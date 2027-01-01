@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { Classroom, type Actor } from "@/app/preview/classroom";
 import { respond } from "@/app/preview/respond";
 import { project } from "@/demo/preview/classroom/edition";
+import { portablePackage } from "@/features/workflow/domain/v2/workflowPackage";
+import { selectedSubmission } from "@/features/course/practice/resultDelivery";
 import { records } from "@/app/preview/records";
 
 function account(role: "student" | "teacher"): Actor {
@@ -44,19 +46,110 @@ describe("signed-in classroom preview", () => {
     expect(() => reloaded.practice.milestones!.mark(courseId, task, true)).toThrow();
   });
 
-  it("uses the class request shapes for submission, retry, withdrawal, review and records", () => {
+  it("accepts only complete, version-bound results and keeps a field-only receipt", async () => {
+    const room = new Classroom();
+    room.changeAccount(account("student"));
+    const d = room.delivery(room.rows.find(r => r.taskId === "sum")!.id);
+    const {task, releaseId} = d;
+    const {definition, editor} = task.starter!.root;
+    const pack = portablePackage({format:"eduflow.workflow", version:2, root:{definition,editor,resourceHints:[]}, children:[]}, "pinned");
+    const caseResults = task.cases.map((c,i) => ({caseId:c.id, runId:crypto.randomUUID(), name:c.name, revision:1,
+      output:{total:i ? 18 : 24}})).reverse();
+    const context = {owner:"student", task, deliveryId:d.id, releaseId, inputs:{}};
+    const work = {version:1 as const, workflowId:definition.workflowId, revision:1, pack, caseResults};
+    const artifact = await selectedSubmission(work, context);
+    request(room, "start", {releaseId}, d.id);
+    const send = (artifact:unknown) => request(room, "submit", {requestId:"results",releaseId,artifact},d.id);
+    await expect(send(await selectedSubmission({...work,caseResults:caseResults.slice(1)}, context))).rejects.toThrow();
+    await expect(send({...artifact,releaseId:"other"})).rejects.toThrow();
+    await expect(send({...artifact,caseResults:caseResults.map(c => ({...c,output:{}}))})).rejects.toThrow();
+    expect(room.history(d.id)).toEqual([]);
+    await send(artifact);
+    await send(artifact);
+    expect(room.history(d.id)).toHaveLength(1);
+    room.changeAccount(account("teacher"));
+    const receipt = room.receipt(room.history(d.id)[0]);
+    expect(receipt.submission.selectedResults?.caseResults).toEqual(caseResults);
+    expect(receipt.submission.selectedResults).not.toHaveProperty("pack");
+    expect(receipt.submission).toMatchObject({metrics:{runs:2,cases:2},runs:[]});
+    expect(receipt.review?.canGrade).toBe(true);
+  });
+
+  it("keeps source visibility, the original text and the submitted version together", async () => {
+    const room = new Classroom();
+    room.changeAccount(account("teacher"));
+    const {courseId:course,classId} = room.data.editions[0].grant;
+    const {digest,revision} = project(room.book(course));
+    const publication = {course,classId,digest,revision,mode:"update",requestId:"private",taskIds:["compare","journal"]};
+    room.practice.publish(course,classId,{compare:false,journal:true},"private");
+    expect(() => request(room,"publish",publication)).toThrow(/来源/);
+    expect(() => request(room,"publish",{...publication,taskIds:["journal"]})).toThrow(/来源/);
+    expect(room.data.editions).toHaveLength(1);
+    room.changeAccount(account("student"));
+    const source = room.rows.find(d=>d.taskId==="compare")!;
+    const task = room.delivery(room.rows.find(d=>d.taskId==="journal")!.id);
+    expect(task.outputSources).toMatchObject([{title:source.title,deliveryId:source.id}]);
+    const value = "本次收到 42 份问卷。";
+    const body = {value,type:"text",generatedAt:new Date().toISOString()};
+    await request(room,"save-output",{releaseId:source.releaseId,requestId:"save",outputId:"note",body},source.id);
+    const snapshot = room.data.outputs[0].id;
+    request(room,"start",{releaseId:task.releaseId},task.id);
+    const send = (text:string,answer?:string) => request(room,"submit",{releaseId:task.releaseId,requestId:"linked",
+      artifact:{version:2,response:{kind:"answer",text}},inputs:{answer}},task.id);
+    await expect(send(value)).rejects.toThrow();
+    await expect(send("已删除的原文",snapshot)).rejects.toThrow();
+    await send(value+"样本具有代表性吗？",snapshot);
+    request(room,"revoke-output",{releaseId:source.releaseId,snapshot},source.id);
+    expect(room.available(task)).toHaveLength(0);
+    room.changeAccount(account("teacher"));
+    expect(room.receipt(room.history(task.id)[0])).toMatchObject({inputs:[{body,version:1}],
+      outputSources:[{title:source.title,outputContract:{outputs:[{name:"观察笔记"}]}}]});
+  });
+
+  it("distinguishes a learning prerequisite from milestone links and isolates peer history", () => {
+    const room = new Classroom();
+    room.changeAccount(account("student"));
+    const edition=room.data.editions[0];
+    const last=room.rows.find(r=>r.taskId==="conclusion")!;
+    expect(room.progress(edition).blocked).toContain("report");
+    expect(room.delivery(last.id).blocked).toBeTruthy();
+    expect(() => request(room,"start",{},last.id)).toThrow();
+    request(room,"complete-reading",{accessId:edition.grant.id,pointId:"proportion"});
+    expect(room.delivery(last.id).blocked).toBeFalsy();
+    request(room,"start",{},last.id);
+    const [latest,old]=room.data.submissions;
+    expect(() => request(room,"own-submission",undefined,latest.id)).toThrow();
+    expect(records(room,new URLSearchParams()).resultTotal).toBe(0);
+    room.changeAccount(account("teacher"));
+    const {rows}=room.roster(edition.rows[0].roundId);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({latest:{id:latest.id},versions:[{id:old.id}]});
+    expect(room.receipt(old).readOnly).toBe(true);
+    expect(room.receipt(latest).readOnly).toBe(false);
+    const {courseId:course,classId}=edition.grant;
+    const preview=project(room.book(course));
+    request(room,"publish",{course,classId,requestId:"update",mode:"update",taskIds:["compare","conclusion"],
+      digest:preview.digest,revision:preview.revision});
+    const roster=room.roster(edition.rows[0].roundId);
+    expect(roster.rows.map(r=>r.version)).toEqual([2,1]);
+    expect(roster.rows[1].latest?.id).toBe(latest.id);
+    room.changeAccount(account("student"));
+    expect(room.mine().deliveries.filter(d=>d.roundId===last.roundId).map(d=>d.id)).toEqual([last.id]);
+  });
+
+  it("uses the class request shapes for submission, retry, withdrawal, review and records", async () => {
     const room = new Classroom();
     const row = room.rows[0];
-    const payload = { requestId: "send", artifact: { version: 2, response: { kind: "answer", text: "示例回答" } } };
+    const payload = { releaseId:row.releaseId, requestId: "send", artifact: { version: 2, response: { kind: "answer", text: "示例回答" } } };
     room.changeAccount(account("student"));
     request(room, "start", {}, row.id);
-    request(room, "submit", payload, row.id);
-    request(room, "submit", payload, row.id);
+    await request(room, "submit", payload, row.id);
+    await request(room, "submit", payload, row.id);
     expect(room.history(row.id)).toHaveLength(1);
     const old = room.history(row.id)[0].id;
     request(room, "withdraw", { id: old, source: "panel" });
     expect(room.current(row).latest).toBeNull();
-    request(room, "submit", { ...payload, requestId: "again" }, row.id);
+    await request(room, "submit", { ...payload, requestId: "again" }, row.id);
     const { id } = room.history(row.id)[0];
     const judgments = room.task(row).acceptanceCriteria.map((rubric,index) =>
       ({index, rubric, evidence: "符合标准", passed: true}));
@@ -95,8 +188,8 @@ describe("live data isolation", () => {
     expect(previewResponse(profile, "GET")).toBeUndefined();
     expect(() => previewResponse(url("/api/courses"), "GET")).toThrow();
     installPreviewTransport(() => new Response(null, {status:422}));
-    expect(previewResponse(profile, "POST")?.status).toBe(422);
-    expect(previewResponse(url("/api/unknown"), "GET")?.status).toBe(422);
-    expect(previewResponse(url("/api/unknown"), "POST", new FormData())?.status).toBe(403);
+    expect((await previewResponse(profile, "POST"))?.status).toBe(422);
+    expect((await previewResponse(url("/api/unknown"), "GET"))?.status).toBe(422);
+    expect((await previewResponse(url("/api/unknown"), "POST", new FormData()))?.status).toBe(403);
   });
 });

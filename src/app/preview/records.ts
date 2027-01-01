@@ -6,7 +6,7 @@ import { receiptUrl } from "@/features/course/classroom/receiptLinks";
 import { need, now, type Classroom } from "./classroom";
 
 export function receipts(room:Classroom){
-  return room.student?room.data.submissions.map(s=>{
+  return room.student?room.data.submissions.filter(s=>room.rows.some(d=>d.id===s.delivery_id)).map(s=>{
     const d=need(room.rows.find(r=>r.id===s.delivery_id));
     const history=room.history(d.id);
     return {id:s.id,delivery:d.id,classId:d.classId,courseId:d.courseId,course:d.courseTitle,className:d.className,

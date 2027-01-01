@@ -957,6 +957,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           onFocusCourse={focusCourse}
           onCompare={compareWithMe}
           onOpenPeople={() => setSocialOpen(true)}
+          focusedCourseId={focusedCourse?.id}
           onOpenCourse={(id) => openCourse(id)}
         />
       ) : null}

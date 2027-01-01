@@ -1,3 +1,4 @@
+import { usePracticeConfirmation } from "../practice/PracticeConfirmDialog";
 import {deliveryActions,startDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
@@ -40,6 +41,7 @@ export function TaskLink({
   name?: string;
   disabled?: boolean;
 }) {
+  const {ask,dialog}=usePracticeConfirmation();
   const [links, set] = useState<LinkMap>({});
   const [list, show] =
     useState<StudentDelivery[]>();
@@ -83,7 +85,7 @@ export function TaskLink({
         if (
           links[d.id] &&
           links[d.id].id !== id &&
-          !window.confirm("更换本任务的工作流？原报告仍可在历史中查看。")
+          !await ask("原报告仍可在历史中查看。")
         )
           return;
         await startDelivery(d);
@@ -107,6 +109,7 @@ export function TaskLink({
   }
   return (
     <>
+      {dialog}
       <button
         className="wf-link-task"
         onClick={open}

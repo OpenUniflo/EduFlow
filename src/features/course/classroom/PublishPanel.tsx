@@ -1,7 +1,6 @@
 import {submissionSummary} from "../practice/resultPresentation";
 import {usePracticePreview} from "./practicePreviewContext";
 import {PreviewBadge} from "@/shared/ui/PreviewBadge";
-import {candidates} from "../learningPoints/outputContract";
 import {PracticeInputRequirements} from "./PracticeInputRequirements";
 import {useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
@@ -14,7 +13,7 @@ import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {useActivationGuard} from "@/shared/ui/useActivationGuard";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
-import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
+import { draftPracticeNotice, publicationGroups, publicationSources } from "./practicePresentation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { classRequest, useClassData } from "./client";
@@ -236,22 +235,6 @@ export function ClassReissuePanel({group,added,close}:{
   </ReleaseDialog>;
 }
 
-/** Publishing a downstream task alone may leave no allowed input.
- * A past release is a candidate, never proof of a student's saved version. */
-export function publicationSources(tasks:readonly PracticeTask[], available:readonly PracticeTask[],
-  prior:readonly PracticeGroup[]|undefined, courseId:string, classId:string){
-  return tasks.flatMap(task=>(task.outputContract?.references??[]).flatMap(link=>{
-    if(!link.required || (link.allowSelf && link.input!=="workflow"))return [];
-    const links=candidates(link);
-    const known=links.map(source=>available.find(t=>t.id===source.taskId && t.outputContract?.outputs.some(o=>o.id===source.outputId)));
-    if(known.some(source=>source && tasks.some(task=>task.id===source.id)))return [];
-    const existing=prior?.some(group=>group.classId===classId && group.courseId===courseId &&
-      links.some(source=>source.taskId===group.taskId));
-    const missing=!!prior && !existing && known.length>0 && known.every(Boolean);
-    return [{missing,task:task.title,source:known.map(t=>t?.title??"来源实践").join(" 或 ")||"来源实践"}];
-  }));
-}
-
 export function PracticeSetting({scope,title,allowClosed,value,change}:{
   scope:string;title:string;allowClosed:boolean;value:boolean|"closed";change(value:boolean|"closed"):void;
 }){
@@ -349,7 +332,10 @@ export function PublishPanel({
   const submission=(classId:string,id:string)=>overrides[JSON.stringify([classId,id])]??sample?.requiresSubmission(courseId,id)??true;
   const byClass=targets.map(target=>{
     const selected=tasks.filter(t=>submission(target.id,t.id)!=="closed");
-    return {target,selected,checks:publicationSources(selected,preview.data?.tasks??[],snapshot?.groups??groups.data?.groups,courseId,target.id)};
+    // A private exercise cannot supply a frozen version to an issued task.
+    // Sample releases only expose sources from the very same edition.
+    const issued=selected.filter(t=>submission(target.id,t.id)===true);
+    return {target,selected,checks:publicationSources(issued,preview.data?.tasks??[],sample?[]:snapshot?.groups??groups.data?.groups,courseId,target.id)};
   });
   const missingSource=byClass.some(row=>row.checks.some(check=>check.missing));
   const emptyClass=!reading && byClass.find(row=>!row.selected.length);
@@ -361,7 +347,7 @@ export function PublishPanel({
       {failed?.id===target.id && <p role="alert">{failed.reason}</p>}
       {sample && tasks.map(t=><p key={t.id}>{taskName(t)} · {settingLabel(submission(target.id,t.id))}</p>)}
       {checks.map((check,i)=><p key={i} role={check.missing?"alert":undefined}>「{check.task}」需要「{check.source}」的成果。
-        {check.missing?"本班未发放必需来源，请返回修改并一同选择。":"来源版本待核实，请确认该班已有可用版本。"}</p>)}
+        {check.missing?"请将来源任务一同发放并设为需要提交。免交练习的内容仅学生自己可见。":"来源版本待核实，请确认该班已有可用版本。"}</p>)}
     </div>)}
   </section>;
   async function publish() {

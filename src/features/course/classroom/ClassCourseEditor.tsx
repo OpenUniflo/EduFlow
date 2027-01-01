@@ -1,3 +1,4 @@
+import {usePracticeConfirmation} from "../practice/PracticeConfirmDialog";
 import {CourseMilestones,MilestoneButton,localMilestoneNotice} from "./CourseMilestones";
 import {usePracticePreview} from "./practicePreviewContext";
 import {IndependentPractice} from "./IndependentPractice";
@@ -144,6 +145,7 @@ function Editor({
   revision: number;
 }) {
   const [params, setParams] = useSearchParams();
+  const {ask:confirmEdit,dialog:editDialog}=usePracticeConfirmation();
   const platform=coursePreviewEnabled && !base.course.classScoped;
   const backTo=params.get("creator")==="teacher"?"/teaching/create?courseId="+encodeURIComponent(base.course.id):"/teaching";
   const navigate=useNavigate();
@@ -362,7 +364,7 @@ function Editor({
   async function removePoint(id:string) {
     try {
       const plan=planCoursePointRemoval(draft,runtime,id,nodes.find(n=>n.id===id)?.title??id,map.relations??[]);
-      if(!window.confirm(plan.details.join("\n"))) return;
+      if(!await confirmEdit(plan.details.join("\n"),{kicker:"课程编排",title:"移除学习点？",confirmLabel:"确认移除"}))return;
       if(await commit(plan.draft)) {
         dropBuffer(id);
         setParams(panelParams(params),{replace:true});
@@ -374,7 +376,7 @@ function Editor({
     if (busy || unsaved || preview) return;
     try {
       const plan=planCourseChapterRemoval(draft,runtime,id,map.relations??[]);
-      if(!window.confirm(plan.details.join("\n"))) return;
+      if(!await confirmEdit(plan.details.join("\n"),{kicker:"课程编排",title:"移除章节？",confirmLabel:"确认移除"}))return;
       if(await commit(plan.draft)) {
         const next=panelParams(params);
         for(const key of ["anchor","station","position","chapter","lesson"])next.delete(key);
@@ -989,7 +991,7 @@ function Editor({
 
       {covered.some(n=>n.id===node) && <button disabled={busy} onClick={async()=>{
         const plan=planAssignmentUnlink(runtime.assignments,runtime.assignmentCoverages,runtime.assignmentDependencies,taskId,node);
-        if(!plan || !window.confirm(plan.message))return;
+        if(!plan || !await confirmEdit(plan.message,{kicker:"实践任务",title:"解除与学习点的关联？",confirmLabel:"确认解除"}))return;
         if(await commit({...draft,assignments:plan.assignments,assignmentCoverages:plan.coverages}))inspect(node);
       }}>解除与本{pointLabel}的关联</button>}
       {!covered.length && <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
@@ -997,6 +999,7 @@ function Editor({
   </>;
   return (
     <main className="cw-page cw-course">
+      {editDialog}
       {error && <p role="alert">{error}</p>}
       <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}

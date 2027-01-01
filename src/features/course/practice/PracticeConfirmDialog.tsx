@@ -65,3 +65,29 @@ export function PracticeConfirmDialog({ titleId, native, kicker, title, descript
     {content}
   </div>;
 }
+
+type ConfirmOptions={title:string;confirmLabel:string;kicker:string};
+const switchWork:ConfirmOptions={kicker:"工作流",title:"更换工作流？",confirmLabel:"确认更换"};
+
+/** Resolve once, including when the containing editor is closed mid-confirmation. */
+export function usePracticeConfirmation(options:ConfirmOptions=switchWork){
+  const [prompt,show]=useState<ConfirmOptions & {description:string}>();
+  const pending=useRef<((allowed:boolean)=>void)|undefined>(undefined);
+  useLayoutEffect(()=>()=>{pending.current?.(false);pending.current=undefined;},[]);
+  function ask(description:string,labels=options){
+    if(pending.current)return Promise.resolve(false);
+    return new Promise<boolean>(resolve=>{
+      pending.current=resolve;
+      show({description,...labels});
+    });
+  }
+  function finish(allowed:boolean){
+    const resolve=pending.current;
+    pending.current=undefined;
+    show(undefined);
+    resolve?.(allowed);
+  }
+  const dialog=prompt && <PracticeConfirmDialog native {...prompt} cancelLabel="取消"
+    onCancel={()=>finish(false)} onConfirm={()=>finish(true)}/>;
+  return {ask,dialog};
+}

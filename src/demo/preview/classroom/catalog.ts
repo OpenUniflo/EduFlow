@@ -1,3 +1,4 @@
+import { templates, surveyCases } from "./workflow";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { PracticeClass } from "@/features/course/classroom/model";
 import type { DomainGovernanceState } from "@/features/knowledge/domain/DomainGovernanceRepository";
@@ -22,6 +23,7 @@ const tasks = [
   ["scope-note","scope","说明样本范围","说明哪些同学的出行情况可以由这次调查代表。","样本说明"],
   ["check","quality","检查数据完整性","核对两组的问卷数量，指出需要补充的数据。","完整性报告"],
   ["audit","quality","检查重复记录","说明如何识别重复问卷。","检查清单"],
+  ["sum","table","汇总出行问卷","分别运行两组问卷，核对步行与其他出行人数之和。","汇总结果"],
   ["conclusion","report","撰写分析结论","结合记录和检查结果，写出结论及其适用范围。","分析结论"],
 ];
 
@@ -35,11 +37,12 @@ export const sampleGraph: KnowledgeGraph = {
     id:nodeId+"-v1",nodeId,title,description,version:1,type:"conceptual",createdAt:time,createdBy:author,
     masteryCriteria:["能用问卷数据说明"+title+"的方法。"],
   })),
-  edges:[
+  edges:[...[
     ["notes","scope","记录数据时需要明确样本范围"],["notes","quality","用原始记录检查数据质量"],
     ["quality","table","整理表格时检查缺失值"],["proportion","scope","计算占比时要确认分母的范围"],
-    ["proportion","report","用比例解释分析结果"],
-  ].map(([source,target,reason])=>({id:source+"-"+target,source,target,reason,relation:"related",strength:1})),
+
+  ].map(([source,target,reason])=>({id:source+"-"+target,source,target,reason,relation:"related" as const,strength:1})),
+  {id:"proportion-report",source:"proportion",target:"report",reason:"先理解占比，再解释分析结果。",relation:"prerequisite",strength:"hard"}],
 };
 
 export const sampleGovernance: DomainGovernanceState = {
@@ -51,7 +54,8 @@ export const sampleGovernance: DomainGovernanceState = {
 
 export const classroom: PracticeClass = {
   id:"00000000-0000-4000-8000-000000000010",name:"示例一班",
-  students:[{id:"00000000-0000-4000-8000-000000000002",name:"示例 · 林同学",number:"1001"}],
+  students:[{id:"00000000-0000-4000-8000-000000000002",name:"示例 · 林同学",number:"1001"},
+    {id:"00000000-0000-4000-8000-000000000003",name:"示例 · 周同学",number:"1002"}],
 };
 
 export function emptyCourse(id:string,title:string,targetOutcome:string): CourseRuntimeData {
@@ -74,14 +78,20 @@ function course(courseId:string,title:string,classScoped:boolean): CourseRuntime
     chapters:units.map(([id,name,color],order)=>({id,courseId,title:name,order,color,description:name,outcome:name})),
     lessons:lessons.map(([id,title,chapterId],order)=>({id:"lesson-"+id,title,courseId,chapterId,order})),
     curriculumCoverages:lessons.map(([nodeId])=>({id:"cover-"+nodeId,courseId,nodeId,lessonId:"lesson-"+nodeId,role:"introduce",order:0})),
-    // The public sample has no assessment or prerequisite evidence for this
+    // The self-study samples have no assessment or prerequisite evidence for this
     // optional exercise. Use a practice-only placement at the same point.
     assignments:work.map(([id,nodeId,title,description,name],order)=>({
       ...(!classScoped && {pointPlacement:{nodeId,required:false}}),
       id,courseId,order,title,description,mode:"instruction",expectedOutput:"一份有数据依据的"+name+"。",
       requirements:["写清观察对象和范围。"],acceptanceCriteria:["说明判断依据","给出结论"],
       estimatedMinutes:10,completionCriterion:"submitted",workflowTemplateId:"",
-      outputContract:{outputs:[{id:"note",type:"text",field:"answer",name}],references:[]},
+      outputContract:{outputs:[{id:"note",type:"text",field:"answer",name}],
+        references:id==="journal" || id==="audit" ? [
+          {taskId:id==="journal"?"compare":"check",outputId:"note",input:"answer",required:true,allowSelf:id==="audit"}
+        ]:[]},
+      ...(id==="sum" && {mode:"workflow" as const,workflowTemplateId:templates[0].workflowId,classPractice:surveyCases,
+        requirements:["分别运行第一组和第二组问卷。"],acceptanceCriteria:["第一组数量正确","第二组数量正确"],
+        expectedOutput:"两组问卷各自的总数。",outputContract:undefined}),
     })),
     assignmentCoverages:!classScoped ? [] : work.map(([assignmentId,nodeId])=>({
       id:"apply-"+assignmentId,nodeId,role:"apply",assignmentId,required:assignmentId!=="scope-note",
@@ -90,6 +100,17 @@ function course(courseId:string,title:string,classScoped:boolean): CourseRuntime
 }
 export const sampleClassCourse=course("sample-observation","数据观察与表达",true);
 export const samplePublicCourse=course("sample-basics","示例课 · 数据分析入门",false);
+// The sample learner has studied these topics. This is independent of course readings and grades.
+export const sampleLearned=["notes","scope","quality","table","report"];
+export function personalCourses(ownerUserId:string) {
+  return (["published","draft"] as const).map(lifecycle=>{
+    const draft=lifecycle==="draft";
+    const r=course(draft?"sample-personal-draft":"sample-personal",draft?"示例个人课 · 问卷设计草稿":"示例个人课 · 我的调查笔记",false);
+    return {...r,course:{...r.course,ownerUserId,courseType:"personal" as const,lifecycle,
+      generationStatus:draft?"draft" as const:"ready" as const},targetKnowledge:[{courseId:r.course.id,nodeId:"scope",required:true}]};
+  });
+}
+
 export const samplePlan={
   marked:["compare","check","conclusion"],
   links:[{source:"compare",target:"check"},{source:"check",target:"conclusion"}],

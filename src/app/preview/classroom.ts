@@ -1,12 +1,17 @@
+import { publicTask } from "@/features/course/classroom/assessment";
 import { canManageCourses } from "@/features/auth/capabilities";
 import type { AuthSession } from "@/features/auth/types";
 import type { PracticePreviewSource } from "@/features/course/classroom/practicePreviewContext";
 import { practiceMetrics, type PracticeDelivery, type PracticeGroup, type PracticeReceipt } from "@/features/course/classroom/model";
-import { activePointScope } from "@/features/course/classroom/issuedPractice";
-import { classPointProgress } from "@/features/course/classroom/classPointProgress";
+import { activePointScope, issuedPracticeRules, issuedEligibility } from "@/features/course/classroom/issuedPractice";
+import { classPointProgress, prerequisiteStatuses } from "@/features/course/classroom/classPointProgress";
 import { deliveryActions, practiceConflict, receiptReview } from "@/shared/learning/practiceLifecycle";
 import { reviewDecision } from "@/shared/learning/reviewDecision";
-import { classroom, samplePublicCourse } from "@/demo/preview/classroom/catalog";
+import { classroom, samplePublicCourse, personalCourses, sampleLearned } from "@/demo/preview/classroom/catalog";
+import { issuedOutputSources } from "@/shared/learning/deliveryVersion";
+import { inputDigest } from "@/features/course/learningPoints/runBinding";
+import { publicationSources } from "@/features/course/classroom/practicePresentation";
+import { handIn,type HandIn } from "./submissions";
 import { issue, names, newWorkspace, project, type Delivery, type Edition, type Entry, type Workspace } from "@/demo/preview/classroom/edition";
 
 export type Actor = {userId:string;profile:Pick<AuthSession,"role"|"capabilities">&{displayName:string}};
@@ -22,15 +27,28 @@ export const now=()=>new Date().toISOString();
 const byRequest=(course:string,group:string,id:string)=>JSON.stringify([course,group,id]);
 const points=(e:Edition)=>e.map.chapters.flatMap(ch=>ch.nodes);
 
+// There is only one delivery per learner and round. New editions replace
+// unopened questions, while started work stays on its original release.
+function roundDeliveries(rows:Delivery[]){
+  const active=new Map<string,Delivery>();
+  for(const row of rows){
+    const key=JSON.stringify([row.roundId,row.student.id]);
+    if(!active.has(key) || row.started)active.set(key,row);
+  }
+  return [...active.values()];
+}
+
 export class Classroom {
   actor?:Actor;
   private pending=new Map<string,Record<string,boolean>>();
   constructor(public data:Workspace=newWorkspace(),private remember:(data:Workspace)=>void=()=>{}){}
   get teacher(){return canManageCourses(this.actor?.profile);}
   get student(){return this.actor?.profile.role==="student" && !this.teacher;}
-  get rows(){return this.data.editions.flatMap(e=>e.rows);}
+  get rows(){return roundDeliveries(this.data.editions.flatMap(e=>e.rows));}
+  get reviewRows(){return roundDeliveries(this.data.editions.flatMap(e=>[...e.rows,...e.peerRows]));}
+  get courses(){return [samplePublicCourse,...(this.student?personalCourses(need(this.actor).userId):[])]}
   book(id:string){ return need(this.data.books.find(b=>b.source.course.id===id)); }
-  edition(id:string){return need(this.data.editions.find(e=>e.grant.id===id || e.rows.some(d=>d.id===id)));}
+  edition(id:string){return need(this.data.editions.find(e=>e.grant.id===id || e.rows.some(d=>d.id===id) || this.teacher && e.peerRows.some(d=>d.id===id)));}
   private byVersion(course:string,revision:string|number,group?:string){
     return this.data.editions.find(({grant:g})=>g.classId===group && g.courseId===course && g.revision===revision);
   }
@@ -67,13 +85,14 @@ export class Classroom {
     independent:(scope,id)=>{
       if(!this.student || scope.owner!==this.actor?.userId)return;
       const e=scope.kind==="class"?this.byVersion(scope.courseId,scope.revision,scope.classId):undefined;
+      const source=this.courses.find(r=>r.course.id===scope.courseId && r.revision===scope.revision && r.course.lifecycle==="published");
       const task=scope.kind==="class" ? e && e.grant.id===scope.accessId && e.privateIds.includes(id) &&
-        e.tasks.find(t=>t.id===id) : scope.courseId===samplePublicCourse.course.id && scope.revision===samplePublicCourse.revision &&
-        project({source:samplePublicCourse,draft:null,plan:{required:{},marked:[],links:[]}}).tasks.find(t=>t.id===id);
-      if(!task)return;
-      const key=JSON.stringify([scope.courseId,scope.revision,e?.grant.id,id]);
+        e.tasks.find(t=>t.id===id) : source &&
+        project({source,draft:null,plan:{required:{},marked:[],links:[]}}).tasks.find(t=>t.id===id);
+      if(!task || e && this.progress(e).blocked?.some(point=>task.knowledge.some(k=>k.id===point)))return;
+      const key=JSON.stringify([scope.owner,scope.courseId,scope.revision,e?.grant.id,id]);
       const actor=this.actor;
-      return {task,read:()=>this.actor===actor?this.data.answers[key]:undefined,save:answer=>{
+      return {task:publicTask(task),read:()=>this.actor===actor?this.data.answers[key]:undefined,save:answer=>{
         this.authorize(this.actor===actor && this.student);
         this.data.answers[key]=answer;
         this.remember(this.data);
@@ -94,14 +113,24 @@ export class Classroom {
     const choices=Object.fromEntries(taskIds.map(id=>[id,settings?.[id]??book.plan.required[id]??true]));
     const edition=issue(book,group,choices,this.data.editions,requestId,body.mode);
     if(edition.tasks.length!==taskIds.length)throw new SampleError("任务范围有变，请重新核对。");
+    const assigned=roundDeliveries([...edition.rows,...this.rows]).filter(row=>edition.rows.includes(row));
+    for(const round of new Set(assigned.map(r=>r.roundNumber))){
+      const ids=new Set(assigned.filter(r=>r.roundNumber===round).map(r=>r.taskId));
+      const issued=edition.tasks.filter(t=>ids.has(t.id));
+      if(publicationSources(issued,p.tasks,[],course,classId).length)
+        throw new SampleError("本轮缺少可用的来源任务。若来源已在旧版开始，请一同开启新一轮。");
+    }
     this.data.editions.unshift(edition);
     this.pending.delete(key);
     return {count:edition.rows.length,revision:edition.grant.revision};
   }
   history(id:string){return this.data.submissions.filter(s=>s.delivery_id===id);}
-  task(row:Delivery){return need(this.edition(row.id).tasks.find(t=>t.id===row.taskId));}
+  task(row:Delivery){
+    const task=need(this.edition(row.id).tasks.find(t=>t.id===row.taskId));
+    return this.teacher?task:publicTask(task);
+  }
   review(s:Entry){
-    const row=need(this.rows.find(r=>r.id===s.delivery_id));
+    const row=need(this.reviewRows.find(r=>r.id===s.delivery_id));
     const t=this.task(row);
     return receiptReview({scope:"class",current:this.history(row.id).find(x=>!x.withdrawn_at)?.id===s.id,
       withdrawnAt:s.withdrawn_at,status:s.status,hasQuestion:!!t.title,criteria:t.acceptanceCriteria,resultAvailable:true});
@@ -113,15 +142,16 @@ export class Classroom {
   }
   current(d:Delivery){
     const latest=this.history(d.id).find(s=>!s.withdrawn_at);
-    return {...d,latest:latest?this.summary(latest):null};
+    const {student:_,...delivery}=d;
+    return {...delivery,latest:latest?this.summary(latest):null};
   }
   progress(e:Edition){
     return classPointProgress(classroom.students[0].id,e.grant,e.map,e.rows.map(d=>this.current(d)),e.grant.revision,
-      new Set(),new Set(),activePointScope(e.graph));
+      new Set(sampleLearned),new Set(),activePointScope(e.graph));
   }
   mine(){
     const editions=this.student?this.data.editions:[];
-    return {access:editions.map(e=>e.grant),deliveries:editions.flatMap(e=>e.rows.map(d=>this.current(d))),
+    return {access:editions.map(e=>e.grant),deliveries:this.student?this.rows.map(d=>this.current(d)):[],
       counts:editions.map(e=>{
         const state=this.progress(e);
         return {...e.grant,knowledgeCount:points(e).length,chapterCount:e.map.chapters.length,
@@ -130,45 +160,78 @@ export class Classroom {
   }
   groups():PracticeGroup[]{
     return [...new Map([...this.rows].reverse().map(d=>[d.roundId,d])).values()].map(row=>{
-      const status=this.current(row).latest?.status;
-      return {...row,id:row.roundId,taskTitle:row.title,deliveredVersions:this.rows.filter(r=>r.roundId===row.roundId).map(r=>r.revision),
-        pending:Number(status==="submitted"),accepted:Number(status==="accepted"),submitted:Number(!!status),count:1};
+      const roster=this.roster(row.roundId);
+      const statuses=roster.rows.map(d=>d.latest?.status);
+      const {student:_,...delivery}=row;
+      return {...delivery,id:row.roundId,taskTitle:row.title,deliveredVersions:Object.keys(roster.requirements).map(Number),
+        pending:statuses.filter(v=>v==="submitted").length,accepted:statuses.filter(v=>v==="accepted").length,
+        submitted:statuses.filter(Boolean).length,count:statuses.length};
     }).sort((a,b)=>b.pending-a.pending || b.publishedAt.localeCompare(a.publishedAt));
   }
   roster(id:string){
-    const rows=this.rows.filter(row=>row.roundId===id);
-    const row=need(rows[0]);
-    const latest=this.current(row).latest;
-    return {requirements:Object.fromEntries(rows.map(d=>[d.revision,this.task(d)])),rows:[
-      {id:row.id,student:classroom.students[0].name,version:row.revision,latest,started:row.started,
-        versions:rows.flatMap(d=>this.history(d.id).filter(s=>s.id!==latest?.id).map(s=>this.summary(s)))}]};
+    const rows=this.reviewRows.filter(row=>row.roundId===id);
+    need(rows[0]);
+    const roster=rows.map(row=>{
+      const latest=this.current(row).latest;
+      return {id:row.id,student:row.student.name,version:row.revision,latest,started:row.started,
+        versions:this.history(row.id).filter(s=>!s.withdrawn_at && s.id!==latest?.id).map(s=>this.summary(s))};
+    });
+    return {requirements:Object.fromEntries(rows.map(d=>[d.revision,this.task(d)])),rows:roster};
   }
   receipt(s:Entry){
-    const row=need(this.rows.find(d=>d.id===s.delivery_id));
+    const row=need((this.teacher?this.reviewRows:this.rows).find(d=>d.id===s.delivery_id));
     const review=this.teacher?this.review(s):undefined;
-    return {review,readOnly:!!review&&!review.canGrade,releaseId:row.releaseId,versions:this.history(row.id).map(h=>this.summary(h)),
-      roundId:row.roundId,roundNumber:row.roundNumber,studentId:classroom.students[0].id,student:classroom.students[0].name,
-      className:row.className,task:this.task(row),revision:row.revision,submission:{...s,review}};
+    const {requestId:_,requestKey:__,inputs,...submission}=s;
+    return {review,inputs,outputSources:inputs?.length?this.sources(row):undefined,readOnly:!!review&&!review.canGrade,releaseId:row.releaseId,versions:this.history(row.id).map(h=>this.summary(h)),
+      roundId:row.roundId,roundNumber:row.roundNumber,studentId:row.student.id,student:row.student.name,
+      className:row.className,task:this.task(row),revision:row.revision,submission:{...submission,review}};
+  }
+  private sources(row:Delivery){
+    const e=this.edition(row.id);
+    const rows=this.reviewRows.filter(d=>d.student.id===row.student.id && d.classId===row.classId && d.courseId===row.courseId);
+    return issuedOutputSources(rows,row.revision,row.roundNumber,this.task(row).outputContract?.references??[])
+      .map(source=>({...source,outputContract:e.tasks.find(t=>t.id===source.id)?.outputContract}));
   }
   delivery(id:string):PracticeDelivery{
     const row=need(this.rows.find(d=>d.id===id));
-    return {...this.current(row),history:this.history(id).map(s=>this.summary(s)),task:this.task(row),outputSources:[],blocked:null};
+    const current=this.current(row),task=this.task(row),e=this.edition(id);
+    const rows=e.rows.map(d=>this.current(d));
+    const ids=task.practicePointId?[task.practicePointId]:task.knowledge.map(n=>n.id);
+    const gate=issuedPracticeRules(e.map,e.grant,new Set(sampleLearned),activePointScope(e.graph))(
+      ids,new Set(this.progress(e).blocked),task.practicePointId?task.id:undefined);
+    const eligibility=issuedEligibility(gate,{published:true,status:current.latest?.status??(row.started?"started":"not_started"),
+      hardDependencyStatuses:prerequisiteStatuses(rows,current,task.prerequisites,row.revision,"class")});
+    const outputSources=this.sources(row);
+    return {...current,history:this.history(id).map(s=>this.summary(s)),task,outputSources,
+      blocked:eligibility.reason,missingPoints:eligibility.missingPoints?.slice()};
   }
-  submit(id:string,requestId:string,response:Entry["response"]){
+  available(d:PracticeDelivery){
+    const ids=new Set([d.id,...d.outputSources?.map(s=>s.deliveryId)??[]]);
+    return this.data.outputs.filter(o=>!o.revoked && ids.has(o.delivery_id));
+  }
+  async submit(id:string,b:HandIn){
     this.authorize(this.student);
+    const actor=need(this.actor);
+    const d=this.delivery(id);
+    const {requestId}=b;
+    if(!requestId || b.releaseId!==d.releaseId)throw new SampleError("发放版本已变化，请重新打开任务。");
+    const requestKey=await inputDigest(b);
     const prior=this.history(id).find(s=>s.requestId===requestId);
     if(prior){
-      if(JSON.stringify(response)!==JSON.stringify(prior.response))throw new SampleError(practiceConflict.key);
+      if(requestKey!==prior.requestKey)throw new SampleError(practiceConflict.key);
+      if(prior.withdrawn_at)throw new SampleError(practiceConflict.withdrawn);
       return {id:prior.id};
     }
-    const row=need(this.rows.find(d=>d.id===id));
-    if(!response || response.kind!=="answer" || !response.text?.trim())throw new SampleError("请先填写回答。");
-    const allowed=deliveryActions(this.current(row));
-    if(!allowed.canSubmit)throw new SampleError(allowed.viewOnly?practiceConflict.submitted:practiceConflict.start);
-    const entry:Entry={id:crypto.randomUUID(),requestId,delivery_id:id,created_at:now(),status:"submitted",
-      feedback:null,response,runs:[],metrics:practiceMetrics([])};
+    if(!deliveryActions(d).canSubmit)throw new SampleError(d.blocked??practiceConflict.start);
+    const frozen=await handIn(actor.userId,d,b,this.available(d)).catch(()=>{
+      throw new SampleError("回答、案例或使用的版本已变化，请核对后重新提交。");
+    });
+    this.authorize(this.actor===actor && this.student);
+    const declarations=frozen.selectedResults?.caseResults??frozen.artifact?.caseResults??[];
+    const metrics={...practiceMetrics([]),runs:declarations.length,cases:new Set(declarations.map(c=>c.caseId)).size};
+    const entry:Entry={id:crypto.randomUUID(),requestId,requestKey,delivery_id:id,created_at:now(),status:"submitted",
+      feedback:null,...structuredClone(frozen),runs:[],metrics};
     this.data.submissions.unshift(entry);
-    row.started=true;
     return {id:entry.id};
   }
   grade(id:string,judgments:unknown,feedback:string){

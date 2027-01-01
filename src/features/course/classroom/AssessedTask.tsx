@@ -28,7 +28,7 @@ import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { receiptUrl } from "./receiptLinks";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
-import {PracticeConfirmDialog} from "../practice/PracticeConfirmDialog";
+import {PracticeConfirmDialog,usePracticeConfirmation} from "../practice/PracticeConfirmDialog";
 import { studentWorkMeta } from "./studentWorks";
 import { WorkChoices } from "../practice/WorkChoices";
 import { Modal,valueSummary } from "./RatingStudio";
@@ -82,6 +82,9 @@ export function AssessedTask({
   const stopAfterCase = useRef(false);
   const [detail, report] = useState<string>();
   const [history, inspect] = useState(false);
+  const {ask:confirmRemoval,dialog:removalDialog}=usePracticeConfirmation({
+    kicker:"本机运行历史",title:"移除这次练习？",confirmLabel:"确认移除",
+  });
   const [confirm, confirming] = useState<string>();
   const [focus, locate] = useState<string>();
   const [dirty, mark] = useState(false);
@@ -405,12 +408,13 @@ export function AssessedTask({
         <RunSummary run={selected} source={task.cases.find(c=>c.id===selected.caseId)?.name}
           locate={wid===selected.document.definition.workflowId && work?.digest===selected.digest && work.definition.revision===selected.document.definition.revision && !d.blocked ? edit : undefined}/>
       </Modal>}
+      {removalDialog}
       {history && (
         <Modal title="本机运行历史" close={() => inspect(false)}>
           {historyRows.map((a) => (
+            <div className="rf-history-row" key={a.runId}>
             <button
               className="rf-option"
-              key={a.runId}
               onClick={() => {
                 inspect(false);
                 report(a.runId);
@@ -421,6 +425,16 @@ export function AssessedTask({
               <small>{new Date(a.finishedAt).toLocaleString()}</small>
               <span>{evidence.eligible.has(a.runId)?"本版有效运行":!proofs.has(a.runId) && a.document.definition.workflowId===wid?"缺少对应证明":"旧版本或不同输入"}</span>
             </button>
+            {linked.actions.canStart && <button type="button" className="rf-soft" disabled={pending}
+              aria-label={"移除练习 · "+task.cases.find(c=>c.id===a.caseId)?.name}
+              onClick={async()=>{
+                if(!await confirmRemoval("本次运行将不再计入任务进度。已提交的版本和工作流运行记录会保留。"))return;
+                await busy("移除练习",async()=>{
+                  await save(p=>({...p,history:p.history.filter(item=>item.runId!==a.runId)}));
+                  setProofs(previous=>{const next=new Set(previous);next.delete(a.runId);return next;});
+                });
+              }}>移除</button>}
+            </div>
           ))}
           {!historyRows.length && <p>运行案例后可查看本机记录。</p>}
         </Modal>

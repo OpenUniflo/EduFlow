@@ -1,7 +1,7 @@
 /** Selected once at build time. Only the app may attach the sample adapter.
  * Deliberately excludes headers, SDK sessions and the live transport. */
 export const frontendDemo = import.meta.env.VITE_EDUFLOW_FRONTEND_DEMO === "true";
-type Handler = (url: URL, method: string, body?: string) => Response;
+type Handler = (url: URL, method: string, body?: string) => Response | Promise<Response>;
 let handler: Handler | undefined;
 
 export function installPreviewTransport(respond: Handler) {

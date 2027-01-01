@@ -9,19 +9,21 @@ import { practicePositions, positionRule } from "@/features/course/classroom/cla
 import { issuedCourseMap } from "@/features/course/classroom/issuedCourseMap";
 import { withPrivatePlacements, type PrivateAnswer } from "@/features/course/classroom/practicePreviewContext";
 import { releaseIssues, releaseContent, type CourseAccess } from "@/features/course/classroom/courseRelease";
-import type { PracticeClass, StudentDelivery } from "@/features/course/classroom/model";
+import {practiceMetrics,type PracticeClass,type PracticeStudent,type StudentDelivery} from "@/features/course/classroom/model";
+import type { OutputSnapshot } from "@/features/course/learningPoints/outputSnapshot";
 import type { ClassSubmission } from "@/features/course/classroom/SubmittedWorkflow";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { MilestoneLink } from "@/features/course/classroom/courseSurface";
+import { templates } from "./workflow";
 import { classroom, sampleClassCourse, sampleGraph, samplePlan } from "./catalog";
 
 export type Plan = {marked:string[]; links:readonly MilestoneLink[]; required:Record<string,boolean>};
 export type Book = {source:CourseRuntimeData;draft:PersistedCourseAuthoringDraft|null;plan:Plan};
-export type Delivery = StudentDelivery & {roundId:string;releaseId:string;roundNumber:number};
-export type Entry = ClassSubmission["submission"] & {requestId:string};
+export type Delivery = StudentDelivery & {student:PracticeStudent;roundId:string;releaseId:string;roundNumber:number};
+export type Entry = ClassSubmission["submission"] & {requestId:string;requestKey?:string;inputs?:ClassSubmission["inputs"]};
 export type Edition = ReturnType<typeof issue>;
 export type Output = {id:string;task_id:string;delivery_id:string;output_id:string;version:number;digest:string;created_at:string;
-  body:unknown;inputs:unknown;requestId:string;revoked?:boolean};
+  body:OutputSnapshot;inputs:Record<string,string>;requestId:string;revoked?:boolean};
 
 export type Workspace = {
   books:Book[]; classes:PracticeClass[]; editions:Edition[]; submissions:Entry[];
@@ -48,7 +50,21 @@ export function project(book:Book) {
   }
   const {map}=chapterScope(full,state.openChapterIds);
   const positions=practicePositions(map);
-  const tasks=runtime.assignments.flatMap(a=>positions.has(a.id)?draftTask(runtime,map,a.id)??[]:[]);
+  const tasks=runtime.assignments.flatMap(a=>{
+    const task=positions.has(a.id) && draftTask(runtime,map,a.id);
+    if(!task)return [];
+    const template=task.mode==="workflow" && templates.find(t=>t.workflowId===task.workflowTemplateId);
+    if(template && template.editor){
+      const {definition,editor}=template;
+      task.starter={root:{definition,editor,structuralValidity:true},children:[]};
+      task.inputSchema=definition.inputSchema;
+      task.outputSchema=definition.outputSchema;
+    }
+    // draftTask also spreads assignment-only fields. Keep the compiled
+    // settings once so the authoring copy cannot expose teacher case answers.
+    const {classPractice:_,...issued}=task as typeof task & {classPractice?:unknown};
+    return [issued];
+  });
   const revision=book.draft?.revision??0;
   return {graph,map,tasks,revision, ...releaseContent(map),issues:releaseIssues(map,tasks),
     digest:"sample-"+revision,excluded:[],openChapters:map.chapters.map(c=>c.title)};
@@ -74,12 +90,14 @@ export function issue(book:Book,group:PracticeClass,choices:Record<string,boolea
   const rows:Delivery[]=tasks.filter(t=>!privateIds.has(t.id)).map(t=>{
     const last=previous.flatMap(e=>e.rows).find(row=>row.taskId===t.id);
     const update=last && mode==="update";
-    return {...grant,id:crypto.randomUUID(),taskId:t.id,title:t.title,releaseId:crypto.randomUUID(),
+    return {...grant,student:classroom.students[0],id:crypto.randomUUID(),taskId:t.id,title:t.title,releaseId:crypto.randomUUID(),
       roundId:update?last.roundId:crypto.randomUUID(),roundNumber:update?last.roundNumber:(last?.roundNumber??0)+1,
       assessed:true,mode:t.mode,completion:positionRule(positions.get(t.id),t.completionCriterion),started:false,latest:null};
   });
   const map=withPrivatePlacements(issuedCourseMap(projection.map,rows,revision,revision),projection.map,privateIds);
-  return structuredClone({grant,map,graph:projection.graph,rows,tasks,requestId,
+  const peerRows=group.students.filter(s=>s.id!==classroom.students[0].id).flatMap(student=>
+    rows.map(row=>({...row,student,id:crypto.randomUUID()})));
+  return structuredClone({grant,map,graph:projection.graph,rows,tasks,peerRows,requestId,
     privateIds:[...privateIds],marks:[...names(book)].filter(([id])=>visible.has(id)),
     links:book.plan.links.filter(e=>visible.has(e.source)&&visible.has(e.target))});
 }
@@ -92,5 +110,13 @@ export function newWorkspace():Workspace {
     draft:{revision:1,updatedAt:new Date().toISOString(),previewRuntime:sampleClassCourse,state}};
   const choices=Object.fromEntries(sampleClassCourse.assignments.map(t=>[t.id,book.plan.required[t.id]??true]));
   const edition=issue(book,classroom,choices,[],crypto.randomUUID(),"new-round");
-  return {books:[book],classes:[structuredClone(classroom)],editions:[edition],submissions:[],answers:{},outputs:[],steps:[]};
+  const peer=edition.peerRows.find(r=>r.taskId==="compare")!;
+  peer.started=true;
+  const submissions:Entry[]=["两组的步行人数分别为 12 人和 9 人，占比均为一半。","第一组步行的人更多。"].map((text,i)=>({
+    id:crypto.randomUUID(),delivery_id:peer.id,requestId:crypto.randomUUID(),created_at:new Date(Date.now()-i*60000).toISOString(),
+    status:i?"needs_revision":"submitted",feedback:i?"请结合有效问卷总数比较占比。":null,
+    reviewed_at:i?new Date(Date.now()-30000).toISOString():null,response:{kind:"answer",text},runs:[],metrics:practiceMetrics([]),
+  }));
+  return {books:[book],classes:[structuredClone(classroom),{...structuredClone(classroom),name:"示例二班",id:"00000000-0000-4000-8000-000000000011"}],
+    editions:[edition],submissions,answers:{},outputs:[],steps:[]};
 }

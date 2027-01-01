@@ -1,16 +1,21 @@
 import { emptyCourse, sampleGraph, sampleGovernance, sampleMicro, samplePublicCourse, classroom } from "@/demo/preview/classroom/catalog";
-import { project, type Entry } from "@/demo/preview/classroom/edition";
+import { templates } from "@/demo/preview/classroom/workflow";
+import { project } from "@/demo/preview/classroom/edition";
 import type { PracticeClass } from "@/features/course/classroom/model";
 import type { CourseAuthoringDraftRead, PersistedCourseAuthoringDraft } from "@/features/course/authoring/CourseAuthoringDraftRepository";
 import type { TeachingEdition, TeachingPlan } from "@/features/course/classroom/simulationActivities";
 import { isMicroReviewSubmissionCorrect, type MicroLearningSubmission } from "@/features/learning/micro/microLearning";
 import { Classroom, SampleError, need, now } from "./classroom";
 import { deliveryActions, practiceConflict } from "@/shared/learning/practiceLifecycle";
+import {checkInputs,type HandIn} from "./submissions";
+import {readOutputSnapshot,selfInputSnapshot} from "@/features/course/learningPoints/outputSnapshot";
+import {selfPort} from "@/features/course/learningPoints/outputContract";
+import {inputDigest} from "@/features/course/learningPoints/runBinding";
 import { records, receipts } from "./records";
 
-type Body = PersistedCourseAuthoringDraft & PracticeClass & Parameters<Classroom["publish"]>[0] & {
+type Body = HandIn & PersistedCourseAuthoringDraft & PracticeClass & Parameters<Classroom["publish"]>[0] & {
   expectedRevision:number;title:string;targetOutcome:string;action:string;accessId:string;pointId:string;
-  feedback:string;judgments:unknown;artifact?:{response?:Entry["response"]};outputId:string;body:unknown;sources:unknown;
+  feedback:string;judgments:unknown;input:string;outputId:string;body:unknown;sources?:Record<string,string>;
   snapshot:string;stepId:string;submission?:MicroLearningSubmission;
 };
 
@@ -25,7 +30,7 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
     features:{browserModelSyncEnabled:false,embeddingEnabled:false,workflowFileMode:"local"}};
   if(path==="/api/courses"){
     if(get){
-      const courses=[samplePublicCourse,...(teacher?data.books.map(c=>c.source):[])];
+      const courses=[...room.courses,...(teacher?data.books.map(c=>c.source):[])];
       return target?{course:need(courses.find(c=>c.course.id===target))}:{courses};
     }
     if(method==="POST"){
@@ -49,8 +54,8 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
   }
   if(path==="/api/navigation" && get)return navigation(course);
   room.authorize(!!actor);
-  if(path==="/api/progress" && get)return {userKnowledge:[],courseStates:[{userId:actor?.userId,courseId:samplePublicCourse.course.id,
-    isActive:student,assignmentStates:{},materialStates:{},updatedAt:now()}]};
+  if(path==="/api/progress" && get)return {userKnowledge:[],courseStates:room.courses.filter(r=>r.course.lifecycle==="published").map(r=>({userId:actor?.userId,courseId:r.course.id,
+    isActive:student,assignmentStates:{},materialStates:{},updatedAt:now()}))};
   if(path==="/api/course-authoring"){
     room.authorize(teacher);
     const book=room.book(course);
@@ -64,6 +69,11 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
       book.draft={...result,state:b.state,previewRuntime:b.previewRuntime};
       return result;
     }
+  }
+  if(path==="/api/workflows" && get && resource==="templates"){
+    const purpose=q.get("purpose");
+    const list=templates.filter(t=>!purpose || t.purpose===purpose);
+    return target?need(list.find(t=>t.workflowId===target)):{items:list.map(({workflowId,name,description,purpose})=>({workflowId,name,description,purpose}))};
   }
   if(path==="/api/workflows" && get)return {items:[],drafts:[],records:[],total:0};
   if(path==="/api/learning" && get)return {items:[],submissions:[]};
@@ -89,15 +99,26 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
       case "delivery":room.authorize(student);return room.delivery(target);
       case "own-submission":case "submission":{
         room.authorize(a==="own-submission"?student:teacher);
-        return room.receipt(need(data.submissions.find(s=>s.id===target)));
+        const entry=need(data.submissions.find(s=>s.id===target));
+        if(teacher && entry.withdrawn_at)return {audit:{id:entry.id,createdAt:entry.created_at,withdrawnAt:entry.withdrawn_at}};
+        return room.receipt(entry);
       }
       case "outputs":{
         room.authorize(student);
         if(!target)return {outputs:[],trace:[]};
-        const rows=room.edition(target).rows;
+        const d=room.delivery(target);
+        if(d.releaseId!==q.get("releaseId"))throw new SampleError("所选任务版本已变化。");
         const version=q.get("snapshot");
-        const outputs=data.outputs.filter(o=>!o.revoked && rows.some(d=>d.id===o.delivery_id));
-        return {outputs:version?outputs.filter(o=>o.id===version):outputs.map(o=>({...o,body:undefined})),trace:[]};
+        const list=room.available(d).filter(o=>!version || o.id===version);
+        const outputs=list.map(({requestId:_,inputs:__,body,...row})=>version?{...row,body}:row);
+        const trace=version?list.flatMap(o=>Object.entries(o.inputs).flatMap(([input,id])=>{
+          const source=data.outputs.find(item=>item.id===id);
+          if(!source)return [];
+          const info=(row:typeof o)=>({id:row.id,title:need(room.rows.find(r=>r.id===row.delivery_id)).title,version:row.version});
+          return [{...info(o),input,source_id:id,basis:o.body.runId?"local_run":"text"},
+            {...info(source),input:null,source_id:null,basis:null}];
+        })):[];
+        return {outputs,trace};
       }
     }
   }
@@ -105,32 +126,31 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
     switch(a){
       case "start":{
         const row=need(room.rows.find(d=>d.id===target));
-        if(!deliveryActions(room.current(row)).canStart)throw new SampleError(practiceConflict.submitted);
+        const d=room.delivery(target);
+        if(b.releaseId && b.releaseId!==row.releaseId || !deliveryActions(d).canStart)throw new SampleError(d.blocked??practiceConflict.submitted);
         row.started=true;return {started:true};
       }
-      case "submit":return room.submit(target,b.requestId,b.artifact?.response);
+      case "submit":return room.submit(target,b);
       case "withdraw":{
         const s=need(data.submissions.find(x=>x.id===b.id));
+        need(room.rows.find(r=>r.id===s.delivery_id));
         s.withdrawn_at??=now();s.withdrawal_source="panel";return {saved:true};
       }
       case "reading-tick":case "complete-reading":{
-        const {grant,map}=room.edition(b.accessId);
+        const edition=room.edition(b.accessId);
+        const {grant,map}=edition;
+        room.authorize(b.accessId===grant.id && !room.progress(edition).blocked?.includes(b.pointId));
         const point=need(map.chapters.flatMap(ch=>ch.nodes).find(n=>n.id===b.pointId));
         if(a==="reading-tick")return {token:point.id,elapsed:point.minimumReadingSeconds??5,required:point.minimumReadingSeconds??5};
         grant.readings={...grant.readings,[point.id]:Date.now()};return {completed:true};
       }
-      case "save-output":{
-        const row=need(room.rows.find(r=>r.id===target));
-        const old=data.outputs.filter(o=>o.delivery_id===target && o.output_id===b.outputId);
-        let saved=old.find(o=>o.requestId===b.requestId);
-        if(!saved){
-          saved={id:crypto.randomUUID(),requestId:b.requestId,delivery_id:target,task_id:row.taskId,output_id:b.outputId,
-            version:old.length+1,created_at:now(),body:b.body,inputs:b.sources,digest:crypto.randomUUID()};
-          data.outputs.unshift(saved);
-        }
-        return {id:saved.id,version:saved.version};
+      case "save-input":case "save-output":return saveVersion(room,target,b,a==="save-input");
+      case "revoke-output":{
+        const d=room.delivery(target);
+        room.authorize(d.releaseId===b.releaseId && deliveryActions(d).canStart);
+        need(data.outputs.find(o=>o.id===b.snapshot && o.delivery_id===target)).revoked=true;
+        return {ok:true};
       }
-      case "revoke-output":need(data.outputs.find(o=>o.id===b.snapshot && o.delivery_id===target)).revoked=true;return {ok:true};
     }
   }
   room.authorize(teacher);
@@ -178,4 +198,29 @@ export function respond(room:Classroom,url:URL,method:string,b:Body,navigation:(
       }
     }
   }
+}
+
+async function saveVersion(room:Classroom,target:string,b:Body,self:boolean){
+  const actor=room.actor,d=room.delivery(target);
+  room.authorize(d.releaseId===b.releaseId && deliveryActions(d).canStart);
+  const outputId=self?selfPort(b.input):b.outputId;
+  const sources=b.sources??{};
+  const old=room.data.outputs.filter(o=>o.delivery_id===target && o.output_id===outputId);
+  const digest=await inputDigest({body:b.body,sources});
+  const prior=old.find(o=>o.requestId===b.requestId);
+  if(prior){
+    if(prior.digest!==digest || prior.revoked)throw new SampleError(practiceConflict.key);
+    return {id:prior.id,version:prior.version};
+  }
+  try{
+    const body=self?selfInputSnapshot(d.task,b.input,b.body):readOutputSnapshot(d.task,outputId,b.body);
+    if(!self)await checkInputs(d,room.available(d),sources,{
+      text:d.task.mode==="instruction"?String(body.value):undefined,run:b.run,definition:body.type==="workflow",
+    });
+    room.authorize(room.actor===actor && room.student);
+    const id=crypto.randomUUID(),version=old.length+1;
+    room.data.outputs.unshift({id,requestId:b.requestId,delivery_id:target,task_id:d.task.id,output_id:outputId,
+      version,created_at:now(),body,inputs:sources,digest});
+    return {id,version};
+  }catch{throw new SampleError("请核对内容和使用的版本后再保存。");}
 }

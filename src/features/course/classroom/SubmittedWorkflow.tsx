@@ -24,6 +24,7 @@ export type ClassSubmission = {
   review?:import("@/shared/learning/practiceLifecycle").ReceiptReview;
   readOnly?:boolean;
   historyOnly?: boolean;
+  outputSources?:import("./outputPresentation").OutputSources;
   inputs?: {input:string;output_id?:string;task_id?:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
   roundNumber?:number;
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
@@ -43,7 +44,7 @@ export function SubmittedInputs({entry}:{entry:ClassSubmission}) {
   if(!entry.inputs?.length) return null;
   return <section><h3>随提交保留的引用</h3>
     {entry.inputs.map(item=><details key={item.input}>
-      <summary>{inputName(item.input,entry.task)} · {outputName(item)} · v{item.version}</summary>
+      <summary>{inputName(item.input,entry.task)} · {outputName(item,entry.outputSources)} · v{item.version}</summary>
       <pre className="cw-answer-text">{outputText(item.body.value)}</pre>
     </details>)}
   </section>;

@@ -1,3 +1,4 @@
+import { usePracticeConfirmation } from "../practice/PracticeConfirmDialog";
 import { RunThreshold } from "./RunThreshold";
 import { useEffect, useState } from "react";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
@@ -18,6 +19,7 @@ export function PracticeSettingsEditor({
   settings: PracticeSettings;
   change(value: PracticeSettings): void;
 }) {
+  const {ask,dialog}=usePracticeConfirmation();
   const [templates, setTemplates] = useState<WorkflowTemplateSummary[]>([]),
     [schema, setSchema] = useState<JsonSchema>(),
     [output, setOutput] = useState<JsonSchema>(),
@@ -65,16 +67,18 @@ export function PracticeSettingsEditor({
   }, [template]);
   return (
     <div className="cw-form">
+      {dialog}
       <label>
         起步工作流
         <select
           data-field="template" aria-label="起步工作流"
           value={template}
-          onChange={(e) => {
+          onChange={async(e) => {
+            const next=e.target.value;
             if (template && settings.cases.some(c=>Object.keys(c.input ?? {}).length) &&
-              !window.confirm("更换工作流将清空案例中的输入值，保留案例名称。继续？")) return;
+              !await ask("将清空现有案例的输入值，保留案例名称。")) return;
             change({...settings,outputSchema:undefined,resultFields:settings.submissionMode==="results"?[]:undefined,cases:settings.cases.map(c=>({...c,input:{}}))});
-            setTemplate(e.target.value);
+            setTemplate(next);
           }}
         >
           <option value="">请选择模板</option>

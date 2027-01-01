@@ -1,3 +1,4 @@
+import { usePracticeConfirmation } from "../practice/PracticeConfirmDialog";
 import { useState, useEffect, useRef } from "react";
 import { Workflow, Plus, Play, Eye, Copy } from "lucide-react";
 import {
@@ -47,10 +48,10 @@ function Overview({ pack }: { pack: TeachingPack }) {
   );
 }
 
-async function copyForEditing(pack: TeachingPack, open: (id: string) => void) {
+async function copyForEditing(pack: TeachingPack, open: (id: string) => void, ask:ReturnType<typeof usePracticeConfirmation>["ask"]) {
   const { name, revision } = pack.root.definition;
   const scope = pack.children.length ? `及其 ${pack.children.length} 个子工作流` : "";
-  if (!window.confirm(`将“${name}”${revision > 0 ? " v" + revision : ""}${scope}复制到本机的“我的作品”？\n副本可独立编辑。原工作流不变，凭据和运行记录不会复制。`)) return;
+  if (!await ask(`将“${name}”${revision > 0 ? " v" + revision : ""}${scope}复制到本机的“我的作品”？\n副本可独立编辑。原工作流不变，凭据和运行记录不会复制。`,{kicker:"工作流",title:"复制到我的作品？",confirmLabel:"确认复制"})) return;
   const { workflowId } = await browserApi().openClassStarter(crypto.randomUUID(), pack.root, pack.children);
   open(workflowId);
 }
@@ -62,6 +63,7 @@ export function TemplateGallery({
   search: string;
   open(id: string): void;
 }) {
+  const {ask,dialog}=usePracticeConfirmation();
   const [packs, set] =
       useState<
         { item: WorkflowTemplateSummary; pack: TeachingPack | null }[]
@@ -99,7 +101,7 @@ export function TemplateGallery({
     lock(true);
     fail("");
     try {
-      await copyForEditing(pack, open);
+      await copyForEditing(pack, open, ask);
     } catch (e) {
       fail((e as Error).message);
       preview(undefined);
@@ -114,6 +116,7 @@ export function TemplateGallery({
   );
   return (
     <section className="rf ef-teach-gallery">
+      {dialog}
       <div className="rf-line">
         <div className="rf-row">
           {["", "course", "starter"].map((k, i) => (
@@ -253,6 +256,7 @@ export function TeachingSource({
   settings: PracticeSettings;
   select(id: string, pack: TeachingPack): void;
 }) {
+  const {ask,dialog}=usePracticeConfirmation();
   const [pack, set] = useState<TeachingPack>(),
     [next, offer] = useState<TeachingPack>(),
     [candidate, compare] = useState<TeachingPack>(),
@@ -335,6 +339,7 @@ export function TeachingSource({
   const problems = pack ? mismatches(pack, settings.cases) : [];
   return (
     <div className="ef-teach-source">
+      {dialog}
       <div className="rf-row">
         <button
           className={works ? "rf-soft" : ""}
@@ -402,7 +407,7 @@ export function TeachingSource({
             ) : (
               <button
                 disabled={busy}
-                onClick={() => void action(() => copyForEditing(pack, edit))}
+                onClick={() => void action(() => copyForEditing(pack, edit, ask))}
               >
                 复制并编辑
               </button>

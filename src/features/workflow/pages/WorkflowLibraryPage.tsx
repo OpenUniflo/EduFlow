@@ -479,19 +479,19 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     {error ? <section className="ef-works-state ef-works-state--error" role="alert"><AlertTriangle size={26} aria-hidden="true" /><h2>作品暂时无法加载</h2><p>{error}</p><Button variant="secondary" onClick={() => { setLoading(true); setRetry(value => value + 1); }}>重试</Button></section>
       : loading ? <div className="ef-works-grid" aria-busy="true" aria-label="正在加载作品">{Array.from({ length: 8 }, (_, index) => <div className="ef-works-skeleton" key={index}><span /><span /><span /><span /></div>)}</div>
       : visible.length ? <>
-        <section className="ef-works-grid" aria-label="我的作品列表">
+        <section className="ef-works-grid" aria-label={tab==="practice"?"我的任务列表":"我的作品列表"}>
           {visible.map(entry => entry.kind === "workflow"
             ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onHistory={()=>{setMenu(null);showRuns(entry.item)}} onOpen={event => openWorkflow(entry.item, event.currentTarget)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
             : <PracticeCard returnTo={returnTo} key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={event => rememberPosition(scrollKey,event.currentTarget)} onOpen={event => openPractice(entry.item, event.currentTarget)} />)}
         </section>
-        <nav className="ef-works-pagination" aria-label="作品分页">
+        <nav className="ef-works-pagination" aria-label={tab==="practice"?"任务分页":"作品分页"}>
           <label>每页 <select aria-label="每页数量" value={pageSize} onChange={event => change("size", event.target.value)}><option value="12">12 条</option><option value="24">24 条</option></select></label>
           <span>共 {filtered.length} 项 · 第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} 项</span>
           {pages>1 && <div className="ef-works-pager"><Button size="32" variant="secondary" disabled={page <= 1} onClick={() => change("page", String(page - 1))}>上一页</Button><span>第 {page} / {pages} 页</span><Button size="32" variant="secondary" disabled={page >= pages} onClick={() => change("page", String(page + 1))}>下一页</Button></div>}
         </nav>
       </> : classroomError && tab!=="workflow" ? null : <section className="ef-works-state">
         <FolderOpen size={30} aria-hidden="true" />
-        <h2>{filtering ? "没有匹配的作品" : tab === "practice" ? "还没有任务作品" : tab === "workflow" ? "还没有工作流" : "还没有作品"}</h2>
+        <h2 role="status">{filtering ? "没有匹配的" : "还没有"}{tab === "practice" ? "任务" : tab === "workflow" ? "工作流" : "作品"}</h2>
         <p>{filtering ? "调整搜索词或来源后再试。" : tab === "practice" ? "这里列出已开放的任务和历史回执。个人保存的成果可在原实践中查看。" : "从空白画布或起步模板开始搭建第一个工作流。"}</p>
         <div className="ef-works-state-actions">{filtering ? <Button variant="secondary" onClick={clearFilters}>清除筛选</Button> : null}{tab !== "practice" ? <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button> : null}</div>
       </section>}

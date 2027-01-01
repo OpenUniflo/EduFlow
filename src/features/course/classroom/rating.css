@@ -498,6 +498,12 @@
   display: block;
   font-size: var(--fs-20);
 }
+.rf-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-8);
+  align-items: center;
+}
 .rf.rf .rf-option {
   justify-content: space-between;
   flex-wrap: wrap;

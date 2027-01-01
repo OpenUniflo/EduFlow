@@ -163,7 +163,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
       <h1>{task.title}</h1>
       {entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> :
-        <details className="cw-brief"><summary>查看任务要求</summary><TaskBrief task={task}/></details>}
+        <details className="cw-brief"><summary>查看任务要求</summary><TaskBrief task={task} sources={entry.outputSources}/></details>}
       {teacher && !acknowledged && <ReviewState review={entry.review}/>}
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : teacher ? reviewStatusLabel(submission.status,entry.review,statusText(submission.status)) : statusText(submission.status)}</h2>
       {withdrawal}

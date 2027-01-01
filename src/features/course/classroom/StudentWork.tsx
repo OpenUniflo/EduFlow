@@ -7,7 +7,7 @@ import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { practiceLabel } from "./labels";
 import {submissionSummary} from "../practice/resultPresentation";
 import {inspectWork,openOutputWorkflow,verifyWorkChoice} from "./taskReview";
-import {PracticeConfirmDialog,PracticeDialog,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
+import {PracticeConfirmDialog,PracticeDialog,usePracticeConfirmation,useSubmitConfirmation} from "../practice/PracticeConfirmDialog";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -284,9 +284,10 @@ function TaskWorkspace({
       setBusy(false);
     }
   }
+  const {ask:askSwitch,dialog}=usePracticeConfirmation();
   function confirmSwitch(workflowId:string) {
     const count=runs.filter(run=>run.document.definition.workflowId!==workflowId).length;
-    return !count || window.confirm("更换工作流会从本机草稿中移除 "+count+" 次练习记录。已提交的作品和已保存的云端成果将保留。确认更换？");
+    return !count || askSwitch("本机草稿将移除 "+count+" 次练习记录。已提交的作品和已保存的成果会保留。");
   }
   function switchWork(current:StoredPracticeDraft,workflowId:string) {
     if(current.runs.some(row=>row.document.definition.workflowId!==workflowId && !runs.some(r=>r.runId===row.runId)))
@@ -294,7 +295,7 @@ function TaskWorkspace({
     return switchPracticeWorkflow(current,workflowId);
   }
   async function pickWorkflow(item: WorkflowSummaryV2) {
-    if (!draft || busy || !confirmSwitch(item.workflowId)) return;
+    if (!draft || busy || !await confirmSwitch(item.workflowId)) return;
     setBusy(true);
     setError("");
     try {
@@ -438,6 +439,7 @@ function TaskWorkspace({
   const latestHistory = history[0];
   return (
     <main className="cw-page cw-task-page">
+      {dialog}
       <TaskScreen sources={d.outputSources} task={task} context={"题面 v" + d.revision}
         tools={<><PracticeLocation delivery={d} close={close}/><TaskRound delivery={d}/></>}
         receipt={history.length > 0 && (
@@ -494,7 +496,7 @@ function TaskWorkspace({
               <PracticeOutputs owner={owner} d={d} runs={runs} workflowId={draft?.workflowId} linked={linked} onSelect={async(input,item,body)=>{
                 if(body.type==="workflow"){
                   if(!draft || busy) throw Error("请等待任务草稿读取完成。");
-                  if(!confirmSwitch(workflowCopyId(d.id,item.id)))return false as const;
+                  if(!await confirmSwitch(workflowCopyId(d.id,item.id)))return false as const;
                   const opened=await openOutputWorkflow(d,item.id,body);
                   await inspectWork(task,opened.workflowId);
                   await save(current=>switchWork(current,opened.workflowId));
