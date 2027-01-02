@@ -257,3 +257,53 @@ it("keeps only learning points and reverses pending route tabs for a course gran
     vi.unstubAllGlobals();
   }
 });
+
+it("shares the road across editing and preview without borrowing draft activities or learner progress",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const move=vi.fn(), inspect=vi.fn();
+  const edit={
+    panel:"", saving:false, draftCount:0, nameValue:"", naming:null, draggedTask:"", options:null,
+    changeName:vi.fn(),editName:vi.fn(),renameChapter:vi.fn(),addChapter:vi.fn(),reorderChapter:vi.fn(),
+    addNode:vi.fn(),linkDraft:vi.fn(),addConnection:vi.fn(),move,resources:vi.fn(),drafts:vi.fn(),
+  };
+  const nodes=["one","two"].map(id=>({id,title:id,content:"",materials:[],tasks:[]}));
+  const map={title:"Course",chapters:[{id:"ch",title:"First",nodes},{id:"empty",title:"Empty",nodes:[]}]};
+  const paths=[{
+    id:"exercise",title:"Draft",scope:"global" as const,mode:"learn" as const,required:false,status:"draft" as const,
+    knowledgeId:"one",estimatedMinutes:1,units:[{id:"unit",pathId:"exercise",position:0,estimatedMinutes:1,
+      title:"Unit",required:false,steps:["a","b"].map(id=>({id,title:id,kind:"check" as const,body:""}))}],
+  }];
+  const memory={};
+  const canvas=(preview:boolean)=><ClassCourseCanvas courseId="course" map={map} selected="" memory={memory}
+    backLabel="课程" backTo="/" close={vi.fn()} inspect={inspect} edit={preview ? undefined : edit}
+    studentView={preview} exercises={{paths,issued:preview?[]:undefined}}/>;
+  const router=createMemoryRouter([{path:"/edit",element:canvas(false)},{path:"/preview",element:canvas(true)}],
+    {initialEntries:["/edit?view=route"]});
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const click=(selector:string)=>act(()=>host.querySelector<HTMLButtonElement>(selector)!.click());
+  try{
+    await act(async()=>root.render(<RouterProvider router={router}/>));
+    const trail=()=>host.querySelector(".ef-point-trail")!;
+    expect(trail().querySelectorAll("h3")).toHaveLength(2);
+    expect(trail().textContent).toContain("0 个学习点");
+    expect(trail().textContent).toContain("2 题练习");
+    expect(trail().querySelector(".ef-trail-resume, img, [draggable=true]")).toBeNull();
+    click(".ct-sort");
+    click('[aria-label="下移one"]');
+    expect(move).toHaveBeenCalledWith("one","ch",undefined);
+    expect(inspect).not.toHaveBeenCalled();
+    click(".ct-sort");
+    click("[data-point=two]");
+    expect(inspect.mock.calls[0][0]).toBe("two");
+    await act(async()=>{await router.navigate("/preview?view=route");});
+    expect(trail().querySelectorAll("h3")).toHaveLength(1);
+    expect(trail().textContent).not.toContain("题练习");
+    expect(trail().querySelectorAll(".ef-trail-resume")).toHaveLength(1);
+    expect(host.querySelector(".ct-sort")).toBeNull();
+  }finally{
+    await act(async()=>root.unmount());
+    router.dispose();
+    vi.unstubAllGlobals();
+  }
+});

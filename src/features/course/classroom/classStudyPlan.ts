@@ -22,6 +22,12 @@ export function classStudySteps(edition: Edition) {
   }));
 }
 
+export function classPointSummary(step:Parameters<typeof pointSummary>[0], practice:number,
+    group:readonly {count?:number}[], fallback?:string) {
+  const questions=group.every(p=>p.count) ? group.reduce((sum,p)=>sum+(p.count??0),0) : undefined;
+  return pointSummary(step,practice,group.length,questions,fallback);
+}
+
 function readBookmark(key: string): StudyTarget | undefined {
   try { return JSON.parse(sessionStorage.getItem(key) || "null") ?? undefined; }
   catch { return; }
@@ -82,12 +88,11 @@ export function classStudyPlan(owner:string, grant:CourseAccess, edition:Edition
 
   const points = steps.map(step => {
       const group = exercises(step);
-      const questions = group.every(p => p.count) ? group.reduce((sum,p) => sum+(p.count ?? 0),0) : undefined;
       const node = step.place.node;
       const prior = blocked(step) && !grant.externalBlocks?.includes(step.nodeId) &&
         edition.map.relations?.find(edge=>edge.target===step.nodeId && edge.strength==="hard");
       const name = prior && steps.find(p=>p.nodeId===prior.source)?.title;
-      return {...step, summary:name ? "先学「"+name+"」" : step.learned ? step.stateLabel : pointSummary(step,node.tasks.length,group.length,questions,
+      return {...step, summary:name ? "先学「"+name+"」" : step.learned ? step.stateLabel : classPointSummary(step,node.tasks.length,group,
         node.readingRequired && grant.readings?.[node.id] === undefined ? "待确认阅读" : undefined)};
     });
   const taskAction = practiceId ? {id:practiceId,label:resumeLabel} : undefined;

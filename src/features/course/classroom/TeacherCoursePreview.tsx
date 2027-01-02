@@ -165,7 +165,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"
       milestones={relations} progress={showProgress}
-      map={map} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
+      map={map} exercises={{paths,issued:source?.micro}} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
       relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}

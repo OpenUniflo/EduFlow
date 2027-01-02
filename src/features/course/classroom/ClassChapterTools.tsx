@@ -31,11 +31,11 @@ export type ChapterActions = PositionActions & {
   insertAt(chapter: string, anchor: HTMLElement): void;
 };
 
-export function RemoveChapter({actions,id,name,label}:{actions:ChapterActions;id:string;name:string;label?:string}){
+export function RemoveChapter({actions,id,name,label,dismiss}:{actions:ChapterActions;id:string;name:string;label?:string;dismiss?():void}){
   const remove=actions.removeChapter;
   if(!remove)return null;
   return <button type="button" disabled={remove.disabled} title="从课程移除章节"
-    aria-label={"从课程移除章节："+name} onClick={()=>remove.apply(id)}>
+    aria-label={"从课程移除章节："+name} onClick={()=>{dismiss?.();remove.apply(id);}}>
     <Trash2 size={14}/>{label}
   </button>;
 }
@@ -292,12 +292,14 @@ export function ChapterCanvasTools({
   );
 }
 
-function ChapterName({
+export function ChapterName({
+  dialog,
   name, value, change,
   taken,
   save,
   close,
 }: {
+  dialog?: boolean;
   name: string;
   value: string;
   change(value: string): void;
@@ -322,7 +324,7 @@ function ChapterName({
   }
   return (
     <form
-      className="st-inline-chapter-name"
+      className={dialog ? undefined : "st-inline-chapter-name"}
       onSubmit={(e) => {
         e.preventDefault();
         commit();

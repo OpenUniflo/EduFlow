@@ -31,24 +31,10 @@
   box-shadow: var(--sh-1);
   font-weight: 650;
 }
-.st-route,
 .st-tree {
   position: absolute;
   inset: 0;
   min-height: 0;
-}
-.st-route > section,
-.st-route > .ef-imm-route-view,
-.st-route > div {
-  height: 100%;
-  min-height: 0;
-}
-.st-route .ef-imm-route-view {
-  height: 100%;
-  overflow: auto;
-}
-.st-route .ef-imm-route-wrap {
-  margin-inline: auto;
 }
 .st-tree.ef-imm-page {
   position: absolute;
@@ -200,64 +186,11 @@
   }
 }
 
-.st-route .ef-imm-route-note {
-  display: none;
-}
-.st-route .ef-imm-route-sticky {
-  margin-inline: auto;
-}
-.st-step-tools button,
-.st-chapter-add {
-  cursor: pointer;
-  color: var(--ink-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-8);
-  background: var(--surface);
-  padding: 5px 9px;
-  font-size: var(--fs-12);
-}
-.cw-course .st-route,
 .st-tree-host {
   position: relative;
   inset: auto;
   flex: 1;
   min-height: 0;
-}
-.st-route .ef-imm-route-chapter {
-  pointer-events: auto;
-}
-.st-step-tools {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  z-index: 4;
-  transform: translateX(-50%);
-}
-.st-step-tools button {
-  min-height: 25px;
-  padding: 2px 5px;
-  display: inline-flex;
-  align-items: center;
-}
-.st-step-tools button[draggable] {
-  cursor: grab;
-}
-.st-step-tools small {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: max-content;
-  color: var(--brand-ink);
-  background: var(--surface);
-  padding: 3px 8px;
-  border-top: 3px solid var(--brand);
-  border-radius: var(--r-8);
-}
-.st-step-tools.is-over,
-.st-chapter-add.is-over {
-  outline: 2px solid var(--brand);
 }
 @media (max-width: 760px) {
   .cw-course .st-locate {
@@ -265,10 +198,6 @@
   }
   .cw-course .st-zoom {
     bottom: 80px;
-  }
-  .st-step-tools small {
-    min-width: 110px;
-    max-width: 190px;
   }
 }
 [data-course-edit-plane] {
@@ -442,7 +371,6 @@
   left: 12px;
 }
 .st-draft-target { position: absolute; z-index: 5; pointer-events: auto; width: 184px; height: 64px; border: 2px dashed var(--brand); border-radius: var(--r-12); color: var(--brand-ink); background: var(--surface); }
-.cw-map-stage .st-route { position:absolute; inset:52px 0 0; }
 .cw-map-stage .cw-map-tools { z-index:6; overflow:visible; }
 .cw-map-stage .cw-map-panel { z-index:7; top:66px; }
 .cw-map .st-tree-controls { top:auto; bottom:12px; }
@@ -662,17 +590,6 @@
 
 .cw-page.cw-course[hidden] { display: none; }
 
-/* The icon is clickable normally. While dragging a stop, include the icon
-   and the adjacent grip in the same insertion target. */
-.ct-road:has(.st-step-tools.is-dragging) .st-step-tools:not(.is-dragging)::before {
-  content:"";
-  position:absolute;
-  inset:-82px -8px 0;
-  border:2px dashed var(--brand);
-  border-radius:var(--r-16);
-}
-.ct-road .st-step-tools.is-over::before { background:var(--brand-soft); }
-.ct-road .st-step-tools.is-over { z-index:6; }
 .cw-map .st-scope {
   position:absolute;
   top:var(--sp-8);
@@ -688,7 +605,6 @@
 }
 .cw-map .st-scope[data-open=true] {color:var(--brand-ink);background:var(--brand-soft)}
 
-.cw-map .ct-chapter-tools .st-scope {top:auto;bottom:100%;right:0}
 .st-tree .st-flag {
   display: inline-block;
   width: 15px;

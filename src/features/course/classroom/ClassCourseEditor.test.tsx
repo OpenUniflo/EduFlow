@@ -84,7 +84,7 @@ it("closes the revoked form, restores only unsaved input against a matching new 
     await click("保存");
     expect(saveDraft).toHaveBeenCalledOnce();
     expect(sessionStorage.length).toBe(0);
-    await click("课程信息");
+    await click("课程概览");
     await edit("B11");
     field().focus();
     field().setSelectionRange(1, 3);

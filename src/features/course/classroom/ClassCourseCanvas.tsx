@@ -1,5 +1,7 @@
-import { IssuedTasks, StudyRoad } from "../path/StudyRoad";
-import { pointSummary, type TrailPlan } from "../path/PointTrail";
+import { IssuedTasks } from "../path/StudyRoad";
+import { previewMicroChoices } from "../authoring/previewMicroChoices";
+import { classPointSummary } from "./classStudyPlan";
+import type { TrailPlan } from "../path/PointTrail";
 import {selectPlacement} from "./courseSurface";
 import type {CoursePlacement} from "./coursePlacements";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
@@ -35,6 +37,7 @@ const emptyIds: ReadonlySet<string> = new Set();
 import type { ClassCourseMap } from "./courseMap";
 
 export type MapEdit = {
+  panel: string;
   openChapterIds?:readonly string[];
   saving: boolean;
   nameValue: string;
@@ -80,6 +83,7 @@ export function ClassCourseCanvas({
   nextPractice,
   listedNext,
   study,
+  exercises,
   practicePlan,
   receiptCounts,
   studentView = false,
@@ -121,6 +125,10 @@ export function ClassCourseCanvas({
   listedNext?: string;
   pending?: ReactNode;
   study?: TrailPlan;
+  exercises?: {
+    paths: Parameters<typeof previewMicroChoices>[0];
+    issued?: Parameters<typeof previewMicroChoices>[2];
+  };
   practicePlan?: StudentPractice;
   receiptCounts?: {submitted:number;accepted:number;total:number};
   studentView?: boolean;
@@ -185,6 +193,7 @@ export function ClassCourseCanvas({
       original,
       taskAnchor || undefined,
     );
+    if(edit?.panel==="node" && selected && !progress)nextParams.set("node",selected);
     if(placement && !edit)selectPlacement(nextParams,map,placement.node.id,placement);
     if (
       anchor &&
@@ -342,10 +351,10 @@ export function ClassCourseCanvas({
         {!practicePlan && view === "tree" && relationControl}
         {pending ||
           (practicePlan ? (
-            <IssuedTasks items={practicePlan.steps} open={delivery=>{
+            <div className="ef-issued-scroll" role="region" aria-label="已发任务列表" tabIndex={0}><IssuedTasks items={practicePlan.steps} open={delivery=>{
               const task=practicePlan.steps.find(s=>s.deliveryId===delivery);
               if(task)inspect(task.nodeId,task.taskId);
-            }}/>
+            }}/></div>
           ) : status?.state==="empty" && !edit ? (
             <p className="cw-course-empty" role="status">当前范围暂无学习内容。</p>
           ) : !map.chapters.length ? (
@@ -387,27 +396,25 @@ export function ClassCourseCanvas({
                 chapterActions={actions}
               />
             </Suspense>
-          ) : !edit ? (
-            <StudyRoad plan={study ?? {
+          ) : (
+            <ClassTrail chapters={map.chapters} actions={actions} plan={study ?? {
               points:route.placements.map(step=>{
                 const node=map.chapters.find(ch=>ch.id===step.chapterId)?.nodes.find(n=>n.id===step.nodeId);
-                return {...step,summary:pointSummary(step,node?.tasks.length??0,map.courseMicro?.filter(m=>m.pointId===step.nodeId).length??0)};
+                const group=exercises ? previewMicroChoices(exercises.paths,step.nodeId,exercises.issued)
+                  .map(({path})=>({count:path?.units.reduce((n,u)=>n+u.steps.length,0)})) : [];
+                const prior=waits?.[step.nodeId]==="prerequisite" &&
+                  map.relations?.find(edge=>edge.target===step.nodeId && edge.strength==="hard");
+                const name=prior && nodes.find(n=>n.id===prior.source)?.title;
+                const reading=node?.readingRequired ? edit?"需确认阅读":"待确认阅读" : edit?"学习内容":undefined;
+                return {...step,summary:name ? "先学「"+name+"」" : step.learned ? step.stateLabel :
+                  classPointSummary(step,node?.tasks.length??0,group,reading)};
               }),
-              current:route.current?.id, label:"查看学习点",resume:()=>{if(route.current)choose(route.current.id);}
+              current:route.current?.id, label:route.current && learning.has(route.current.nodeId)?"继续学习":"开始学习",resume:()=>{if(route.current)choose(route.current.id);}
             }} memory={memory} selected={anchor} focus={focus} open={choose} close={close}
-              detail={nodeDetail && <>{panelHeading}{nodeDetail}{panelFooter}</>}/>
-          ) : (
-            <ClassTrail
-              route={route}
-              map={map}
-              actions={actions}
-              memory={memory}
-              selected={placement?.viewId??selected}
-              inspect={inspect}
-              close={close}
-              detail={nodeDetail && <>{panelHeading}{nodeDetail}{panelFooter}</>}
-              focus={focus}
-            />
+              heading={panelHeading ?? (edit && <strong>{edit.panel==="task" ? practiceLabel :
+                edit.panel==="node" ? pointLabel : "课程工具"}</strong>)}
+              contentKey={edit ? JSON.stringify([edit.panel,selectedTask,anchor]) : anchor}
+              detail={nodeDetail && <>{nodeDetail}{panelFooter}</>}/>
           ))}
         {view === "tree" && opened && collapsed && (
           <button ref={reopenButton} className="ct-reopen" onClick={toggleDetails}>

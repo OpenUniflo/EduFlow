@@ -1,11 +1,22 @@
+/* The scrollbar belongs to the whole course. Only the winding trail moves. */
 .ef-road.ef-study {
-  position: absolute; inset: 0; display: grid; container: none;
-  grid-template-columns: minmax(0,1fr) minmax(368px,32%); gap: var(--sp-16);
+  position: absolute; inset: 0; display: block; container: road / inline-size;
+  --road-panel: clamp(360px,32vw,420px);
   background: var(--surface); overflow: hidden;
 }
-.ef-road-body { position: relative; min-width: 0; min-height: 0; }
-.ef-road-lane { position: absolute; inset: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.ef-road-body, .ef-road-lane { position: absolute; inset: 0; }
+.ef-road-lane, .ef-issued-scroll {
+  overflow-y: auto; overflow-x: hidden; overflow-anchor: none; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-gutter: stable;
+  scrollbar-color: var(--line-strong) transparent; outline-offset: -3px;
+}
 .ef-road .ef-point-trail { max-width: 564px; padding: var(--sp-20) var(--sp-16) var(--sp-48); --text: 42%; }
+.ef-road .ef-point-trail li { min-height: 148px; }
+.ef-road .ef-point-trail h3:focus-visible { outline: 2px solid var(--brand); border-radius: var(--r-8); }
+.ef-road .ef-point-trail h3:focus:not(:focus-visible) { outline: none; }
+.ef-road .ef-point-trail h3:focus-visible, .ef-road .ef-point-trail h3:focus { color: var(--brand-ink); }
+.ef-road-index nav > div { display: flex; align-items: center; }
+.ef-road-index nav button + button { flex: none; width: 44px; justify-content: center; }
 .ef-road-index { position: absolute; z-index: 2; top: var(--sp-16); left: var(--sp-16); }
 .ef-road-index summary, .ef-road-index button {
   display: flex; align-items: center; gap: var(--sp-8); color: var(--ink-2);
@@ -17,7 +28,8 @@
 .ef-road-index button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .ef-road-index :is(button,summary):hover { background: var(--brand-soft); color: var(--brand-ink); }
 .ef-road-panel {
-  container: study / inline-size; margin: var(--sp-16) var(--sp-20) var(--sp-16) 0;
+  position: absolute; z-index: 3; inset: var(--sp-16) var(--sp-20) var(--sp-16) auto;
+  width: var(--road-panel); container: study / inline-size;
   border: 1px solid var(--line); border-radius: var(--r-24); box-shadow: var(--sh-2);
   min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--surface);
   scroll-padding-top: 64px; outline: none;
@@ -30,27 +42,40 @@
 }
 .ef-road-panel .course-reading .cr-link > span:first-of-type { min-width: 0; overflow-wrap: anywhere; }
 .ef-issued { width: min(100%,660px); margin-inline: auto; }
-.cw-map-stage > .ef-issued { height: 100%; overflow-y: auto; }
+.ef-issued-scroll { position: absolute; inset: 0; }
 .ef-issued h2 { display: block; margin-bottom: var(--sp-16); }
-@media (prefers-reduced-motion:no-preference) {
-  .ef-road-panel, .ef-road-panel .ef-study-content, .ef-road-index nav { animation: ef-study-in var(--dur-fast) var(--ease-out); }
+.ef-road-panel > .cw-panel-content {
+  overflow: visible; overflow-wrap: anywhere; padding: var(--sp-20);
 }
-@media (min-width:901px) {
-  .ef-road.ef-study { container: road / inline-size; }
-  .ef-road[data-inspecting=false] .ef-road-lane { transform: translateX(calc(max(184px,16cqw) + var(--sp-8))); }
-  @media (prefers-reduced-motion:no-preference) {
-    .ef-road-lane { transition: transform var(--dur-fast) var(--ease-out); }
+.ef-road-panel > .cw-panel-content :is(button,a) { max-width: 100%; white-space: normal; }
+.ef-road-panel > .cw-panel-content h2 { margin-top: 0; font-size: var(--fs-20); }
+.ef-road-panel .course-reading { animation: none; }
+.ef-road-panel > header .ef-ui-btn--icon { min-height: 44px; min-width: 44px; }
+@media (prefers-reduced-motion:no-preference) {
+  .ef-road-panel > :is(.ef-study-content,.cw-panel-content), .ef-road-index[open] nav {
+    animation: ef-study-in var(--dur-fast) var(--ease-out);
   }
 }
-@media (max-width:1050px) {
+@media (min-width:981px) {
+  .ef-road .ef-point-trail { width: min(564px,calc(100cqw - var(--road-panel) - var(--sp-48))); }
+  .ef-road[data-inspecting=true] .ef-point-trail { transform: translateX(calc(var(--road-panel) / -2 - var(--sp-8))); }
+  @media (prefers-reduced-motion:no-preference) {
+    .ef-road .ef-point-trail { transition: transform var(--dur-fast) var(--ease-out); }
+  }
+}
+@container road (max-width: 1230px) {
   .ef-road .ef-point-trail { padding-top: var(--sp-48); }
+  .ef-road-lane { scroll-padding-top: var(--sp-48); }
   .ef-road-index { top: var(--sp-4); left: var(--sp-4); }
 }
-@media (max-width:900px) {
-  .ef-road.ef-study { display: block; }
-  .ef-road-body { height: 100%; }
+@media (max-width:980px) {
   .ef-road .ef-point-trail { padding-bottom: calc(var(--sp-48) + var(--sp-32)); }
-  .ef-road-panel { box-shadow: none; }
   .ef-road[data-inspecting=true] .ef-road-body { visibility: hidden; }
-  .ef-road-panel { position: absolute; inset: 0 0 calc(var(--sp-48) + var(--sp-32) + env(safe-area-inset-bottom)); margin: 0; border: none; border-radius: 0; }
+  .ef-road-panel {
+    width: auto; inset: 0; box-shadow: none; border: none; border-radius: 0;
+    padding-bottom: calc(var(--sp-48) + var(--sp-32) + env(safe-area-inset-bottom));
+  }
+}
+@media (forced-colors:active) {
+  .ef-road-lane, .ef-issued-scroll { scrollbar-color: auto; }
 }

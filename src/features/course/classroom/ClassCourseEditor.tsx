@@ -1,3 +1,4 @@
+import {coursePositions,positionReadings} from "@/features/learning/state/pointProgress";
 import {usePracticeConfirmation} from "../practice/PracticeConfirmDialog";
 import {CourseMilestones,MilestoneButton,localMilestoneNotice} from "./CourseMilestones";
 import {usePracticePreview} from "./practicePreviewContext";
@@ -158,7 +159,7 @@ function Editor({
   const [resume]=useState(()=>({...memory}))
   const [studentView, setStudentView]=useState<ReturnType<typeof storedView>>(()=>({...memory}))
   const saved=useRef({query:"",panel:"",node:"",task:"",scroll:0})
-  const detailScroll=()=>document.querySelector<HTMLElement>(".cw-course .cw-panel-content,.cw-course .ct-aside");
+  const detailScroll=()=>document.querySelector<HTMLElement>(".cw-course .cw-map-panel .cw-panel-content,.cw-course .ef-road-panel");
 
   const [leave,leaving]=useState(false)
   const [scopeChoice,chooseScope]=useState<string[]>();
@@ -167,12 +168,6 @@ function Editor({
   const [revision,setRevision]=useState(initialRevision);
   const [draftAudience,chooseAudience]=useState<"public"|"class">(unclaimed?"public":"class");
   const preview=params.has("student") || params.has("preview");
-  useLayoutEffect(()=>{
-    if(preview || !saved.current.scroll)return;
-    const el=detailScroll();
-    if(el)el.scrollTop=saved.current.scroll;
-    saved.current.scroll=0;
-  },[preview]);
   const platformPublished=platform && base.course.courseType==="standard" && base.course.lifecycle==="published";
   const canPreviewCatalog=platformPublished && !unclaimed && !!base.editionMap;
   const catalog=preview && canPreviewCatalog &&
@@ -206,6 +201,18 @@ function Editor({
     [node, select] = useState(params.get("node") ?? ""),
     [taskId, selectTask] = useState(params.get("task") ?? ""),
     [chapter, chooseChapter] = useState("");
+  // Returning from a historical edition can restore the URL before the
+  // corresponding inspector mounts. Only consume the offset in that panel.
+  useLayoutEffect(()=>{
+    const prior=saved.current;
+    if(preview || !prior.scroll || !panel)return;
+    if(panel===prior.panel && node===prior.node && taskId===prior.task) {
+      const el=detailScroll();
+      if(!el)return;
+      el.scrollTop=prior.scroll;
+    }
+    prior.scroll=0;
+  },[preview,panel,node,taskId]);
   const [nameEdit, setNameEdit] = useState<{ id: string; value: string } | null>(null);
   const [draggedTask,dragTask]=useState("");
   const [beforePoint,placeBefore]=useState("");
@@ -259,6 +266,21 @@ function Editor({
     },
     [runtime, knowledge, draft,base.course.id,base.editionMap],
   );
+  // Project the draft requirements without using the teacher's learning record.
+  const draftOptional=useMemo(()=>{
+    const ids=[...new Set(liveMap.chapters.flatMap(ch=>ch.nodes.map(n=>n.id)))];
+    const micro=new Map<string,{required:boolean}>();
+    for(const path of draft.microPaths??[]){
+      if(path.mode==="learn" && path.status!=="archived" && path.required)
+        micro.set(path.knowledgeId,{required:true});
+    }
+    for(const ch of liveMap.chapters)for(const point of ch.nodes)
+      if(point.requiredBaseMicro)micro.set(point.id,{required:true});
+    const {positions}=coursePositions({ids,micro,editionMap:liveMap,readings:positionReadings(liveMap,runtime.revision),
+      assignments:runtime.assignments,coverages:runtime.assignmentCoverages,
+      knowledge:new Map(),statuses:new Map(),edges:[]});
+    return new Set(ids.filter(id=>positions.get(id)?.optional));
+  },[draft.microPaths,liveMap,runtime]);
   const studentMap=useMemo(()=>chapterScope(liveMap,draft.openChapterIds).map,[liveMap,draft.openChapterIds]);
   const [recovered]=useState(()=>restoreCourseEditorInputs(inputScope,initialRevision,runtime.course,liveMap));
   const [info,changeInfo]=useState(recovered.info);
@@ -678,7 +700,9 @@ function Editor({
   </div>;
   let detail;
   if (panel === "info") detail=<form onSubmit={async e=>{e.preventDefault(); if(await commit({...draft,courseInfo:infoValue})){changeInfo(undefined);setParams(panelParams(params));open("")}}}>
-    <h2>课程信息</h2><label>课程名称<input required readOnly={busy} maxLength={180} value={infoValue.title} onChange={e=>changeInfo({...infoValue,title:e.target.value})}/></label>
+    <h2>课程概览</h2>
+    <p>{map.chapters.length} 章 · {new Set(nodes.map(n=>n.id)).size} 个学习点 · {new Set(nodes.flatMap(n=>n.tasks.map(t=>t.id))).size} 项实践</p>
+    <label>课程名称<input required readOnly={busy} maxLength={180} value={infoValue.title} onChange={e=>changeInfo({...infoValue,title:e.target.value})}/></label>
     <label>课程目标<textarea required readOnly={busy} value={infoValue.targetOutcome} onChange={e=>changeInfo({...infoValue,targetOutcome:e.target.value})}/></label><button className="cw-primary" disabled={busy||!infoValue.title.trim()||!infoValue.targetOutcome.trim()}>保存</button></form>;
   if(panel==="recover" && !preview) {
     const candidate=recovery.data;
@@ -1041,7 +1065,7 @@ function Editor({
       {error && <p role="alert">{error}</p>}
       <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(undefined):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
-        map={map} designStatus={busy?"正在保存…":showProgress && !sampleMarks?"本次预览 · 退出编辑后清除，不随课程发布":unsaved?"本页暂存 · 有未保存修改":
+        map={map} optional={draftOptional} exercises={{paths:draft.microPaths??[]}} designStatus={busy?"正在保存…":showProgress && !sampleMarks?"本次预览 · 退出编辑后清除，不随课程发布":unsaved?"本页暂存 · 有未保存修改":
           recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
         placement={placement} milestones={relations} progress={showProgress}
         relationControl={<RelationSwitch layer={relationLayer} relations={relations}/>}
@@ -1058,13 +1082,13 @@ function Editor({
                     saveProgress(links.filter(edge=>edge.source!==source || edge.target!==target));
                   },
                 }:undefined,
-                saving: busy, draftCount:orphan.length,
+                panel,saving: busy, draftCount:orphan.length,
                 openChapterIds:owned.data?.learningPoints && !platform ? draft.openChapterIds??map.chapters.map(c=>c.id) : undefined,
                 options:<>
           <button disabled={busy||unsaved||!!connecting} onClick={()=>taskList("all")}>
             <Flag size={16} aria-hidden/>{practiceLabel}
           </button>
-          <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程信息</button>
+          <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程概览</button>
           {owned.data?.learningPoints && !platform && <button disabled={busy || unsaved || !liveMap.chapters.length}
             onClick={()=>chooseScope(liveMap.chapters.filter(c=>!draft.openChapterIds || draft.openChapterIds.includes(c.id)).map(c=>c.id))}>开放章节</button>}
           <button disabled={busy || !undo.length} onClick={()=>{ const prev=undo[undo.length-1]; if(prev) void commit(prev,true); }}><Undo2 size={16}/>撤销</button>

@@ -27,7 +27,7 @@
   margin: 0; display: flex; justify-content: center; align-items: center; text-align: center;
   gap: var(--sp-12); min-height: 62px; font-size: var(--fs-16); overflow-wrap: anywhere;
 }
-.ef-point-trail h3::before, .ef-point-trail h3::after { content: ""; height: 1px; background: var(--line); flex: 1 1 20%; }
+.ef-point-trail h3::before, .ef-point-trail h3::after { content: ""; height: 1px; background: var(--line); flex: 1 1 0; }
 .ef-point-trail h3 span { color: var(--brand-ink); font-size: var(--fs-13); white-space: nowrap; }
 .ef-point-trail h3 small, .ef-trail-text small {
   font-size: var(--fs-13); line-height: var(--lh-16); color: var(--ink-2); font-weight: var(--fw-400); font-variant-numeric: tabular-nums;
@@ -72,13 +72,13 @@
 .ef-trail-sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .ef-study :where(button,a):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 @media (hover:hover) { .ef-trail-open:hover strong { color: var(--brand-ink); } }
-@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .ef-trail-open:hover img { animation: ef-guide-nod var(--dur-slow) var(--ease-out); }
   .ef-trail-open:hover .ef-trail-disk { transform: translateY(-3px); }
 }
 @media (prefers-reduced-motion:no-preference) {
   .ef-study-pane { animation: ef-study-in var(--dur-fast) var(--ease-out); }
   .ef-trail-open:active .ef-trail-disk { transform: translateY(2px) scale(.97); }
-  .ef-trail-open:hover img { animation: ef-guide-nod var(--dur-slow) var(--ease-out); }
 }
 @media (prefers-reduced-motion:reduce) { .ef-trail-disk { transition: none; } }
 @keyframes ef-study-in { from { opacity: .4; transform: translateY(4px); } }
