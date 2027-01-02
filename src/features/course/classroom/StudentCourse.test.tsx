@@ -7,6 +7,7 @@ import type { CompletionRule } from "@/shared/learning/assignmentCompletion";
 import type { MockSession } from "@/features/auth/types";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import { StudentCourse } from "./StudentCourse";
+import { StudyRoad } from "../path/StudyRoad";
 import { RelationSwitch, relationView, useRelationLayer } from "./courseSurface";
 
 const { reload, mine } = vi.hoisted(() => ({
@@ -185,6 +186,40 @@ it.each(["before", "during"])("keeps the original chapter and point when v2 arri
     mine.deliveries=mine.deliveries.filter(d=>d.id!==newer.id);
     await act(async()=>root.unmount());
     router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not open a task when the next point replaces the button under a second tap",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  vi.stubGlobal("matchMedia",()=>({matches:false,addEventListener(){},removeEventListener(){}}));
+  const points=["first","second"].map(id=>({
+    id,nodeId:id,title:id,chapterId:"ch",chapterTitle:"Chapter",chapterNumber:1,
+    stateLabel:"",summary:"",status:"ready" as const,
+  }));
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const open=vi.fn(), task=vi.fn();
+  const render=(selected:string)=>root.render(<StudyRoad selected={selected} memory={{}}
+    plan={{points,label:"继续学习",resume:vi.fn()}} open={open} close={vi.fn()}
+    detail={<button className="cr-link" onClick={task}>实践</button>}/>);
+  const tap=(selector:string)=>{
+    const event=new MouseEvent("click",{bubbles:true,detail:1,clientX:322,clientY:572});
+    // Chromium timestamps use the performance clock, jsdom uses epoch time.
+    Object.defineProperty(event,"timeStamp",{value:performance.now()});
+    host.querySelector(selector)!.dispatchEvent(event);
+  };
+  try{
+    await act(async()=>render("first"));
+    act(()=>{tap(".ef-study-forward");});
+    expect(open).toHaveBeenCalledWith("second");
+    await act(async()=>render("second"));
+    act(()=>{tap(".cr-link");});
+    expect(task).not.toHaveBeenCalled();
+    act(()=>host.querySelector<HTMLButtonElement>(".cr-link")!.click());
+    expect(task).toHaveBeenCalledOnce();
+  }finally{
+    await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }
 });

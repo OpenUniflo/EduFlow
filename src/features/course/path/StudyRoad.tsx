@@ -3,6 +3,7 @@ import { ListTree, X, NotebookPen, ChevronRight } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { PointTrail, type TrailPlan } from "./PointTrail";
 import { NextPoint } from "./NextPoint";
+import { usePointActivation } from "./usePointActivation";
 import "./studyRoad.css";
 
 export function IssuedTasks({items, open, checking}:{
@@ -28,6 +29,7 @@ export function StudyRoad({plan,selected,focus,memory,detail,open,close}:{
   const menu = useRef<HTMLDetailsElement>(null);
   const inspector = useRef<HTMLElement>(null);
   const inspecting = !!detail;
+  const guardPoint = usePointActivation(inspecting ? selected : undefined);
   const {points} = plan;
   const point = points.find(p=>p.id===selected);
   const chapters = new Map(points.map(p=>[p.chapterId,p]));
@@ -72,7 +74,7 @@ export function StudyRoad({plan,selected,focus,memory,detail,open,close}:{
       if(active?.isConnected) active.focus({preventScroll:true});
     };
   },[selected,inspecting]);
-  return <div className="ef-road ef-study" data-inspecting={inspecting}>
+  return <div className="ef-road ef-study" data-inspecting={inspecting} onClickCapture={guardPoint}>
     <div className="ef-road-body">
       <details ref={menu} className="ef-road-index" onKeyDown={event=>{
         if(event.key==="Escape" && event.currentTarget.open) {

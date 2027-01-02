@@ -14,6 +14,7 @@ import { courseEntryState, opensHere, type CourseEntrySource } from "@/features/
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { ClassRoute } from "./useClassRoute";
 import { IssuedTasks } from "@/features/course/path/StudyRoad";
+import { usePointActivation } from "@/features/course/path/usePointActivation";
 import { type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import {courseStatusBadge} from "@/shared/learning/courseFrontier";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
@@ -77,6 +78,7 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   const available = !!(projection || issued);
   const study = !!projection || !!(issued && !issued.tasksOnly);
   const nav = useStudyPane(JSON.stringify([owner, courseId, edition ?? projection?.revision ?? decision?.courseRevision, issued && !issued.tasksOnly ? issued.grant.id : null]), !!study);
+  const guardPoint = usePointActivation(nav.page?.point);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [mode, setMode] = useState<CourseRouteMode>("side");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -308,7 +310,7 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
         {detailsOpen && decision && <div className="ef-route-details">
           <PersonalGoalRoute decision={decision} courseTitle={courseTitle} onGoalSaved={onGoalSaved}/>
         </div>}
-        <div key={nav.key} ref={nav.pane} tabIndex={-1} className="ef-study-pane" hidden={detailsOpen} data-activity={nav.page?.activity}>
+        <div key={nav.key} ref={nav.pane} tabIndex={-1} className="ef-study-pane" hidden={detailsOpen} data-activity={nav.page?.activity} onClickCapture={guardPoint}>
           {!nav.page && !!decision?.personalLearning?.length && <Button variant="ghost" onClick={showGoalDetails}>学习目标与证明</Button>}
           {issued && !issued.tasksOnly ? <ClassStudy route={issued} owner={owner} nav={nav}/> : projection && onStart ?
             <CourseStudy owner={owner} projection={projection} decision={decision} nav={nav} continuation={continueAction} focusNodeId={focusNodeId} onStart={onStart}/> : null}
