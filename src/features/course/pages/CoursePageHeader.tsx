@@ -54,7 +54,7 @@ export function CoursePageHeader({
           {milestones.count!==undefined && <span>里程碑 {milestones.count} 项</span>}
           {designStatus && <span>{designStatus}</span>}
         </> : <>
-        {authenticated && model.total>0 && !designStatus ? <span
+        {authenticated && !practiceOnly && model.total>0 && !designStatus ? <span
           className="ef-course-page-progress"
           role="progressbar"
           aria-label={`课程进度 ${progressLabel}`}
@@ -73,7 +73,7 @@ export function CoursePageHeader({
         </>}
       </div>
     </div>
-    <nav className="ef-course-page-tabs" aria-label="课程视图" role="tablist">
+    {!practiceOnly && <nav className="ef-course-page-tabs" aria-label="课程视图" role="tablist">
       {(["route","tree"] as const).map((mode,i)=>
         <button key={mode} type="button" role="tab" disabled={pending}
           id={panelId && panelId+"-"+mode} aria-controls={panelId}
@@ -89,7 +89,7 @@ export function CoursePageHeader({
           }}
           onClick={()=>{if(view!==mode)onViewChange(mode);}}
         >{mode==="route"?<><Route size={14} aria-hidden/>路线</>:<><Network size={14} aria-hidden/>课程树</>}</button>)}
-    </nav>
+    </nav>}
     {actions}
   </header>;
 }

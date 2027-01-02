@@ -38,7 +38,7 @@ export function DraftMicroPreview({paths,knowledgeId,issued}:{paths:MicroLearnin
 }
 
 type ExerciseDrawer = { draft:string; finish():void };
-export function ExerciseTrial({path,back,student=false,drawer}:{path:MicroLearningPath;back:()=>void;student?:boolean;drawer?:ExerciseDrawer}){
+export function ExerciseTrial({path,back,student=false,drawer,sessionDraft}:{path:MicroLearningPath;back:()=>void;student?:boolean;drawer?:ExerciseDrawer;sessionDraft?:ExerciseDrawer}){
   const [run,restart]=useState(0);
   const [menu,show]=useState(false);
   const [muted,mute]=useState(false);
@@ -59,7 +59,7 @@ export function ExerciseTrial({path,back,student=false,drawer}:{path:MicroLearni
   }
   const player = <>
     <PreviewPath key={run} path={path} close={back}
-      tools={{student,drawer,menu:()=>show(true),muted:muted||menu,host,chat,setChat,overlay,run}}/>
+      tools={{student,drawer,sessionDraft:drawer??sessionDraft,menu:()=>show(true),muted:muted||menu,host,chat,setChat,overlay,run}}/>
     {overlay&&<div className="me-chat-veil" aria-hidden="true" onClick={dismiss}/>}
     <div className="me-help-host" ref={mount}/>
     {menu&&<ModalDialog className="me-settings me-trial-settings" aria-label="练习选项" onDismiss={()=>show(false)}>
@@ -67,7 +67,7 @@ export function ExerciseTrial({path,back,student=false,drawer}:{path:MicroLearni
       <p>{student?"自主练习":"学生试做"} · 不计学习进度</p>
       <Button onClick={()=>{mute(!muted);show(false);}}>{muted?"开启自动提示":"关闭自动提示"}</Button>
       <Button icon={<RotateCcw size={16}/>} onClick={()=>{
-        if(window.confirm("本次回答将清空，重新试做？")){if(drawer)clearTrial(drawer.draft);restart(run+1);show(false);}
+        if(window.confirm("本次回答将清空，重新试做？")){const session=drawer??sessionDraft;if(session)clearTrial(session.draft);restart(run+1);show(false);}
       }}>重新试做</Button>
       <Button variant="primary" onClick={()=>show(false)}>继续练习</Button>
     </ModalDialog>}
@@ -98,10 +98,10 @@ function readTrial(key?:string): {step?:string; answers:Map<string,TrialResponse
   return {answers:new Map()};
 }
 
-type TrialTools={drawer?:ExerciseDrawer;run:number;chat:boolean;setChat:(open:boolean)=>void;overlay:boolean;student:boolean;menu:()=>void;muted:boolean;host:HTMLDivElement|null};
+type TrialTools={drawer?:ExerciseDrawer;sessionDraft?:ExerciseDrawer;run:number;chat:boolean;setChat:(open:boolean)=>void;overlay:boolean;student:boolean;menu:()=>void;muted:boolean;host:HTMLDivElement|null};
 function PreviewPath({path,close,tools}:{path:MicroLearningPath;close?:()=>void;tools?:TrialTools}){
   const steps=useMemo(()=>path.units.slice().sort((a,b)=>a.position-b.position).flatMap(unit=>unit.steps),[path]);
-  const draft = tools?.drawer?.draft;
+  const draft = tools?.sessionDraft?.draft;
   const [saved] = useState(()=>readTrial(draft));
   const [index,go]=useState(()=>Math.max(0,steps.findIndex(item=>item.id===saved.step)));
   const [checked,setChecked]=useState(false);
@@ -115,9 +115,9 @@ function PreviewPath({path,close,tools}:{path:MicroLearningPath;close?:()=>void;
     go(to);
   }
   function finish() {
-    if (tools?.drawer) {
-      clearTrial(tools.drawer.draft);
-      tools.drawer.finish();
+    if (tools?.sessionDraft) {
+      clearTrial(tools.sessionDraft.draft);
+      tools.sessionDraft.finish();
     } else close?.();
   }
   const actionTime=useRef(-Infinity);
@@ -193,8 +193,8 @@ function Attempt({step,previous,next,last,initial,remember,tools,path,accept,set
   const persist=useRef(remember);
   useLayoutEffect(()=>{persist.current=remember;});
   useLayoutEffect(()=>{
-    if (tools?.drawer && started) persist.current({answer,reason,result,started});
-  },[answer,reason,result,started,tools?.drawer?.draft]);
+    if (tools?.sessionDraft && started) persist.current({answer,reason,result,started});
+  },[answer,reason,result,started,tools?.sessionDraft?.draft]);
   const feedbackRef=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{if(result)feedbackRef.current?.scrollIntoView({block:"nearest"});},[result]);
   function leave(action?:()=>void){

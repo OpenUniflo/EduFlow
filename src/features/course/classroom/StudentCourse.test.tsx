@@ -5,6 +5,7 @@ import { createMemoryRouter, Route, RouterProvider, Routes, useSearchParams } fr
 import { expect, it, vi } from "vitest";
 import type { CompletionRule } from "@/shared/learning/assignmentCompletion";
 import type { MockSession } from "@/features/auth/types";
+import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import { StudentCourse } from "./StudentCourse";
 import { RelationSwitch, relationView, useRelationLayer } from "./courseSurface";
 
@@ -102,17 +103,8 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
     await act(async () => root.render(<RouterProvider router={router} />));
     expect(host.textContent).toContain("已完成 1 / 1");
     expect(host.textContent).not.toMatch(/知识|隐藏的内容|其他班|学习证据|已学/);
-    const tabs=host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    await act(async()=>{
-      // Reverse the pending tab before the router commits its transition.
-      for(const [index,key,view] of [[0,"End","course"],[1,"Home","route"]] as const){
-        tabs[index].dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true}));
-        const active=tabs[1-index];
-        expect(active.ariaSelected).toBe("true");
-        expect(active.getAttribute("aria-controls")).toBe(host.querySelector('[role="tabpanel"]')?.id);
-        expect(new URLSearchParams(router.state.location.search).get("view")).toBe(view);
-      }
-    });
+    expect(host.querySelectorAll('[role="tab"],.ef-point-trail,.st-tree')).toHaveLength(0);
+    expect(host.querySelector('[aria-label="已发任务"]')?.textContent).toContain("检查输入");
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     await act(async () => { vi.advanceTimersByTime(30000); });
     expect(reload).toHaveBeenCalledTimes(1);
@@ -191,6 +183,40 @@ it.each(["before", "during"])("keeps the original chapter and point when v2 arri
     expect(host.textContent).not.toContain("返回任务列表");
   }finally{
     mine.deliveries=mine.deliveries.filter(d=>d.id!==newer.id);
+    await act(async()=>root.unmount());
+    router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps only learning points and reverses pending route tabs for a course grant",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  vi.stubGlobal("matchMedia",()=>({matches:true,addEventListener(){},removeEventListener(){}}));
+  const map={title:"Course",chapters:[{id:"chapter",title:"Chapter",nodes:[
+    {id:"point",title:"Point",content:"",materials:[],tasks:[{id:"task",title:"Task"}]},
+  ]}]};
+  const router=createMemoryRouter([{path:"/course",element:<ClassCourseCanvas
+    map={map} courseId="course" studentView backTo="/" backLabel="我的" selected="" learned={new Set()}
+    memory={{}} inspect={()=>{}} close={()=>{}}/>}],{initialEntries:["/course?view=route"]});
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  try{
+    await act(async()=>root.render(<RouterProvider router={router}/>));
+    expect(host.querySelectorAll(".ef-trail-open")).toHaveLength(1);
+    expect(host.querySelector(".ef-point-trail")?.textContent).toContain("1 项实践");
+    expect(host.querySelector(".ef-point-trail")?.textContent).not.toContain("Task");
+    const tabs=host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async()=>{
+      // Reverse the pending tab before the router commits its transition.
+      for(const [index,key,view] of [[0,"End","course"],[1,"Home","route"]] as const){
+        tabs[index].dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true}));
+        const active=tabs[1-index];
+        expect(active.ariaSelected).toBe("true");
+        expect(active.getAttribute("aria-controls")).toBe(host.querySelector('[role="tabpanel"]')?.id);
+        expect(new URLSearchParams(router.state.location.search).get("view")).toBe(view);
+      }
+    });
+  }finally{
     await act(async()=>root.unmount());
     router.dispose();
     vi.unstubAllGlobals();

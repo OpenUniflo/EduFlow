@@ -1,5 +1,5 @@
 import { pointLabel, practiceLabel } from "./labels";
-import type { StudentPractice } from "./studentPractice";
+import { useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -19,33 +19,23 @@ import type { EditorView } from "./editorView";
 import "./trail.css";
 
 export function ClassTrail({
-  optional,
-  pointsOnly,
   route,
-  practicePlan,
   map,
   actions,
   inspect,
   selected,
-  selectedTask,
-  nextPractice,
   memory,
   detail,
   close,
   focus,
 }: {
-  practicePlan?: StudentPractice;
-  pointsOnly?: boolean;
   route: ReturnType<typeof courseStops>;
-  optional?: ReadonlySet<string>;
   map: ClassCourseMap;
   actions?: ChapterActions;
   inspect: (id: string, task?: string, taskLayer?:boolean, place?:import("@/shared/learning/courseLocations").ChapterLocation) => void;
   memory: EditorView;
   focus?: string;
   selected: string;
-  selectedTask?: string;
-  nextPractice?: ReactNode;
   detail?: ReactNode;
   close(): void;
 }) {
@@ -63,29 +53,26 @@ export function ClassTrail({
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
-  const sections = practicePlan?.chapters ?? map.chapters;
+  const sections = map.chapters;
   const chapters = sections.map((c, i) => ({
     chapterId: c.id,
     chapterTitle: c.title,
     chapterNumber: i + 1,
   }));
-  const positions = map.chapters.flatMap((c) => c.nodes);
-  const nodes = pointsOnly ? [...new Map(positions.filter(n=>!optional?.has(n.id)).map(n=>[n.id,n])).values()] : positions;
-  const electiveCount = pointsOnly ? new Set(positions.map(n => n.id)).size - nodes.length : 0;
-  const {current}=practicePlan??route;
-  const steps=practicePlan?.steps??(pointsOnly?route.placements:route.steps);
+  const nodes = map.chapters.flatMap((c) => c.nodes);
+  const steps=route.placements;
+  const reducedMotion=useReducedMotion();
   const layout = buildWindingRoute(steps, width, chapters, true);
-  const selectedId = selectedTask ? "assignment:" + selectedTask : selected;
   const go = (id: string) => {
     const stop = steps.find((s) => s.id === id);
     if (!stop) return;
     expand(false);
-    inspect(stop.nodeId, stop.taskId,undefined,pointsOnly?stop:undefined);
+    inspect(stop.nodeId, undefined, false, stop);
   };
   const sidebar = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (sidebar.current) sidebar.current.scrollTop = 0;
-  }, [selectedId, !!detail]);
+  }, [selected, !!detail]);
 
   // On a phone the inspector floats over the lower part of the route.
   // Move only its scrollport and restore the previous reading position on close.
@@ -116,7 +103,7 @@ export function ClassTrail({
         lane.scrollTop = previous;
       };
     }
-  }, [selectedId, showingDetail, width]);
+  }, [selected, showingDetail, width]);
   return (
     <div className="ct-trail" data-editing={!!actions}>
       <section className="ct-body">
@@ -148,10 +135,10 @@ export function ClassTrail({
               steps={steps}
               layout={layout}
               usingActiveRoute={false}
-              reducedMotion={false}
+              reducedMotion={!!reducedMotion}
               trail={memory}
               focusStepId={focus}
-              selectedStepId={detail ? selectedId : undefined}
+              selectedStepId={detail ? selected : undefined}
               onClear={detail ? close : undefined}
               showHeader={false}
               showAdjust={false}
@@ -245,7 +232,7 @@ export function ClassTrail({
         }}
       >
         {detail ? (
-          <section className="ct-inspector" key={selectedId}>
+          <section className="ct-inspector" key={selected}>
             <button className="ct-return" onClick={close}>
               <span className="route-desktop-back">
                 <ArrowLeft />
@@ -256,7 +243,7 @@ export function ClassTrail({
                 关闭节点详情
               </span>
             </button>
-            <div className="cw-panel-content">{nextPractice}{detail}</div>
+            <div className="cw-panel-content">{detail}</div>
           </section>
         ) : (
           <>
@@ -268,28 +255,15 @@ export function ClassTrail({
               <strong>{map.title}</strong>
               <p>{map.goal}</p>
               <small>
-                {practicePlan
-                  ? "已完成 " + practicePlan.completed + " / " + steps.length
-                  : actions
-                  ? map.chapters.length +
+                {map.chapters.length +
                     " 章节 · " +
                     nodes.length +
                     ` ${pointLabel} · ` +
                     new Set(nodes.flatMap((n) => n.tasks.map((t) => t.id)))
                       .size +
-                    ` ${practiceLabel}`
-                  : !nodes.length ? "仅选学"
-                  : electiveCount
-                  ? `必修已学 ${route.courseStatus.completedCount} / ${nodes.length} · 另有 ${electiveCount} 个选学`
-                  : route.courseStatus.completedCount + " / " + nodes.length + " 已学"}
+                    " " + practiceLabel}
               </small>
             </section>
-            {!actions && !current && !practicePlan && route.waiting.length>0 &&
-              <section><h3>暂时没有可执行的步骤</h3>
-                {route.steps.filter(s=>s.status==="locked").map(step=>
-                  <p key={step.id}>{step.title} · {step.stateLabel}</p>)}
-              </section>}
-            {nextPractice}
             <section>
               <h3>
                 <ListTree />
@@ -315,7 +289,6 @@ export function ClassTrail({
                 >
                   <b>{String(i + 1).padStart(2, "0")}</b>
                   {c.title}
-                  {"items" in c && <span>{c.completed}/{c.items.length}</span>}
                 </button>
               ))}
             </section>

@@ -99,11 +99,13 @@ describe("one panel expand action", () => {
     expect(read("src/features/course/pages/CourseLearnerRoutePage.tsx")).toContain("focusNodeId={focusNodeId}");
   });
 
-  it("keeps the side route header to two lines and puts 进入课程 in the footer", () => {
+  it("preserves edition and route on course entry and keeps the task-only panel footer", () => {
     const route = read("src/features/home/HomeRoutePanel.tsx");
     expect(route).toContain('{mode === "page" ? enterCourse : null}');
     expect(route).toContain('<Link className={`ef-ui-btn ef-ui-btn--${mode === "page" ? "ghost" : "primary"} ef-ui-btn--32`} to={courseHref} state={pageState}>');
-    expect(route).toContain('const courseHref = issued?.href ??');
+    expect(route).toContain('issued?.tasksOnly ? issued.href : routeHref(issued?.href ??');
+    expect(route).toContain('to={routeHref(focusedHref)}');
+    expect(route).toContain('"view=route"');
     expect(route).toContain('const pageState = { ...courseEntryState(entrySource, returnTo), returnTo }');
     expect(route).toMatch(/to=\{courseHref\} state=\{pageState\}>\s*<ArrowRight size=\{14\} aria-hidden="true" \/>进入课程\s*<\/Link>/);
     expect(route).toContain('<PanelActions expand={{ kind: "in-place", onOpen: () => changeMode("page") }} variant="secondary"');

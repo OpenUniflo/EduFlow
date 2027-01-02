@@ -103,22 +103,18 @@ describe("My current Courses", () => {
     const records = [learned("older-node-1"), learned("finished-node")];
     expect(buildMyCourses({courses:[{runtime:unmarked,state:state("finished",[],"2026-01-04")}],records}))
       .toMatchObject([{total:0,learned:0}]);
-    const nextStepByCourse = new Map([
-      ["older", { kind: "micro" as const, title: "下一步小练习" }],
-      ["newer", { kind: "assignment" as const, title: "下一个任务" }]
-    ]);
     const courses = buildMyCourses({
       courses: [
         { runtime: older, state: state("older", [], "2026-01-01T00:00:00Z") },
         { runtime: newer, state: state("newer", [], "2026-01-03T00:00:00Z") },
         { runtime: finished, state: state("finished", [], "2026-01-04T00:00:00Z") }
       ],
-      records,
-      nextStepByCourse
+      records
     });
     expect(courses.map((course) => course.id)).toEqual(["newer", "older"]);
-    expect(courses.find((course) => course.id === "older")).toMatchObject({ learned: 1, total: 2, nextStep: { kind: "micro", title: "下一步小练习" } });
-    expect(courses.find((course) => course.id === "newer")?.nextStep).toEqual({ kind: "assignment", title: "下一个任务" });
+    expect(courses.find((course) => course.id === "older")).toMatchObject({ learned: 1, total: 2 });
+    expect(courses.find(course => course.id === "newer")).toMatchObject({ learned: 0, total: 1 });
+    expect(courses.some(course => "nextStep" in course)).toBe(false);
   });
 
   it("keeps a Course current while an Assignment is unfinished even when all Knowledge is learned", () => {
@@ -159,17 +155,15 @@ describe("My required task rows", () => {
     });
   }
 
-  it("lists only each Course's next Assignment when every real task is untouched", () => {
+  it("separates each Course's next Assignment from the course list when every real task is untouched", () => {
     const courses = [
       { runtime: first, state: state("course-a", [], "2026-01-01") },
       { runtime: second, state: state("course-b", [], "2026-01-02") }
     ];
-    const summaries = buildMyCourses({ courses, records, nextStepByCourse: new Map([
-      ["course-a", {kind: "assignment", title: "A next", nextPractice: advice(first, "a-next")}],
-      ["course-b", {kind: "assignment", title: "B next", nextPractice: advice(second, "b-next")}]
-    ]) });
+    const summaries = buildMyCourses({ courses, records });
     expect(summaries.map(row => row.id)).toEqual(["course-b", "course-a"]);
-    expect(summaries.map(row => row.nextStep?.nextPractice)).toMatchObject([
+    expect(summaries.every(row => !("nextStep" in row))).toBe(true);
+    expect([advice(second,"b-next"),advice(first,"a-next")]).toMatchObject([
       { courseId: "course-b", assignmentId: "b-next", title: "B next" },
       { courseId: "course-a", assignmentId: "a-next", title: "A next" }
     ]);
@@ -239,8 +233,7 @@ describe("My required task rows", () => {
     expect(projection.frontier.current?.taskId).toBe("b-wait");
     const single = requiredCourse(second);
     single.assignmentCoverages[1].required = false;
-    expect(buildMyCourses({courses:[{runtime:single,state:b}],records,
-      nextStepByCourse:new Map([["course-b",{kind:"assignment",title:"B next",nextPractice:advice(second,"b-next")}]])})).toEqual([]);
+    expect(buildMyCourses({courses:[{runtime:single,state:b}],records})).toEqual([]);
   });
 });
 

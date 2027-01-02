@@ -2,12 +2,10 @@ import {waitLabel} from "@/shared/learning/courseFrontier";
 import { hasWebGL2 } from "@/shared/browser/webgl";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
 import { coursePositionLabel, pointLabel } from "./labels";
-import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { createPortal } from "react-dom";
-import { Layers } from "lucide-react";
 import { chapterTitleHtml, pointCardHtml, TiltedCourseStage } from "../immersive/TiltedCourseStage";
 import { useCourseTransition } from "../immersive/useCourseTransition";
 import type {
@@ -27,14 +25,7 @@ const PointContent=memo(function PointContent({html}:{html:string}){
 });
 
 export function ClassCourseTree(props: TreeProps) {
-  const structure = props.practicePlan
-    ? JSON.stringify({
-        chapters: props.practicePlan.chapters.map(ch => ({
-          id: ch.id, ids: ch.items.map(step => step.taskId),
-        })),
-        edges: [],
-      })
-    : classStructure(props.map);
+  const structure = classStructure(props.map);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof classPlane>>>();
   const [attempt, retry] = useState(0);
@@ -70,7 +61,6 @@ type TreeProps = {
   sceneKey?:string;
   milestones?:Relations;
   progress?:boolean;
-  practicePlan?: StudentPractice;
   route:ReturnType<typeof import("./courseStops").courseStops>;
   optional?: ReadonlySet<string>;
   courseId: string;
@@ -90,7 +80,6 @@ function TreeScene({
   progress=false,
   optional,
   route:trail,
-  practicePlan,
   memory,
   detailOpen,
   map,
@@ -109,27 +98,21 @@ function TreeScene({
   const suggested = new Set(map.relations?.filter(edge => edge.strength === "soft").map(edge => edge.id));
   const marker = useId();
   const knowledge = useMemo(
-    () => practicePlan ? [] : coursePlacements(map)
+    () => coursePlacements(map)
       .map(place=>({
         ...place.node,id:place.viewId,nodeId:place.node.id,chapterId:place.chapterId,
         chapterNumber: place.chapterNumber,
         location:coursePositionLabel(place.chapterTitle, place.lessonTitle===place.node.title?undefined:place.lessonTitle),
       })),
-    [map, practicePlan],
+    [map],
   );
-  const path = progress ? [...milestones?.cards.values()??[]] : practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? knowledge;
-  const face = (id: string) => practicePlan ? "mirror-" + id : id;
+  const path = progress ? [...milestones?.cards.values()??[]] : knowledge;
   const counts=new Map<string,number>();
   if(progress && milestones?.available)for(const id of milestones.visible){
     const chapter=milestones.cards.get(id)?.place.chapterId;
     if(chapter)counts.set(chapter,(counts.get(chapter)??0)+1);
   }
   const frames: StageChapter[] = (plan?.frames??layout.frames).map((frame, i) => {
-    const section = practicePlan?.chapters.find(c => c.id === frame.id);
-    if (section) return {
-      ...frame, tone: 1, displayNumber: i + 1, title: section.title,
-      meta: section.completed + "/" + section.items.length,
-    };
     const chapter = map.chapters.find((c) => c.id === frame.id);
     const pointIds = [...new Set(knowledge.filter(n => n.chapterId === chapter?.id).map(n => n.nodeId))];
     const required = pointIds.filter(id => !optional?.has(id));
@@ -202,7 +185,7 @@ function TreeScene({
         canvas.clientHeight,
       );
       if (camera) api.setViewState(camera);
-      if (anchor && !detailOpen && !progress) api.reveal(face(anchor));
+      if (anchor && !detailOpen && !progress) api.reveal(anchor);
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -263,7 +246,7 @@ function TreeScene({
   useLayoutEffect(() => {
     if (!active) return;
     const frame = requestAnimationFrame(() => {
-      stage.current?.reveal(face(active));
+      stage.current?.reveal(active);
       flat.current?.querySelector<HTMLElement>('[data-anchor="' + CSS.escape(active) + '"]')
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
@@ -281,15 +264,6 @@ function TreeScene({
   }
   const nodes: StageNode[] = geometry.points.flatMap<StageNode>((p) => {
     const index = indexById.get(p.id) ?? 0;
-    const step = practicePlan?.byId.get(p.id);
-    if (step) return [{
-      id: "mirror-" + step.taskId, kind: "assignment", chapterId: step.taskId,
-      title: step.title, code: String(index + 1).padStart(2, "0"),
-      x: p.x, y: p.y, z: 0, width: 184, height: 64, tone: 1 as const,
-      status: step.status,
-      statusLine: step.stateLabel, current: step.status === "current",
-      count: 1,
-    }];
     if(progress){
       const card=milestones?.cards.get(p.id);
       if(!card)return [];
@@ -328,23 +302,22 @@ function TreeScene({
   const edges = routed.map((edge) => ({
     ...edge,
     kind: progress ? "practice" as const : edge.kind,
-    directed: !practicePlan,
+    directed: true,
     dashed: !progress && suggested.has(edge.id),
     highlighted: !!active && (edge.source === selectedPoint || edge.target === selectedPoint),
   }));
-  const locatable=path.filter(n=>byId.has(face(n.id)));
-  const beam = practicePlan ? nodes : [];
+  const locatable=path.filter(n=>byId.has(n.id));
   function pick(k: string) {
     if(progress){
       const card=milestones?.cards.get(k);
       if(card && milestones?.visible.has(k))choose(card.place.viewId,k);
       return;
     }
-    choose(practicePlan ? k.slice("mirror-".length) : k);
+    choose(k);
   }
   return (
     <div ref={host} inert={entering} className={`st-tree ef-imm-page ${entering?"is-entering":""} ${entering && enterPhase==="run"?"is-enter-run":""}`} data-view="tree"
-      data-relations={practicePlan ? undefined : progress ? "milestones" : "learning"} data-editing={!!chapterActions}>
+      data-relations={progress ? "milestones" : "learning"} data-editing={!!chapterActions}>
       {enterOverlay}
       {hasWebGL2() ? (
         <>
@@ -360,23 +333,12 @@ function TreeScene({
             nodes={nodes}
             chapters={geometry.frames}
             edges={edges}
-            beams={
-              beam.length > 1
-                ? [
-                    {
-                      id: "route",
-                      kind: "current",
-                      points: beam,
-                      nodeIds: beam.map((n) => n.id),
-                    },
-                  ]
-                : []
-            }
-            layer={practicePlan ? "practice" : "skill"}
+            beams={[]}
+            layer="skill"
             pose={pose}
             onPoseChange={Pose}
             editingPlane={plane}
-            selectedId={active && byId.has(face(active)) ? face(active) : null}
+            selectedId={active && byId.has(active) ? active : null}
             onBackground={close}
             onSelect={pick}
             onSemanticZoom={(_, p) => Z(p)}
@@ -438,26 +400,8 @@ function TreeScene({
                   strokeWidth="2"
                 />
               ))}
-              {beam.length > 1 && (
-                <polyline
-                  points={beam.map((n) => n.x + "," + n.y).join(" ")}
-                  fill="none"
-                  stroke="var(--course-route-track)"
-                  opacity="0.45"
-                  strokeWidth="2"
-                  strokeDasharray="5 4"
-                />
-              )}
             </svg>
             {geometry.points.map((p) => {
-              const step = practicePlan?.byId.get(p.id);
-              if (step) return (
-                <button key={p.id} data-anchor={p.id} className="st-pair practice"
-                  style={{ left: p.x, top: p.y }} onClick={() => choose(p.id)}>
-                  <span>{step.stateLabel}</span>
-                  <b><Layers size={15} /> {step.title}</b>
-                </button>
-              );
               const n = byId.get(p.id);
               if (!n) return null;
               return (
@@ -479,13 +423,13 @@ function TreeScene({
           aria-label="课程树工具"
         >
           <label className="st-locate">
-            <span>定位{practicePlan ? "任务" : "节点"}</span>
+            <span>定位节点</span>
             <select
-              value={progress ? active : byId.has(face(anchor)) ? anchor : ""}
+              value={progress ? active : byId.has(anchor) ? anchor : ""}
               onChange={(e) => {
                 if (e.target.value) {
-                  if (!practicePlan) pick(e.target.value);
-                  stage.current?.reveal(face(e.target.value));
+                  pick(e.target.value);
+                  stage.current?.reveal(e.target.value);
                   flat.current
                     ?.querySelector<HTMLElement>(
                       '[data-anchor="' + CSS.escape(e.target.value) + '"]',
@@ -494,7 +438,7 @@ function TreeScene({
                 }
               }}
             >
-              <option value="">选择{practicePlan ? "任务" : "节点"}</option>
+              <option value="">选择节点</option>
               {locatable.map((n) => (
                 <option key={n.id} value={n.id}>
                   {"location" in n ? n.location+" · "+n.title:n.title}

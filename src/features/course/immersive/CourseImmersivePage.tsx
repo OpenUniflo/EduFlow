@@ -59,14 +59,11 @@ import {
 import { TiltedCourseStage } from "./TiltedCourseStage";
 import {
   assignmentKnowledgeMap,
-  basePracticeCards,
   buildPlaneCourseLayout,
   buildPracticeCards,
   buildRouteTrack,
   courseSelectionRelations,
-  isRenderablePracticeCard,
   primaryKnowledgeByAssignment,
-  resolveFacetSelection,
   routeStepNumber,
   type CoursePracticeCard,
   type CourseSelection
@@ -217,11 +214,9 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     ? flattenCapabilityLayout(capabilityLayout, capabilityModel, { acquiredNodeIds, targetNodeIds })
     : null, [acquiredNodeIds, capabilityLayout, capabilityModel, targetNodeIds]);
 
-  const [swapped, setSwapped] = useState(false);
   // A turned-plane click selects exactly the facet under the pointer. Only the
   // front stage keeps the P4R2 behaviour of resolving practice <-> knowledge
   // when the layer changes.
-  const [selectionPinned, setSelectionPinned] = useState(false);
   const [routeOn, setRouteOn] = useState(true);
   const [pose, setPose] = useState<Pose>("front");
   const [, setZoom] = useState<SemanticZoom>("mid");
@@ -233,7 +228,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const outputKey=JSON.stringify([session?.userId,courseId,runtime?.revision]);
   const canShowOutputs=coursePreviewEnabled && authenticated && !classroom &&
     runtime?.course.lifecycle==="published" && runtime.assignments.some(a=>a.outputContract?.references.length);
-  const showingOutputs=!!canShowOutputs && !flat && !swapped && outputView===outputKey;
+  const showingOutputs=!!canShowOutputs && !flat && outputView===outputKey;
   const connections=useClassData<{uses:PlatformUse[]}>("platform-connections",
     {course:courseId,revision:runtime?.revision??""},0,showingOutputs,session?.userId);
   const savedLinks=useMemo(()=>platformConnections(graphData?.knowledgeNodes??[],connections.data?.uses??[]),
@@ -328,13 +323,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     return capabilitySupports.get(selectionValue.id) ?? [];
   }, [assignmentKnowledge, capabilitySupports]);
 
-  const effectiveSelection = useMemo(() => selection ? (selectionPinned ? selection : resolveFacetSelection({
-    selection,
-    knowledgeInFront: !swapped,
-    practiceByKnowledge,
-    assignmentKnowledge,
-    primaryKnowledge
-  })) : null, [assignmentKnowledge, practiceByKnowledge, primaryKnowledge, selection, selectionPinned, swapped]);
+  const effectiveSelection = selection;
   const selectionRelations = useMemo(() => courseSelectionRelations({
     selection: effectiveSelection,
     knowledgeIds: courseNodes.map((node) => node.id),
@@ -418,16 +407,14 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     if (!graphData) return;
     if (destination) {
       setSelection(destination.places.length ? { kind: "knowledge", id: destination.point } : null);
-      setSelectionPinned(false);
-      setSwapped(false);
       return;
     }
     const requested = selectedPathFocus(location.search);
     if (requested) {
       const node = graphData.knowledgeNodes.find((item) => item.id === requested);
       const chapter = graphData.chapters.find((item) => item.id === requested);
-      if (node) { setSelection({ kind: "knowledge", id: node.id }); setSelectionPinned(false); return; }
-      if (chapter) { setSelection(null); setSelectionPinned(false); return; }
+      if (node) { setSelection({ kind: "knowledge", id: node.id }); return; }
+      if (chapter) { setSelection(null); return; }
     }
   }, [destination, graphData, location.search]);
 
@@ -435,7 +422,6 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     if (!authenticated || !capabilityLayout) return;
     setFlat(true);
     setSelection(null);
-    setSelectionPinned(false);
     setPose("flat");
     if (!routeControl.editing) routeControl.begin();
   }, [authenticated, capabilityLayout, routeControl]);
@@ -449,36 +435,19 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     setPose("front");
   }, [routeControl]);
 
-  const switchLayer = useCallback((next: boolean) => {
-    viewOutputs("");
-    setSwapped(next);
-    setSelectionPinned(false);
-    // The open facet follows the mirror instead of closing. Keeping the
-    // knowledge anchor means the new practice detail is the same step, and the
-    // stage keeps its camera/pan (no fit is triggered by a layer switch).
-    setSelection((current) => current ? resolveFacetSelection({
-      selection: current,
-      knowledgeInFront: !next,
-      practiceByKnowledge,
-      assignmentKnowledge,
-      primaryKnowledge
-    }) : current);
-  }, [assignmentKnowledge, practiceByKnowledge, primaryKnowledge]);
-
   useEffect(() => {
     function keyboard(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (target?.matches("input, textarea, select, [contenteditable=true]")) return;
       const key = event.key.toLowerCase();
       if (key === "escape") {
-        if (selection) { setSelection(null); setSelectionPinned(false); return; }
+        if (selection) { setSelection(null); return; }
         if (flat) { leaveFlatten(); return; }
         onBack();
         return;
       }
       if (flat) return;
-      if (key === "1") { switchLayer(false); setPose("front"); }
-      else if (key === "2") { switchLayer(true); setPose("front"); }
+      if (key === "1") setPose("front");
       else if (key === "r") { setPose((value) => value === "rotated" ? "front" : "rotated"); }
       else if (key === "0") { stageRef.current?.resetPose(); setPose("front"); }
       else if (key === "+" || key === "=") stageRef.current?.zoomIn();
@@ -486,26 +455,16 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     }
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [flat, leaveFlatten, onBack, selection, switchLayer]);
+  }, [flat, leaveFlatten, onBack, selection]);
 
   const openKnowledge = useCallback((id: string) => {
-    setSwapped(false);
-    setSelectionPinned(false);
     setSelection({ kind: "knowledge", id });
   }, []);
   const openPractice = useCallback((id: string) => {
-    setSwapped(true);
-    setSelectionPinned(false);
     setSelection({ kind: "practice", id });
   }, []);
   const openCapability = useCallback((id: string) => {
-    setSelectionPinned(false);
     setSelection({ kind: "capability", id });
-  }, []);
-  const openGroup = useCallback((knowledgeId: string) => {
-    setSwapped(true);
-    setSelectionPinned(false);
-    setSelection({ kind: "group", id: knowledgeId });
   }, []);
   const routeTrack = useMemo(() => {
     const cards = new Map<string, { id: string; x: number; y: number; width: number; height: number; chapterId: string }>();
@@ -522,11 +481,6 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   }, [capabilityLayout, courseLayout]);
 
   const courseBeam = useMemo<StageBeam[]>(() => {
-    // Skill tree and practice tree show the same route. Practice cards share
-    // their Knowledge's base coordinate, so the same anchors are correct on
-    // both faces; the stage moves the band with the layer offset during the
-    // 420ms swap. Practice cards are real Assignment nodes only; a missing
-    // practice is simply absent from the scene.
     if (!authenticated || !routeReady || !routeOn || flat) return [];
     // P4R8: the band is the execution order itself. The stage resolves each id
     // through its own drawn position (layer offset included), so a capability
@@ -568,10 +522,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   // A detail panel reduces the canvas width; pan only when the selected node
   // would fall outside the remaining area. This is viewport-only, never a
   // graph layout or node-coordinate change.
-  const selectedPracticeCard = currentPractice
-    ? [...practiceByKnowledge.values()].find((card) => card.assignmentIds.includes(currentPractice.id)) ?? null
-    : currentGroup;
-  const selectedStageId = currentKnowledge?.id ?? selectedPracticeCard?.id ?? currentCapability?.id ?? null;
+  const selectedStageId = selectedKnowledgeId ?? currentCapability?.id ?? null;
   useEffect(() => {
     if (flat || !effectiveSelection || !selectedStageId) return;
     const timer = window.setTimeout(() => stageRef.current?.reveal(selectedStageId), 80);
@@ -587,13 +538,12 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         ...chapter,
         meta: chapter.empty
           ? `${chapter.lessonCount ?? 0} 课时 · ${chapter.assignmentCount} 实践任务`
-          : swapped ? `${chapter.assignmentCount} 实践任务`
           : !authenticated ? `${chapterNodes.length} 知识`
           : chapterNodes.length && !required.length ? "选学"
           : `${required.filter(node => node.learner.category === "acquired").length}/${required.length}`
       };
     });
-  }, [authenticated, courseLayout, coursePoints, displayNodes, flat, swapped]);
+  }, [authenticated, courseLayout, coursePoints, displayNodes, flat]);
 
   /** One card-sized primary action; the detail panel still lists every asset. */
   const primaryActionFor = useCallback((node: CourseSkillTreeNode): { key: string; text: string } | null => {
@@ -690,44 +640,9 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         mirror: Boolean(effectiveSelection) && selectionRelations.mirrorKnowledgeIds.has(node.id),
         // Only the front face is lit: in the practice tree the Knowledge sheet
         // is the reflection and the practice card owns the relation.
-        highlight: !swapped && selectionRelations.knowledgeIds.has(node.id) && !selected && !selectionRelations.mirrorKnowledgeIds.has(node.id),
+        highlight: selectionRelations.knowledgeIds.has(node.id) && !selected && !selectionRelations.mirrorKnowledgeIds.has(node.id),
         selected,
         step: step ?? undefined
-      });
-    });
-    // Canonical shared coordinate: the stage adds the reflection offset while
-    // it animates the skill/practice swap, so React never rebuilds positions.
-    basePracticeCards(practiceByKnowledge, courseLayout).filter(isRenderablePracticeCard).forEach((card) => {
-      const selected = effectiveSelection?.kind === "practice" ? card.assignmentIds.includes(effectiveSelection.id)
-        : effectiveSelection?.kind === "group" ? card.knowledgeId === effectiveSelection.id : false;
-      const cardSelectionPractice = card.assignmentIds.length === 1 ? card.assignmentIds[0] : null;
-      const coverage = new Set(card.assignmentIds.flatMap((id) => assignmentKnowledge.get(id) ?? [])).size;
-      const statusText = assignmentStatusLabel(card.status,!!classroom);
-      nodes.push({
-        id: card.id,
-        kind: "assignment",
-        title: card.title,
-        x: card.x,
-        y: card.y,
-        z: card.z,
-        width: card.width,
-        height: 64,
-        code: card.code,
-        count: card.count,
-        status: card.status === "accepted" ? "completed" : card.status === "started" || card.status === "submitted" || card.status === "needs_revision" ? "learning" : "available",
-        meta: card.code,
-        statusLine: `${statusText}${coverage ? ` · 覆盖 ${coverage} 个学习点` : ""}`,
-        dim: Boolean(effectiveSelection) && !selected && !selectionRelations.practiceKnowledgeIds.has(card.knowledgeId),
-        // A Knowledge card and its practice reflection are two faces of one
-        // node: the far face stays at normal brightness but is never
-        // highlighted or separately named. When the practice tree is in
-        // front, related front practice cards are the named face.
-        highlight: swapped && Boolean(effectiveSelection) && !selected
-          && selectionRelations.practiceKnowledgeIds.has(card.knowledgeId)
-          && !selectionRelations.mirrorKnowledgeIds.has(card.knowledgeId),
-        selected,
-        chapterId: card.knowledgeId,
-        tone: cardSelectionPractice ? ((Number(card.code) % 3 + 1) as 1 | 2 | 3) : 1
       });
     });
     if (capabilityLayout) {
@@ -755,7 +670,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       });
     }
     return nodes;
-  }, [actionLabels, actionRow, assignmentById, assignmentKnowledge, authenticated, capabilityAcquiredIds, capabilityLayout, courseLayout, displayNodes, effectiveSelection, flat, flattenedLayout, knowledgeTitleById, learnerById, microFor, practiceByKnowledge, routeCurrentId, routeOn, routeOrder, routeReady, selectionRelations, targetNodeSet]);
+  }, [actionLabels, actionRow, assignmentById, assignmentKnowledge, authenticated, capabilityAcquiredIds, capabilityLayout, courseLayout, displayNodes, effectiveSelection, flat, flattenedLayout, knowledgeTitleById, learnerById, microFor, routeCurrentId, routeOn, routeOrder, routeReady, selectionRelations, targetNodeSet]);
 
   const currentMarkerCount = stageNodes.filter((node) => node.current).length;
   const targetMarkerCount = stageNodes.filter((node) => node.target).length;
@@ -808,7 +723,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     }));
     // Always supply capability support lines; the Stage fades them by the
     // actual orbit (0 in front, full by ~35°). The endpoint weights let the
-    // lines follow the knowledge layer during the skill/practice swap.
+    // lines follow the learning points.
     if (capabilityLayout) {
       const courseIds = new Set(capabilityLayout.courseNodes.map((node) => node.id));
       capabilityLayout.edges.forEach((edge) => {
@@ -831,7 +746,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     // A route neighbour without a factual edge is still one hop away. Draw
     // that adjacent route segment as a lit line so the highlighted neighbour
     // never floats without a connection (P4R6).
-    if (!swapped) {
+    {
       selectionRelations.routeHopPairs.forEach((pair) => {
         const points = buildRouteTrack([pair.source, pair.target], routeTrack.cards)
           .map((point) => ({ x: point.x, y: -point.y, z: point.z }));
@@ -846,30 +761,8 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         });
       });
     }
-    // Practice connectors are visible only while the practice tree is in
-    // front. They are short knowledge→reflection links, never a second layer
-    // of full-height orthogonal lines.
-    if (swapped && courseLayout) {
-      const knowledgeById = new Map(courseLayout.nodes.filter((node) => node.kind === "knowledge").map((node) => [node.id, node]));
-      basePracticeCards(practiceByKnowledge, courseLayout).forEach((card) => {
-        if (card.kind === "empty" || card.kind === "shadow") return;
-        const anchor = knowledgeById.get(card.knowledgeId);
-        if (!anchor) return;
-        edges.push({
-          id: `practice:${card.id}`,
-          source: anchor.id,
-          target: card.id,
-          points: [
-            { x: anchor.x + anchor.width / 2 + 2, y: anchor.y, z: 2 },
-            { x: card.x + card.width / 2 + 2, y: card.y, z: 2 }
-          ],
-          kind: "practice",
-          highlighted: false
-        });
-      });
-    }
     return edges;
-  }, [capabilityLayout, courseLayout, effectiveSelection, flat, flattenedLayout, practiceByKnowledge, routeTrack, selectionRelations, swapped,showingOutputs,outputEdges]);
+  }, [capabilityLayout, courseLayout, effectiveSelection, flat, flattenedLayout, routeTrack, selectionRelations,showingOutputs,outputEdges]);
 
   if (import.meta.env.DEV) {
     const modelNodes = capabilityModel?.orderedNodeIds ?? [];
@@ -1051,7 +944,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
                 onPointerLeave={() => setCapsHoverId((current) => current === item.id ? null : current)}
                 onFocus={() => setCapsHoverId(item.id)}
                 onBlur={() => setCapsHoverId((current) => current === item.id ? null : current)}
-                onClick={() => { setSelectionPinned(false); setSelection({ kind: "capability", id: item.id }); }}
+                onClick={() => { setSelection({ kind: "capability", id: item.id }); }}
               >
                 <i className={item.mastered ? "is-mastered" : ""} />
                 <span>{item.title}</span>
@@ -1075,7 +968,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       title={detailTitle}
       badge={<Pill tone={detailTone}>{detailLabel}{selectedLearner?.current && authenticated ? " · 当前" : ""}</Pill>}
       context={<span>{detailContext}</span>}
-      tools={<button type="button" className="ef-imm-icon-btn" onClick={() => { setSelection(null); setSelectionPinned(false); }} aria-label="关闭详情"><X size={15} /></button>}
+      tools={<button type="button" className="ef-imm-icon-btn" onClick={() => { setSelection(null); }} aria-label="关闭详情"><X size={15} /></button>}
       footer={
         <>
           {!session ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={openLogin}><LogIn size={13} />登录后开始学习</button> : null}
@@ -1247,17 +1140,16 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             edges={stageEdges}
             beams={flatBeams}
             mode="flat"
-            layer={swapped ? "practice" : "skill"}
+            layer="skill"
             pose="flat"
             selectedId={selectedStageId}
             reducedMotion={reducedMotion}
             detailOpen={Boolean(effectiveSelection)}
             onSelect={(id, kind) => {
-              setSelectionPinned(false);
               if (kind === "capability") { setSelection({ kind: "capability", id }); return; }
               setSelection({ kind: "knowledge", id });
             }}
-            onBackground={() => { setSelection(null); setSelectionPinned(false); }}
+            onBackground={() => { setSelection(null); }}
             onPoseChange={() => undefined}
             onSemanticZoom={(next, percent) => { setZoom((current) => current === next ? current : next); setZoomPercent((current) => current === percent ? current : percent); }}
             onFps={(fps, nodeCount, domCount) => {
@@ -1278,7 +1170,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             chapters={baseStageChapters}
             edges={stageEdges}
             beams={showingOutputs?[]:courseBeam}
-            layer={swapped ? "practice" : "skill"}
+            layer="skill"
             pose={currentPose === "rotated" ? "rotated" : "front"}
             selectedId={selectedStageId}
             externalHoverId={capsHoverId}
@@ -1286,34 +1178,12 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             reducedMotion={reducedMotion}
             onCapabilityReveal={(visible) => setCapRailVisible(visible)}
             detailOpen={Boolean(effectiveSelection)}
-            onSelect={(id, kind, context) => {
-              // §10.10: only a front-facing (≤35°) card click may swap layers.
-              // On the turned plane every click is select + open detail, so the
-              // scene never restructures under the pointer and the clicked facet
-              // (including a visible reflection) keeps its own x-ray.
-              const front = context.angle <= 35;
-              if (kind === "assignment") {
-                const card = practiceByKnowledge.get(id.replace(/^(?:assignment:[^:]+:|shadow:[^:]+:|group:|empty:)/, ""));
-                if (front) {
-                  setSwapped(true);
-                  setSelectionPinned(false);
-                } else {
-                  setSelectionPinned(true);
-                }
-                setSelection(card && card.kind === "group" ? { kind: "group", id: card.knowledgeId } : { kind: "practice", id: (card?.assignmentIds[0] ?? id) });
-                return;
-              }
-              if (kind === "capability") { setSelectionPinned(!front); setSelection({ kind: "capability", id }); return; }
-              if (kind === "chapter" || kind === "chapter-empty") { setSelection(null); setSelectionPinned(false); return; }
-              if (front) {
-                setSwapped(false);
-                setSelectionPinned(false);
-              } else {
-                setSelectionPinned(true);
-              }
-              setSelection({ kind: "knowledge", id });
+            onSelect={(id, kind) => {
+              if (kind === "capability") openCapability(id);
+              else if (kind === "knowledge") openKnowledge(id);
+              else setSelection(null);
             }}
-            onBackground={() => { setSelection(null); setSelectionPinned(false); }}
+            onBackground={() => { setSelection(null); }}
             onPoseChange={(next) => {
               setPose(next);
               if (next === "front") setCapListOpen(false);
@@ -1355,12 +1225,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         </div>
 
         {!flat ? <div className="ef-imm-toolbar" role="toolbar" aria-label="课程树工具">
-          <div className="ef-imm-segmented is-inline" role="tablist" aria-label="课程树显示内容">
-            <button type="button" role="tab" aria-selected={!swapped} className={!swapped ? "is-on" : ""} onClick={() => switchLayer(false)}>学习点</button>
-            <button type="button" role="tab" aria-selected={swapped} className={swapped ? "is-on" : ""} onClick={() => switchLayer(true)}>实践任务</button>
-          </div>
           {canShowOutputs && <button type="button" aria-pressed={showingOutputs} onClick={()=>{
-            if(swapped)switchLayer(false);
             viewOutputs(showingOutputs?"":outputKey);
           }}>成果引用</button>}
           {showingOutputs && (connections.error ? <button type="button" onClick={connections.reload}>读取失败，重试</button>

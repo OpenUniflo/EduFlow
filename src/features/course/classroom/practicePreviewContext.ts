@@ -12,6 +12,11 @@ export function privateDraftKey(owner:string, courseId:string, revision:string|n
   return JSON.stringify(["private-practice",owner,courseId,revision,taskId,accessId]);
 }
 
+export function hasPrivateDraft(owner:string,courseId:string,revision:string|number,id:string,access?:string) {
+  try { return !!sessionStorage.getItem(privateDraftKey(owner,courseId,revision,id,access)); }
+  catch { return false; }
+}
+
 export type PrivateAnswer = { note: string; link: string };
 export type PrivatePractice = {
   task: PracticeTask;
@@ -44,6 +49,13 @@ export function independentPlatformPractice(source: PracticePreviewSource | unde
   if (!source || !owner || !revision || status && status !== "not_started") return;
   const activity = source.independent({kind: "platform", owner, courseId, revision}, taskId);
   if (activity?.task.id === taskId && activity.task.courseId === courseId) return activity;
+}
+
+export function hasPlatformDraft(source:PracticePreviewSource|undefined,owner:string|undefined,courseId:string,
+    revision:string|undefined,task:{assignmentId:string;status?:string;eligibility:{canStart:boolean}}) {
+  return !!owner && !!revision && task.eligibility.canStart &&
+    hasPrivateDraft(owner,courseId,revision,task.assignmentId) &&
+    !!independentPlatformPractice(source,owner,courseId,revision,task.assignmentId,task.status);
 }
 
 export const privatePracticeLabel = "自主练习 · 无需提交";

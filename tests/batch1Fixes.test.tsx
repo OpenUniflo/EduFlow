@@ -96,8 +96,9 @@ describe("batch 1: one card action", () => {
 describe("batch 1: layout roots", () => {
   it("gives the My current-course row an explicit grid, not first-span inheritance", () => {
     expect(rule(".ef-my-row {")).toContain("display: grid");
-    expect(css).toContain(".ef-my-row > span:first-child:not(.ef-my-row-main)");
-    expect(rule(".ef-my-row > .ef-my-row-main {")).toContain("grid-template-columns: auto minmax(0, 1fr)");
+    expect(rule(".ef-my-row {")).toContain("grid-template-columns: minmax(0,1fr) auto auto");
+    expect(rule(".ef-my-row-main {")).toContain("min-width: 0");
+    expect(css).not.toContain(".ef-my-row > span:first-child");
   });
 
   it("keeps the fresh start screen when My opens", () => {

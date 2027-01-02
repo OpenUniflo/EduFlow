@@ -1,3 +1,5 @@
+import { IssuedTasks, StudyRoad } from "../path/StudyRoad";
+import { pointSummary, type TrailPlan } from "../path/PointTrail";
 import {selectPlacement} from "./courseSurface";
 import type {CoursePlacement} from "./coursePlacements";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
@@ -77,6 +79,7 @@ export function ClassCourseCanvas({
   selectedTask,
   nextPractice,
   listedNext,
+  study,
   practicePlan,
   receiptCounts,
   studentView = false,
@@ -117,6 +120,7 @@ export function ClassCourseCanvas({
   nextPractice?: ReactNode;
   listedNext?: string;
   pending?: ReactNode;
+  study?: TrailPlan;
   practicePlan?: StudentPractice;
   receiptCounts?: {submitted:number;accepted:number;total:number};
   studentView?: boolean;
@@ -235,11 +239,6 @@ export function ClassCourseCanvas({
   const total = practicePlan?.steps.length ?? status?.requiredCount ?? nodes.length;
   const completed = practicePlan?.completed ?? status?.completedCount ?? nodes.filter(node => learned.has(node.id)).length;
   const choose = (id: string, milestone?:string) => {
-    if (practicePlan) {
-      const step = practicePlan.byId.get(id);
-      if (step) inspect(step.nodeId, step.taskId);
-      return;
-    }
     if (collapsed) fold(false);
     const place=route.placements.find(row=>row.id===id);
     if(place)inspect(place.nodeId,milestone,!!milestone,place);
@@ -289,7 +288,7 @@ export function ClassCourseCanvas({
           taskProgress={!edit} practiceOnly={!!practicePlan} panelId={panelId}
           milestones={progress ? {count:milestones?.available ? milestones.visible.size : undefined} : undefined}
           courseStatus={status}
-          receiptCounts={receiptCounts}
+          receiptCounts={view==="tree" ? receiptCounts : undefined}
           designStatus={designStatus}
           actions={
             <div className="cw-header-actions" ref={headerActions}>
@@ -336,14 +335,17 @@ export function ClassCourseCanvas({
         />
       </div>
       <div
-        id={panelId} role="tabpanel" aria-labelledby={panelId+"-"+view}
+        id={panelId} role={practicePlan ? "region" : "tabpanel"} aria-labelledby={practicePlan ? undefined : panelId+"-"+view}
         className="cw-map-stage"
         data-detail={view === "tree" && opened && !collapsed}
       >
-        {view === "tree" && relationControl}
+        {!practicePlan && view === "tree" && relationControl}
         {pending ||
-          (practicePlan && !total ? (
-            <p className="cw-course-empty">暂无实践任务</p>
+          (practicePlan ? (
+            <IssuedTasks items={practicePlan.steps} open={delivery=>{
+              const task=practicePlan.steps.find(s=>s.deliveryId===delivery);
+              if(task)inspect(task.nodeId,task.taskId);
+            }}/>
           ) : status?.state==="empty" && !edit ? (
             <p className="cw-course-empty" role="status">当前范围暂无学习内容。</p>
           ) : !map.chapters.length ? (
@@ -372,7 +374,6 @@ export function ClassCourseCanvas({
                 sceneKey={sceneKey}
                 milestones={milestones} progress={progress}
                 courseId={courseId}
-                practicePlan={practicePlan}
                 optional={optional}
                 route={route}
                 map={map}
@@ -386,17 +387,22 @@ export function ClassCourseCanvas({
                 chapterActions={actions}
               />
             </Suspense>
+          ) : !edit ? (
+            <StudyRoad plan={study ?? {
+              points:route.placements.map(step=>{
+                const node=map.chapters.find(ch=>ch.id===step.chapterId)?.nodes.find(n=>n.id===step.nodeId);
+                return {...step,summary:pointSummary(step,node?.tasks.length??0,map.courseMicro?.filter(m=>m.pointId===step.nodeId).length??0)};
+              }),
+              current:route.current?.id, label:"查看学习点",resume:()=>{if(route.current)choose(route.current.id);}
+            }} memory={memory} selected={anchor} focus={focus} open={choose} close={close}
+              detail={nodeDetail && <>{panelHeading}{nodeDetail}{panelFooter}</>}/>
           ) : (
             <ClassTrail
-              nextPractice={next}
-              practicePlan={practicePlan}
-              optional={optional}
-              pointsOnly={!edit && pointsOnly} route={route}
+              route={route}
               map={map}
               actions={actions}
               memory={memory}
               selected={placement?.viewId??selected}
-              selectedTask={selectedTask}
               inspect={inspect}
               close={close}
               detail={nodeDetail && <>{panelHeading}{nodeDetail}{panelFooter}</>}

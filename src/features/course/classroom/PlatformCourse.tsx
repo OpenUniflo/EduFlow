@@ -19,7 +19,10 @@ import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
 import {resolveCourseEntry} from "../pages/courseEntry";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset,selectAsset} from "../requiredMicro";
-import {privatePracticeLabel,usePracticePreview} from "./practicePreviewContext";
+import {courseStops} from "./courseStops";
+import {coursePlacements} from "./coursePlacements";
+import {pointSummary} from "../path/PointTrail";
+import {hasPlatformDraft,privatePracticeLabel,usePracticePreview} from "./practicePreviewContext";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {taskChoiceTitles} from "./labels";
@@ -94,7 +97,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const recommendation=current?platformNextPractice(runtime,current):undefined;
   const chapterNext=current && chapterId?platformNextPractice(runtime,current,practiceAdvice(current,{chapterId})):undefined;
   const next=chapterNext??recommendation;
-  if(recommendation && point && current?.nextAction.nodeId===point.id && taskStates.has(recommendation.assignmentId))
+  if(tree && recommendation && point && current?.nextAction.nodeId===point.id && taskStates.has(recommendation.assignmentId))
     taskStates.set(recommendation.assignmentId,"下一步 · 自主练习");
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   const originalAttempt=params.get("attemptId");
@@ -106,6 +109,44 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const source=owner && runtime.revision ? preview?.milestones : undefined;
   const relations=relationView(map,source?.read(courseId,runtime.revision??""),
     source?.progress(courseId,runtime.revision??""),{...relationLayer,states:taskStates});
+  const learning=new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id));
+  const optional=new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id));
+  const waits=Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]));
+  function routePlan(){
+    const places=new Map(coursePlacements(map).map(place=>[place.viewId,place]));
+    const {placements}=courseStops(map,progress.completedIds,"learner",taskStates,learning,true,optional,waits);
+    const points=placements.map(step=>{
+      const place=places.get(step.id)!;
+      const asset=progress.microByNode.get(step.nodeId);
+      return {...step,place,summary:pointSummary(step,place.node.tasks.length,asset?.facts?.length || (asset?.pathId ? 1 : 0))};
+    });
+    const available=points.filter(p=>p.status!=="locked");
+    const draft=readOnly?undefined:progress.assignments.find(task=>
+      hasPlatformDraft(preview,owner,courseId,runtime.revision,task) &&
+      available.some(p=>p.nodeId===task.nodeId && p.place.node.tasks.some(t=>t.id===task.assignmentId)));
+    const id=draft?.assignmentId ?? (next?.links.length===1 && taskStates.get(next.assignmentId)===privatePracticeLabel ? next.assignmentId : undefined);
+    const linked=id && available.find(p=>p.nodeId===(draft?.nodeId ?? current?.nextAction.nodeId) &&
+      p.place.node.tasks.some(t=>t.id===id) && (draft || next && matchesLocation(next.links[0].origin,p.place)));
+    const dest=linked || available.find(p=>p.nodeId===current?.nextAction.nodeId) ||
+      available.find(p=>p.status==="current") || available.find(p=>!p.learned) || available[0];
+    const asset=dest && progress.microByNode.get(dest.nodeId);
+    const exercise=!linked && dest && !dest.learned && asset?.started && !asset.issue && asset.pathId ?
+      selectAsset(micro,courseId,dest.nodeId).visible.find(path=>path.id===asset.pathId) : undefined;
+    const label=readOnly?"查看学习点":linked?draft?"继续实践":"开始实践":exercise?"继续练习":
+      dest?.learned?"回顾学习":dest && learning.has(dest.nodeId)?"继续学习":"开始学习";
+    return {points,current:dest?.id,label,taskAction:linked && id?{id,label}:undefined,exercise,resume:()=>{
+      if(!dest)return;
+      if(!readOnly && linked && id)openTask(id,linked.place);
+      else if(!readOnly && exercise)openExercise(dest.nodeId,exercise);
+      else inspect(dest.nodeId,dest.place);
+    }};
+  }
+  const study=tree ? undefined : routePlan();
+  function openExercise(nodeId:string,path:typeof visible[number],done=false){
+    if(login())return;
+    const target=createMicroLearningNavigation(nodeId,{courseId,pathId:path.id,revision:path.revision,returnTo});
+    navigate(target.to,{state:{...target.state,learningOrigin:learningOrigin(returnTo),returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
+  }
   function login(){
     if(owner)return false;
     navigate("/login",{state:authGateState(location)});
@@ -122,10 +163,9 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     if(!id && chapterId)next.set("closed","1");
     setParams(next,{state:location.state});
   }
-  function openTask(id:string){
+  function openTask(id:string,place=selection.selected){
     if(login() || !taskStates.has(id))return;
     const original=id===originalTask && originalAttempt!==null;
-    const place=selection.selected;
     const query=place?.node.tasks.some(t=>t.id===id)?
       new URLSearchParams({edition:runtime.revision,point:place.node.id,...locationParams(place)}).toString():"";
     const path=practiceDestination({kind:"platform",courseId,assignmentId:id,
@@ -158,9 +198,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       sceneKey={courseSceneKey(owner,courseId,runtime.revision)}
       backLabel={entry.label} backTo={entry.returnTo} close={()=>inspect()} selected={point?.id??""}
       placement={selection.selected} inspect={(id,task,milestone,place)=>inspect(id,place,milestone?task:undefined)} taskStates={taskStates} learned={progress.completedIds}
-      learning={new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id))}
-      optional={new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id))}
-      waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
+      learning={learning} optional={optional} waits={waits} study={study}
       milestones={relations} progress={showProgress}
       listedNext={listedNext}
       nextPractice={next?<PracticeRouteNext next={next}
@@ -168,7 +206,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       relationControl={readOnly?<span>草稿预览 · 只读</span>:owner && <RelationSwitch layer={relationLayer} relations={relations}/>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading listedNext={listedNext} milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} unavailableLabel={readOnly?"草稿预览":undefined} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading listedNext={tree?listedNext:undefined} milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} independent={independent} unavailableLabel={readOnly?"草稿预览":undefined} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
+        restricted={!tree && state?.wait==="prerequisite"} taskAction={selection.selected?.viewId===study?.current ? study?.taskAction : undefined}
         progressView={showProgress?{relations,trace:relationLayer.trace,restricted:state?.wait==="prerequisite"}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={readOnly?undefined:openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={readOnly?null:owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
@@ -185,19 +224,16 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
           {!changed && issued?.paths.map(path=>path.required && path.completedAt!==undefined &&
             !visible.some(item=>item.id===path.id) && <p key={path.id}>{path.title??"原版小练习"} · 已完成（原版本）</p>)}
           {state?.wait && <p>{waitLabel[state.wait]}</p>}
-        </>} activities={!readOnly && visible.map(path=>{
+        </>} activities={!readOnly && !!visible.length && <section><h3>小练习</h3>{visible.map(path=>{
           const done=scope?.done(path.id);
           const issuedPath=issued?.paths.find(p=>p.id===path.id && p.revision===path.revision);
           return <CourseExercise key={path.id} title={path.title} added={!!path.courseId} required={path.required}
             done={!!done} started={issuedPath?.started??(micro.getPathProgress(path.id)?.status==="in_progress")}
             reason={changed?"请重新打开当前版本。":state?.wait==="prerequisite"?"请先完成前置要求。":
               !done && active && active.id!==path.id?"请先完成「"+active.title+"」。":undefined}
-            onOpen={()=>{
-              if(login())return;
-              const target=createMicroLearningNavigation(point.id,{courseId,pathId:path.id,revision:path.revision,returnTo});
-              navigate(target.to,{state:{...target.state,learningOrigin:learningOrigin(returnTo),returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
-            }}/>;
-        })}/>}/>
+            action={study?.exercise?.id===path.id ? "继续练习":undefined}
+            onOpen={()=>openExercise(point.id,path,done)}/>;
+        })}</section>}/>}/>
     {session && <EduFlowAssistant className="ef-imm-assistant" context={{...coursePresentationContext({
       courseId,presentation:tree?"graph":"path",design:false,graph:focus,path:focus,capability:{}}),
       userRole:session.role,capabilities:session.capabilities}} contextLabel={map.title} drawerOpen={false}/>}

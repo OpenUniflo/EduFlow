@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { AssistantCardView, type AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
+import { AssistantCardView, pointRouteCard, type AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { AssistantTimeline } from "@/features/assistant/components/AssistantTimeline";
 import type { AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { MockSession } from "@/features/auth/types";
@@ -42,4 +42,21 @@ describe("answer cards are stable", () => {
     expect(html).not.toContain("data-micro-action");
     expect(html).not.toContain("开始这道小练习");
   });
+});
+
+it("groups activities under the point without replacing the navigation action or inventing completion",()=>{
+  const action={kind:"practice" as const,courseId:"c",assignmentId:"t",label:"继续实践"};
+  const display=pointRouteCard({title:"Course",action},{
+    segment:{steps:[
+      {id:"m",nodeId:"p",title:"Quiz",kind:"micro",pathId:"path",status:"done"},
+      {id:"t",nodeId:"p",title:"Practice",kind:"practice",assignmentId:"t",status:"now"},
+    ],completedCount:1,complete:false,started:true,totalMinutes:2,boundaryNodeId:"p"},
+    assignments:[{nodeId:"p"},{nodeId:"p"}],
+    titleByNode:new Map([["p","Point"]]),
+    microByNode:new Map([["p",{pathId:"path"}]]),
+    pointStates:new Map([["p",{complete:false,optional:false,inProgress:true,label:"学习中"}]]),
+  },"p");
+  expect(display.steps).toEqual([{id:"p",title:"Point",state:"now",meta:"1 组练习 · 2 项实践"}]);
+  expect(display.action).toBe(action);
+  expect(display.meta).toEqual(["首段摘要"]);
 });

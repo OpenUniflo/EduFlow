@@ -30,7 +30,7 @@ import {
 } from "../cardDisplay";
 import { MicroFormSwitch, MicroSlot, useMicroEntry, useMicroHost } from "@/features/home/MicroHost";
 import {courseStatus} from "@/shared/learning/courseFrontier";
-import { buildHomeCourseProjection, projectCourseProgress } from "@/features/course/path/courseLearnerProjection";
+import { buildHomeCourseProjection, projectCourseProgress, type HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { ConversationCard } from "@/shared/ui/Conversation";
@@ -317,6 +317,26 @@ function MiniMapCard({ card, display, actions, session }: CardProps) {
 }
 
 /** Route card: the card that opened the current step owns the inline runner. */
+// The assistant may suggest an activity. Its route summary still counts
+// course points and takes completion from the learner projection.
+export function pointRouteCard(display:AssistantCardDisplay,
+  projection:Pick<HomeCourseProjection,"segment"|"courseStatus"|"microByNode"|"titleByNode"|"pointStates"> & {
+    assignments:readonly {nodeId:string}[];
+  }, current?:string):AssistantCardDisplay {
+  const {segment,courseStatus,microByNode,titleByNode,pointStates,assignments}=projection;
+  const ids=[...new Set(segment.steps.map(step=>step.nodeId))];
+  return {...display,
+    meta:[segment.boundaryNodeId?"首段摘要":"路线摘要",
+      ...(courseStatus?.requiredCount?["必修 "+courseStatus.completedCount+" / "+courseStatus.requiredCount]:[])],
+    steps:ids.map(id=>{
+      const path=microByNode.get(id);
+      const tasks=assignments.filter(task=>task.nodeId===id);
+      const count=path?.facts?.length || (path?.pathId?1:0);
+      return {id,title:titleByNode.get(id)??id,state:pointStates?.get(id)?.complete?"done":id===current?"now":"quiet",
+        meta:[count && count+" 组练习",tasks.length && tasks.length+" 项实践"].filter(Boolean).join(" · ")};
+    })};
+}
+
 function RouteCard({ card, display, actions, session, cardKey }: CardProps & { cardKey: string }) {
   const active = useActiveAssistantObject();
   const host = useMicroHost();
@@ -349,9 +369,9 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
     </div>;
   }
   const footer = inline ? undefined : <div className="ef-assistant-card-foot">
-    <MicroStartNote entry={entry}>{display.steps?.length ?? 0} 步</MicroStartNote>
+    <MicroStartNote entry={entry}>{display.steps?.length ?? 0} 个学习点</MicroStartNote>
     <span className="ef-assistant-card-actions">
-      <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: card.courseId })}>查看完整路线</button>
+      {action?.kind!=="course" || action.label!=="查看完整路线" ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: card.courseId })}>查看完整路线</button> : null}
       {entry.path ? <>
         <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void entry.openWithStart("focus")}><Maximize2 size={14} aria-hidden="true" />沉浸</button>
         <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void entry.openWithStart("side")}><PanelRight size={14} aria-hidden="true" />侧边</button>
@@ -512,8 +532,8 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
 
 /** Live responses carry server display data; history re-reads current state. */
 function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null | undefined {
-  const fallback = card && (card.cardType==="evaluation" || coursePreviewEnabled &&
-    ["micro","submission","practice","course_chapter","material","progress","route"].includes(card.cardType)) ? null : initial;
+  const fallback = card && (card.cardType==="evaluation" || card.cardType==="route" || coursePreviewEnabled &&
+    ["micro","submission","practice","course_chapter","material","progress"].includes(card.cardType)) ? null : initial;
   const unavailable = coursePreviewEnabled && (card?.cardType==="knowledge" || card?.cardType==="mini_map") ? null : fallback;
   const [display, setDisplay] = useState<{owner:string;card:AssistantCardRef|null;value?:AssistantCardDisplay|null}>({
     owner:session.userId,card,value:fallback??undefined,
@@ -691,8 +711,8 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
       if(decision.courseRevision && decision.courseRevision!==runtime.revision)return null;
       const nextTaskTitle=coursePreviewEnabled && decision.nextAction.resourceKind==="assignment"?
         runtime.assignments.find(task=>task.id===decision.nextAction.resourceId)?.title:undefined;
-      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,
-        nextTaskTitle,courseRevision:coursePreviewEnabled && runtime.course.courseType!=="personal"?decision.courseRevision??"":undefined,next:decision.nextAction,courseStatus:decision.courseStatus });
+      return pointRouteCard(routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,
+        nextTaskTitle,courseRevision:coursePreviewEnabled && runtime.course.courseType!=="personal"?decision.courseRevision??"":undefined,next:decision.nextAction,courseStatus:decision.courseStatus }),projection,decision.nextAction.nodeId);
     }
     case "knowledge": {
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));

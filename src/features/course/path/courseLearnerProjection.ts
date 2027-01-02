@@ -1,6 +1,6 @@
 import {curriculumLocations} from "@/shared/learning/courseLocations";
 import {coursePlacements} from "../classroom/coursePlacements";
-import {courseFrontier,pointAction,courseStatus,type CourseStatus} from "@/shared/learning/courseFrontier";
+import {courseFrontier,pointAction,courseStatus,type CourseStatus,type CourseWait} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
 import {practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
 import {coursePositions,positionReadings,pointTimes} from "@/features/learning/state/pointProgress";
@@ -32,7 +32,7 @@ export type HomeCourseProjection = {
   orderedNodeIds: string[];
   nextPoint?:{id:string;taskId?:string};
   courseStatus?:CourseStatus;
-  pointStates?:ReadonlyMap<string,{complete:boolean;optional:boolean;inProgress:boolean;label:string}>;
+  pointStates?:ReadonlyMap<string,{complete:boolean;optional:boolean;inProgress:boolean;label:string;wait?:CourseWait}>;
   segment: FirstSegment;
   routeStatus: "not_started" | "in_progress" | "completed";
   chapters: CourseChapterGroup[];
@@ -59,6 +59,11 @@ export function orderedCourseNodeIds(runtime: CourseRuntimeData): string[] {
       || left.nodeId.localeCompare(right.nodeId))
     .map((coverage) => coverage.nodeId);
   return [...new Set(ordered)];
+}
+
+/** First occurrence retains old point links. Further chapters have distinct view identities. */
+export function routePointId(chapters:readonly CourseChapterGroup[],chapter:CourseChapterGroup,nodeId:string) {
+  return chapters.find(item=>item.nodeIds.includes(nodeId))===chapter ? nodeId : JSON.stringify([nodeId,chapter.id]);
 }
 
 function chapterIndex(runtime:CourseRuntimeData) {
@@ -192,7 +197,8 @@ export function buildHomeCourseProjection(input: {
   const nextNodeId=input.decision ? suggested : frontier.current?.id;
   const possible=nextNodeId?chapters.filter(ch=>ch.nodeIds.includes(nextNodeId)):[];
   const current=possible.length===1?possible[0]:undefined;
-  const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
+  const titles = new Map(input.graph?.nodes.map(node=>[node.id,node.title]));
+  const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, input.titleFor?.(nodeId) ?? titles.get(nodeId) ?? microByNode.get(nodeId)?.title ?? nodeId]));
   const prerequisitesByNode = new Map<string, string[]>();
   for (const edge of input.graph?.edges ?? []) {
     if (edge.relation !== "prerequisite" || edge.teachingExcludedCourseIds?.includes(input.runtime.course.id)) continue;

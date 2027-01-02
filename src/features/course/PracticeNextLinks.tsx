@@ -1,6 +1,6 @@
 import {ArrowRight} from "lucide-react";
-import {Link,useLocation,useNavigate} from "react-router-dom";
-import {courseEntryState,opensHere} from "./pages/courseEntry";
+import {Link,useLocation} from "react-router-dom";
+import {courseEntryState} from "./pages/courseEntry";
 import {classNextLinks,type ClassNextPractice} from "./classroom/classNextPractice";
 import "./practiceNextLinks.css";
 
@@ -18,30 +18,20 @@ export function PracticeRouteNext({next,destination}:{next:PracticeNextAction;de
   </>;
 }
 
-type NextLinkProps={source:"my"|"archive";scope:string;rowAddress?:()=>string};
+type NextLinkProps={source:"archive";scope:string};
 
-export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps & {next:PracticeNextAction}){
-  const compact = source === "my" && next.links.length === 1;
+export function PracticeNextLinks({next,source,scope}:NextLinkProps & {next:PracticeNextAction}){
   const location=useLocation();
-  const navigate=useNavigate();
   if(!next.links.length)return null;
   function entry(returnTo?:string, origin=location.pathname+location.search+location.hash){
     const state=courseEntryState(source,origin);
     return returnTo?{...state,returnTo}:state;
   }
-  return <nav className={compact ? "ef-practice-next is-inline" : "ef-practice-next"} aria-label={scope+" · 下一步"}>
+  return <nav className="ef-practice-next" aria-label={scope+" · 下一步"}>
     {next.links.length>1 && <small>选择「{next.title}」的学习位置</small>}
     {next.links.map(link=><Link key={link.path} to={link.path} state={entry(link.returnTo)}
-      onClick={event=>{
-        if(!rowAddress || !opensHere(event))return;
-        event.preventDefault();
-        // Remember the actual scroll position for browser Back and for the course's own return.
-        const origin=rowAddress();
-        navigate(origin,{replace:true,state:location.state});
-        navigate(link.path,{state:entry(link.returnTo,origin)});
-      }}
       aria-label={[scope,next.action,next.title,link.label].filter(Boolean).join(" · ")}>
-      <span>{compact ? "继续" : next.action} · {next.title}{!compact && link.label && <small>{link.label}</small>}</span>
+      <span>{next.action} · {next.title}{link.label && <small>{link.label}</small>}</span>
       <ArrowRight size={15} aria-hidden/>
     </Link>)}
   </nav>;

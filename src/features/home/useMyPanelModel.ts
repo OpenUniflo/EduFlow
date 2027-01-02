@@ -3,11 +3,8 @@ import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
-import { resolveHomeNextStep } from "@/features/course/path/mainlineNext";
-import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useCourseInspections} from "@/features/course/path/useCourseInspections";
-import {platformNextPractice} from "@/features/course/path/platformNextPractice";
-import { buildMyCourses, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
+import { buildMyCourses, type MyCourseOverview } from "./myPanelProjection";
 
 export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[]; inspecting?: boolean } {
   const [revision, setRevision] = useState(0);
@@ -30,52 +27,14 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     courses: courseEntries, records,graph:applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)),
     microFor:(courseId,id)=>courseMicroAsset(applicationServices.microLearningRepository,courseId,id)
   }),[courseEntries,records,session.userId]);
-  const courseIds = useMemo(() => summaries.map(course=>course.id), [summaries]);
-  const learningCourses = useMemo(() => {
-    const active=new Set(courseIds);
-    return courseEntries.filter(({runtime})=>active.has(runtime.course.id));
-  },[courseIds,courseEntries]);
   const decisions=useCourseInspections(session.userId,summaries,revision);
-
-  const nextStepByCourse = useMemo(() => {
-    const steps = new Map<string, MyCourseNextStep>();
-    for (const { runtime } of learningCourses) {
-      const courseId = runtime.course.id;
-      const decision = decisions?.get(courseId) ?? null;
-      const validDecision = decision?.courseId === courseId ? decision : null;
-      if (validDecision) {
-        const action = validDecision.nextAction;
-        const micro = action.resourceKind === "micro" && action.nodeId
-          ? applicationServices.microLearningRepository.getPath(action.nodeId, {
-              courseId,
-              mode: "learn",
-              ...(action.resourceId ? { pathId: action.resourceId } : {})
-            })
-          : undefined;
-        const step = resolveHomeNextStep({
-          decision: validDecision,
-          runtime,
-          ...(micro ? { microTitle: micro.title, microMinutes: micro.estimatedMinutes } : {})
-        });
-        if (step) {
-          const title = step.kind === "material"
-            ? runtime.materials.find((material) => material.id === action.resourceId)?.title ?? step.title
-            : step.title;
-          const nextPractice=coursePreviewEnabled && runtime.course.courseType!=="personal" && step.kind==="practice"?platformNextPractice(runtime,validDecision):undefined;
-          steps.set(courseId, { kind: step.kind === "practice" ? "assignment" : step.kind, title,
-            ...(nextPractice?{nextPractice}:{}) });
-        }
-      }
-    }
-    return steps;
-  }, [decisions, learningCourses]);
 
   const courses = useMemo(() => summaries.map(course=>{
     const state=decisions?.get(course.id)?.courseStatus ?? course.courseStatus;
     return {...course,courseStatus:state,
       learned:state?.completedCount??course.learned,total:state?.requiredCount??course.total,
-      nextStep:nextStepByCourse.get(course.id),unavailable:decisions?.get(course.id)===null};
-  }),[summaries,nextStepByCourse,decisions]);
+      unavailable:decisions?.get(course.id)===null};
+  }),[summaries,decisions]);
 
   return { courses, inspecting: Boolean(session.userId && summaries.length && !decisions) };
 }

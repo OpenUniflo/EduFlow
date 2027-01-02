@@ -1,3 +1,4 @@
+import { directoryPointPath } from "@/shared/learning/courseLocations";
 import { PersonalGoalRoute } from "@/features/course/path/PersonalGoalRoute";
 import { ArrowLeft, ArrowRight, Minimize2, Route, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -12,10 +13,11 @@ import { coursePageHref } from "./panelParams";
 import { courseEntryState, opensHere, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { ClassRoute } from "./useClassRoute";
-import { CourseRouteTrack, type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
+import { IssuedTasks } from "@/features/course/path/StudyRoad";
+import { type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import {courseStatusBadge} from "@/shared/learning/courseFrontier";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-import type { HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
+import { routePointId, type HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
 import "./home.css";
 import { OPEN_MODAL_SELECTOR } from "@/shared/ui/escapeLayer";
 import { useStudyPane } from "./useStudyPane";
@@ -72,7 +74,6 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   const summary = issued?.status ?? (coursePreviewEnabled ? projection?.courseStatus : undefined);
   const status = summary ? courseStatusBadge(summary) : projection && ROUTE_STATUS[projection.routeStatus];
   const subtitle = issued?.subtitle ?? (projection ? "你的学习路线 · 共 " + projection.chapters.length + " 章" : undefined);
-  const trail = useRef<{ scroll?: number }>({});
   const available = !!(projection || issued);
   const study = !!projection || !!(issued && !issued.tasksOnly);
   const nav = useStudyPane(JSON.stringify([owner, courseId, edition ?? projection?.revision ?? decision?.courseRevision, issued && !issued.tasksOnly ? issued.grant.id : null]), !!study);
@@ -92,7 +93,6 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const restoreScrollPending = useRef(false);
-  const [settleEpoch, setSettleEpoch] = useState(0);
   const [container] = useState(() => {
     const element = document.createElement("div");
     element.className = "ef-route-instance";
@@ -103,12 +103,12 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   const chapterScroll = useRef<number | null>(null);
   function showGoalDetails() {
     if (detailsOpen) return;
-    chapterScroll.current = container.querySelector<HTMLElement>(".ef-imm-route-view, .ef-study-pane")?.scrollTop ?? null;
+    chapterScroll.current = container.querySelector<HTMLElement>(".ef-study-pane")?.scrollTop ?? null;
     setDetailsOpen(true);
   }
   useLayoutEffect(() => {
     if (detailsOpen || chapterScroll.current === null) return;
-    const chapters = container.querySelector<HTMLElement>(".ef-imm-route-view, .ef-study-pane");
+    const chapters = container.querySelector<HTMLElement>(".ef-study-pane");
     if (chapters) chapters.scrollTop = chapterScroll.current;
     chapterScroll.current = null;
   }, [container, detailsOpen]);
@@ -118,7 +118,7 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   /** Capture the live rectangle and scroll offset before the old host hides. */
   const changeMode = (next: CourseRouteMode) => {
     if (next === modeRef.current) return;
-    const scroller = container.querySelector<HTMLElement>(".ef-imm-route-view, .ef-study-pane");
+    const scroller = container.querySelector<HTMLElement>(".ef-study-pane");
     if (scroller) scrollPosition.current = scroller.scrollTop;
     modeOrigin.current = container.getBoundingClientRect();
     restoreScrollPending.current = true;
@@ -154,12 +154,13 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
     // Reparenting a scroll container can reset its offset in Chromium; keep
     // the exact reading position across the form change.
     const restoreScroll = () => {
-      const next = container.querySelector<HTMLElement>(".ef-imm-route-view, .ef-study-pane");
+      const next = container.querySelector<HTMLElement>(".ef-study-pane");
       if (next && next.scrollTop !== scrollTop) next.scrollTop = scrollTop;
     };
     if (restoreScrollPending.current) {
       restoreScroll();
       window.requestAnimationFrame(() => {
+        if(modeRef.current !== mode || !container.isConnected)return;
         restoreScroll();
         if (mode === "side") container.querySelector<HTMLButtonElement>(".ef-object-panel-actions button")?.focus({preventScroll:true});
       });
@@ -168,9 +169,7 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
     const to = container.getBoundingClientRect();
     animation.current?.cancel();
     container.style.transform = "";
-    const settle = () => setSettleEpoch((value) => value + 1);
     if (reducedMotion || !from.width || !from.height || !to.width || !to.height) {
-      window.requestAnimationFrame(settle);
       return;
     }
     const dx = from.left - to.left;
@@ -188,7 +187,6 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
       animation.current = null;
       container.style.transform = "";
       container.style.transformOrigin = "";
-      settle();
     });
   }, [container, mode, reducedMotion]);
 
@@ -216,18 +214,23 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
   // is an explicit, separate action.
   const returnTo = entryReturnTo ?? location.pathname + location.search + location.hash;
   const pageState = { ...courseEntryState(entrySource, returnTo), returnTo };
-  const courseHref = issued?.href ?? coursePageHref({ courseId, chapterId, edition });
-  const focusedHref = issued && !issued.tasksOnly && nav.page ? issued.steps.find(step => step.id === nav.page?.point)?.href : undefined;
+  const routeHref = (href:string) => href+(href.includes("?")?"&":"?")+"view=route";
+  const courseHref = issued?.tasksOnly ? issued.href : routeHref(issued?.href ?? coursePageHref({ courseId, chapterId, edition }));
+  function selectedPointHref(){
+    if(!nav.page)return;
+    if(issued)return !issued.tasksOnly && issued.steps.find(step=>step.id===nav.page?.point)?.href;
+    if(!projection || !coursePreviewEnabled)return;
+    for(const chapter of projection.chapters){
+      const node=chapter.nodeIds.find(id=>routePointId(projection.chapters,chapter,id)===nav.page?.point);
+      if(node)return directoryPointPath(coursePageHref({courseId,chapterId}),node,{chapterId:chapter.id},edition ?? projection.revision);
+    }
+  }
+  const focusedHref=selectedPointHref();
   const enterCourse = available
     ? <Link className={`ef-ui-btn ef-ui-btn--${mode === "page" ? "ghost" : "primary"} ef-ui-btn--32`} to={courseHref} state={pageState}>
       <ArrowRight size={14} aria-hidden="true" />进入课程
     </Link>
     : <Button variant="ghost" size="32" disabled icon={<ArrowRight size={14} aria-hidden="true" />}>进入课程</Button>;
-
-  function openStep(step: { id: string }) {
-    const target = issued?.steps.find(item => item.id === step.id);
-    if (target && target.status !== "locked") navigate(target.href, { state: pageState });
-  }
 
   // The side panel owns its close so it contracts back before unmount. Page
   // mode keeps its existing Esc-to-side behaviour.
@@ -296,7 +299,7 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
             ].filter(Boolean).join(" · ")}</span>}
           </div>
           {!nav.page?.activity && (focusedHref ?
-            <Link className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" to={focusedHref} state={pageState}>进入课程<ArrowRight size={14}/></Link> : enterCourse)}
+            <Link className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" to={routeHref(focusedHref)} state={pageState}>进入课程<ArrowRight size={14}/></Link> : enterCourse)}
           {!narrow && (mode === "side" ?
             <PanelActions iconOnly expand={{ kind: "in-place", onOpen: () => changeMode("page") }} variant="secondary" /> :
             <button type="button" className="ef-home-icon" aria-label="缩小" onClick={()=>changeMode("side")}><Minimize2 size={16}/></button>)}
@@ -325,19 +328,10 @@ export function HomeRoutePanel({ owner, courseId, chapterId, edition, originRect
         </div>
       </header>
       <div className="ef-home-route-panel-body" hidden={detailsOpen}>
-        {issued ? <CourseRouteTrack
-          steps={issued.steps}
-          courseTitle={courseTitle}
-          width={500}
-          labelWidth={140}
-          mode={mode}
-          measureEpoch={settleEpoch}
-          showHeader={false}
-          microActionLabel={() => "查看学习点"}
-          trail={issued.tasksOnly ? trail.current : undefined}
-          onSelect={issued.tasksOnly ? openStep : undefined}
-          onStart={openStep}
-        /> : <p role={error ? "alert" : "status"}>{error ?? "正在读取课程…"}
+        {issued?.tasksOnly ? <IssuedTasks items={issued.steps} checking={issued.checking} open={id=>{
+          const task=issued.steps.find(step=>step.deliveryId===id);
+          if(task && !issued.checking) navigate(task.href,{state:pageState});
+        }}/> : <p role={error ? "alert" : "status"}>{error ?? "正在读取课程…"}
           {error && onRetry && <Button variant="ghost" size="32" onClick={onRetry}>重试</Button>}
         </p>}
       </div>

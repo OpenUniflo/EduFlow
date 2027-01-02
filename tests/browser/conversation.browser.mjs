@@ -339,7 +339,7 @@ export default async function verifyConversationRegression(page, options = {}) {
     if (await routeOpen.count()) {
       await routeOpen.click();
       await page.locator(".ef-home-route-panel").waitFor({ timeout: 15000 });
-      await page.locator(".ef-imm-route-step").first().waitFor({ timeout: 15000 });
+      await page.locator(".ef-trail-open").first().waitFor({ timeout: 15000 });
       await page.waitForTimeout(1000);
     }
     const panel = page.locator(".ef-home-route-panel");
@@ -350,14 +350,14 @@ export default async function verifyConversationRegression(page, options = {}) {
       const summary = await panel.locator(".ef-home-route-panel-subtitle").innerText();
       const chapterCount = Number(summary.match(/共\s*(\d+)\s*章/)?.[1] ?? NaN);
       const routeShape = await page.evaluate(() => {
-        const view = document.querySelector(".ef-imm-route-view");
+        const view = document.querySelector(".ef-study-pane");
         const panelElement = document.querySelector(".ef-home-route-panel");
         return {
-          chapters: document.querySelectorAll(".ef-imm-route-chapter").length,
-          sections: document.querySelectorAll(".ef-imm-route-chapter-section").length,
-          steps: document.querySelectorAll(".ef-imm-route-step").length,
-          labels: document.querySelectorAll(".ef-imm-route-label").length,
-          folded: panelElement?.querySelectorAll(".ef-imm-route-chapter-toggle, .ef-imm-route-fold, details, [data-folded='true'], [aria-expanded]").length ?? 0,
+          chapters: document.querySelectorAll(".ef-point-trail h3").length,
+          sections: document.querySelectorAll(".ef-point-trail > section").length,
+          steps: document.querySelectorAll(".ef-trail-open").length,
+          labels: document.querySelectorAll(".ef-trail-text").length,
+          folded: panelElement?.querySelectorAll(".ef-point-trail details, .ef-point-trail [hidden], [data-folded='true']").length ?? 0,
           view: view ? { clientWidth: view.clientWidth, scrollWidth: view.scrollWidth, clientHeight: view.clientHeight, scrollHeight: view.scrollHeight } : null,
           document: { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth, innerWidth },
           canvas: panelElement?.querySelectorAll("canvas").length ?? 0,
@@ -371,18 +371,18 @@ export default async function verifyConversationRegression(page, options = {}) {
       check("route.no-canvas", routeShape.canvas === 0 && routeShape.pageCanvas === 0, routeShape);
       check("route.history-auto-collapsed", routeShape.history === "closed", { history: routeShape.history });
 
-      const positions = () => page.evaluate(() => [...document.querySelectorAll(".ef-imm-route-step")].map((element) => ({
+      const positions = () => page.evaluate(() => [...document.querySelectorAll(".ef-trail-open")].map((element) => ({
         left: element.style.left,
         top: element.style.top,
         offsetLeft: element.offsetLeft,
         offsetTop: element.offsetTop
       })));
       const routeOverlap = () => page.evaluate(() => {
-        const card = document.querySelector(".ef-imm-route-action");
+        const card = document.querySelector(".ef-trail-resume");
         if (!card) return { visible: false, overlaps: [] };
         const cardRect = card.getBoundingClientRect();
         const overlaps = [];
-        for (const element of document.querySelectorAll(".ef-imm-route-step, .ef-imm-route-label, .ef-imm-route-chapter")) {
+        for (const element of document.querySelectorAll(".ef-trail-open, .ef-trail-text, .ef-point-trail h3")) {
           const rect = element.getBoundingClientRect();
           const width = Math.min(cardRect.right, rect.right) - Math.max(cardRect.left, rect.left);
           const height = Math.min(cardRect.bottom, rect.bottom) - Math.max(cardRect.top, rect.top);
@@ -393,10 +393,10 @@ export default async function verifyConversationRegression(page, options = {}) {
 
       const beforePositions = await positions();
       const candidates = await page.evaluate(() => {
-        const current = document.querySelector(".ef-imm-route-step[aria-current='step']");
-        return [...document.querySelectorAll(".ef-imm-route-step")].map((element, index) => {
+        const current = document.querySelector("[aria-current='step'] .ef-trail-open");
+        return [...document.querySelectorAll(".ef-trail-open")].map((element, index) => {
           const rect = element.getBoundingClientRect();
-          return { index, current: element === current, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, top: rect.top, bottom: rect.bottom };
+          return { index, title:element.querySelector("strong")?.textContent, current: element === current, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, top: rect.top, bottom: rect.bottom };
         });
       });
       const viewportHeight = page.viewportSize()?.height ?? 900;
@@ -405,25 +405,28 @@ export default async function verifyConversationRegression(page, options = {}) {
         ?? candidates[0];
       if (target) await page.mouse.click(target.x, target.y);
       await page.waitForTimeout(600);
+      const openedTitle = await panel.locator(".ef-study-content h2").first().innerText();
+      check("route.opens-selected-point", !!target && openedTitle===target.title, {target:target?.index,openedTitle});
+      await panel.getByRole("button", {name:"返回路线",exact:true}).click();
+      await panel.locator(".ef-point-trail").waitFor();
       const afterPositions = await positions();
       check("route.selection-keeps-node-coordinates", JSON.stringify(beforePositions) === JSON.stringify(afterPositions), { before: beforePositions.length, after: afterPositions.length, changed: beforePositions.findIndex((value, index) => JSON.stringify(value) !== JSON.stringify(afterPositions[index])) });
-      const selectedIndex = await panel.locator(".ef-imm-route-action").getAttribute("data-route-action-index").catch(() => null);
-      check("route.action-card-follows-selection", target != null && selectedIndex === String(target.index), { target: target?.index ?? null, selectedIndex });
+      check("route.single-continue", await panel.locator(".ef-trail-resume").count() === 1);
       let routeCard = await routeOverlap();
       check("route.action-card-no-intersection", routeCard.visible && routeCard.overlaps.length === 0, routeCard);
 
       // Page form: same nodes, no reflow into horizontal overflow, still SVG-only.
-      const pageButton = panel.getByRole("button", { name: "整页", exact: true });
+      const pageButton = panel.getByRole("button", { name: "放大", exact: true });
       if (await pageButton.count()) {
         await pageButton.click();
         await page.waitForTimeout(1000);
         const mode = await panel.getAttribute("data-at");
         const pageShape = await page.evaluate(() => {
-          const view = document.querySelector(".ef-imm-route-view");
+          const view = document.querySelector(".ef-study-pane");
           return {
             mode: document.querySelector(".ef-home-route-panel")?.dataset.at,
-            steps: document.querySelectorAll(".ef-imm-route-step").length,
-            chapters: document.querySelectorAll(".ef-imm-route-chapter").length,
+            steps: document.querySelectorAll(".ef-trail-open").length,
+            chapters: document.querySelectorAll(".ef-point-trail h3").length,
             canvas: document.querySelectorAll(".canvas, canvas").length,
             view: view ? { clientWidth: view.clientWidth, scrollWidth: view.scrollWidth } : null,
             document: { scrollWidth: document.documentElement.scrollWidth, innerWidth }
@@ -436,7 +439,7 @@ export default async function verifyConversationRegression(page, options = {}) {
         check("route.page-same-coordinates", JSON.stringify(pagePositions) === JSON.stringify(afterPositions), { before: afterPositions.length, after: pagePositions.length });
         routeCard = await routeOverlap();
         check("route.page-action-card-no-intersection", routeCard.visible && routeCard.overlaps.length === 0, routeCard);
-        const sideButton = panel.getByRole("button", { name: "侧边", exact: true });
+        const sideButton = panel.getByRole("button", { name: "缩小", exact: true });
         if (await sideButton.count()) await sideButton.click();
         await page.waitForTimeout(700);
       }

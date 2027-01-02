@@ -1322,24 +1322,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.ef-my-panel-avatar {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  place-items: center;
-  border-radius: var(--r-12);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-}
-
-.ef-my-panel-head > div:nth-child(2) {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-}
-
 .ef-my-panel-head h2 {
   margin: 0;
   color: var(--ink);
@@ -1347,13 +1329,14 @@
   line-height: var(--lh-20);
 }
 
-.ef-my-panel-head p {
+.ef-my-panel-head small {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-12);
 }
 
 .ef-my-panel-tools {
+  margin-inline-start: auto;
   display: flex;
   gap: var(--sp-4);
 }
@@ -1378,30 +1361,6 @@
 
 .ef-my-section:last-child {
   border-bottom: 0;
-}
-
-.ef-my-section-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  min-height: 24px;
-}
-
-.ef-my-section-head h3 {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--sp-4);
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--fs-12);
-  line-height: var(--lh-12);
-  font-weight: var(--fw-700);
-}
-
-.ef-my-section-head small {
-  color: var(--muted);
-  font-size: var(--fs-12);
 }
 
 .ef-my-course-list,
@@ -1844,29 +1803,8 @@
   font-weight: var(--fw-600);
 }
 
-.ef-my-panel-foot {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 64%, transparent);
-}
 
-.ef-my-panel-foot > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-4);
-  color: var(--muted);
-  font-size: var(--fs-12);
-}
 
-.ef-my-panel-foot > div {
-  display: flex;
-  gap: var(--sp-8);
-}
 
 /* ---------- New user ---------- */
 .ef-home-new-user {
@@ -2994,8 +2932,6 @@
 .ef-my-course-overview small,
 .ef-my-task small,
 .ef-my-recent-row small { color: var(--muted); font-size: var(--fs-12); }
-.ef-my-course-bar { width: 88px; height: 6px; flex: 0 0 88px; overflow: hidden; border-radius: var(--r-full); background: var(--line); }
-.ef-my-course-bar i { display: block; height: 100%; border-radius: var(--r-full); background: var(--brand); }
 
 .ef-home-next-error { display: flex; align-items: center; gap: var(--sp-8); margin: 0; padding: var(--sp-8) var(--sp-12); border-radius: var(--r-8); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-12); }
 .ef-home-next-error button { border: 0; background: transparent; color: inherit; font-weight: var(--fw-600); text-decoration: underline; }
@@ -3094,25 +3030,31 @@
 
 .ef-my-panel .ef-my-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0,1fr) auto auto;
   width: 100%;
   align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-  padding: var(--sp-8) 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
+  gap: var(--sp-8);
+  min-height: 72px;
+  padding: var(--sp-12);
+  color: var(--ink);
   font: inherit;
-  text-align: left;
   text-decoration: none;
-  border-radius: var(--r-8);
+  border-radius: var(--r-12);
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-
-.ef-my-row:is(:hover, :focus-visible, [aria-current="true"]) {
+.ef-my-row:is(:focus-visible,[aria-current="true"]) {
   color: var(--brand-ink);
   background: var(--brand-soft);
 }
+@media (hover:hover) {
+  .ef-my-row:hover { color: var(--brand-ink); background: var(--brand-soft); }
+}
+.ef-my-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ef-my-row-main { display: grid; gap: var(--sp-4); min-width: 0; }
+.ef-my-row-main strong { font-size: var(--fs-16); line-height: 1.5; }
+.ef-my-count { white-space: nowrap; font-size: var(--fs-13); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.ef-my-row > svg { grid-column: 3; }
+.ef-my-row-main small { font-size: var(--fs-13); color: var(--muted); }
 
 .ef-my-panel .ef-my-row:is(:disabled, [aria-disabled="true"]) {
   color: var(--muted);
@@ -3126,37 +3068,6 @@
 
 /* Only copy rows stack; the course row owns an explicit icon/title/progress
    grid and must never inherit this layout. */
-.ef-my-row > span:first-child:not(.ef-my-row-main) {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-  overflow: hidden;
-}
-
-.ef-my-row strong {
-  overflow: hidden;
-  font-size: var(--fs-13);
-  font-weight: var(--fw-600);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ef-my-row small {
-  color: var(--muted);
-  font-size: var(--fs-12);
-}
-
-.ef-my-row small.ef-my-course-next {
-  color: var(--brand-ink);
-  font-weight: var(--fw-600);
-}
-
-.ef-my-row > svg {
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
 /* Panels must still leave the conversation at least 640px wide at the
    1280–1440 acceptance widths; history auto-collapses when it does not. */
 @media (min-width: 901px) {
@@ -3192,33 +3103,6 @@
 
 .ef-home-route-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-8); }
 .ef-home-route-panel-head > .ef-ui-pill { flex: 0 0 auto; }
-
-.ef-my-row > .ef-my-row-main {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--sp-8);
-  overflow: hidden;
-}
-
-.ef-my-row-main > span {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-  overflow: hidden;
-}
-
-.ef-my-row-main strong {
-  display: block;
-  min-width: 0;
-}
-
-.ef-my-row > .ef-my-course-bar { flex: 0 0 88px; }
-.ef-my-row > svg,
-.ef-my-row > .ef-my-status { align-self: center; }
-.ef-my-row-main > svg { flex: 0 0 auto; color: var(--brand-ink); }
 
 @media (max-width: 1400px) {
   .ef-home-route-panel .ef-course-route-modes button span { display: none; }
@@ -3418,16 +3302,7 @@
 }
 .ef-home.has-panel .ef-my-panel {
   top: var(--sp-12);
-}
-.ef-my-row > .ef-my-course-bar {
-  grid-column: 1;
-  grid-row: 2;
-  width: 88px;
-  margin-inline-start: 22px;
-}
-.ef-my-row:has(.ef-my-course-bar) > svg {
-  grid-column: 2;
-  grid-row: 1 / 3;
+  background: var(--surface);
 }
 .ef-my-row-main strong {
   white-space: normal;

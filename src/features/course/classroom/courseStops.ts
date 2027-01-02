@@ -51,7 +51,7 @@ export function courseStops(
   const placements=sequence.map(({node,chapterId,chapterTitle,chapterNumber,lessonId,positionId,viewId}):CourseStop=>{
     const {complete,optional,wait}=points.get(node.id)!;
     const current=role!=="design" && frontier.current?.id===node.id;
-    return {chapterId,chapterTitle,chapterNumber,lessonId,positionId,id:viewId,nodeId:node.id,title:node.title,kind:"micro",learned:complete,
+    return {chapterId,chapterTitle,chapterNumber,lessonId,positionId,id:viewId,nodeId:node.id,title:node.title,kind:"micro",learned:complete,requirement:optional?"optional":"required",
       status:complete?"done":current?"current":wait?"locked":"ready",
       stateLabel:role==="design"?"学习点":optional?"选学":complete?"已完成":wait?waitLabel[wait]:
         learning?.has(node.id)?"学习中":"未开始",

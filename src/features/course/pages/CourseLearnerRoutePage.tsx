@@ -184,12 +184,8 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
       {projection ? <CourseRoutePanel
       projection={projection}
       decision={decision}
-      courseTitle={courseTitle}
-      showHeader={false}
-      mode="page"
       detailHost={detailHost}
       microButtonLabel={microButtonLabel}
-      width={740}
       onLocate={onLocate}
       focusNodeId={focusNodeId}
       onStart={openAction}
@@ -227,27 +223,11 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
           panel.scrollIntoView({ block: "start", behavior: "instant" });
         }}>查看待证明标准与可用任务</button>
       </section>}
-      {(nextMicro || nextAssignment) && <section className="route-next">
-        <h2><Flag size={16} aria-hidden="true" />下一步 · {nextMicro ? "小练习" : "实践任务"}</h2>
-        <h3>{nextMicro?.title ?? nextAssignment?.title}</h3>
-        {nextMicro ? <>
-          <p>{nextMicro.units.length} 个单元{nextMicro.estimatedMinutes ? ` · 约 ${nextMicro.estimatedMinutes} 分钟` : ""}</p>
-          <button className="ef-ui-btn ef-ui-btn--primary" onClick={() => {
-            openMicro(nextMicro.knowledgeId, nextMicro.id, returnTo);
-          }}>{microButtonLabel(nextMicro.id)}</button>
-        </> : nextAssignment && <>
-          <p>{nextAssignment.description}</p>
-          <button className="ef-ui-btn ef-ui-btn--primary" onClick={() => navigate(
-            `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(nextAssignment.id)}`,
-            { state: {returnTo} }
-          )}>查看实践任务</button>
-        </>}
-      </section>}
       {projection && projection.chapters.length > 1 && <section className="route-chapter-nav">
         <h2><ListTree size={16} aria-hidden/>章节导航</h2>
         {projection.chapters.map(chapter=><button key={chapter.id} type="button" onClick={()=>{
           const marker=lane.current?.querySelector<HTMLElement>('[data-route-chapter-id="'+CSS.escape(chapter.id)+'"]');
-          const scroller=marker?.closest(".ef-imm-route-view");
+          const scroller=marker?.closest(".ef-legacy-road");
           if(!marker || !scroller)return;
           setOverviewOpen(false);
           scroller.scrollTo({top:scroller.scrollTop+marker.getBoundingClientRect().top-scroller.getBoundingClientRect().top-64,

@@ -1,20 +1,24 @@
 import { DocumentSegmentContent } from "@/features/material/reader/DocumentMaterialViewer";
 import { coursePositionLabel, practiceLabel, pointLabel } from "./labels";
 import { Fragment, type ComponentProps, type ReactNode } from "react";
-import { Flag, BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
+import { Play, Flag, BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
 import { TaskChain } from "./courseSurface";
 import "./courseReading.css";
 import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
 
-export function CourseExercise({title,questions,added,required,done,started,reason,onOpen}:{
-  title:string;questions?:number;added:boolean;required:boolean;done:boolean;started:boolean;reason?:string;onOpen():void;
+export function ActivityCue({label}:{label?:string}) {
+  return label ? <span className="ef-study-action"><Play size={14} fill="currentColor" aria-hidden/>{label}</span> : <ChevronRight size={14}/>;
+}
+
+export function CourseExercise({action,title,questions,added,required,done,started,reason,onOpen}:{
+  action?:string;title:string;questions?:number;added:boolean;required:boolean;done:boolean;started:boolean;reason?:string;onOpen():void;
 }) {
   const Icon=done?CheckCircle2:CirclePlay;
   return <div className="cr-exercise">
     <button type="button" className="cr-link" disabled={!!reason} onClick={onOpen}>
       <Icon size={16}/><span>{title}
-        <small>{questions ? questions+" 题 · " : ""}{added?"本课追加 · ":""}{required?"必修":"选学"} · {done?"已完成 · 复习":started?"继续学习":"开始学习"}</small>
-      </span><ChevronRight size={14}/>
+        <small>{questions ? questions+" 题 · " : ""}{added?"本课追加 · ":""}{required?"必修":"选学"}{done?" · 已完成 · 复习":started && !action?" · 进行中":""}</small>
+      </span><ActivityCue label={reason ? undefined : action}/>
     </button>
     {reason && <small>{reason}</small>}
   </div>;
@@ -25,6 +29,7 @@ type DetailProps = {
   lessonTitle?:string;
   node: CourseMapNode;
   map: ClassCourseMap;
+  taskAction?: {id:string;label:string};
   listedNext?: string;
   taskStates?: ReadonlyMap<string, string>;
   previousTasks?: ReactNode;
@@ -36,7 +41,7 @@ export function CourseNodeReading({
   node,
   map,
   openTask,
-  taskStates, listedNext,
+  taskStates, listedNext, taskAction,
   taskTitles,
   unavailableLabel="尚未布置",
   independent,
@@ -137,7 +142,7 @@ export function CourseNodeReading({
               {!independent?.has(t.id) && t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
               {taskStates && <small>{taskStates.get(t.id) ?? unavailableLabel}</small>}
             </span>
-            <ChevronRight size={14} />
+            <ActivityCue label={!progressView && taskAction?.id===t.id ? taskAction.label : undefined}/>
           </button>
           {progressView && <TaskChain id={t.id} relations={progressView.relations} trace={progressView.trace}/>}
           </Fragment>

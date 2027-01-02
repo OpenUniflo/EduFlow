@@ -26,7 +26,7 @@ export function RouteNodeInspector({ title, onClose, children, anchor }: {
   }, []);
   useLayoutEffect(() => {
     const dialog = ref.current;
-    const lane = anchor?.closest<HTMLElement>(".ef-imm-route-view");
+    const lane = anchor?.closest<HTMLElement>(".ef-legacy-road");
     if (!dialog || !anchor || !lane) return;
     let previousTop: number | null = null;
     function restore() {

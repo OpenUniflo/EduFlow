@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-export type StudyTarget = { point: string; activity?: "task" | "exercise"; id?: string; binding?: string };
+import type { StudyTarget } from "@/features/course/classroom/classStudyPlan";
 type Page = StudyTarget & { scope: string; fromPoint: boolean };
 
 export function useStudyPane(scope: string, ready: boolean) {
@@ -13,7 +13,7 @@ export function useStudyPane(scope: string, ready: boolean) {
   const positions = useRef(new Map<string, { top: number; focus?: string }>());
   const switching = useRef(false);
   const key = JSON.stringify([scope, page?.point, page?.activity, page?.id]);
-  const last = useRef(-Infinity);
+  const last = useRef({target:"",at:-Infinity,neighbor:false});
   const lastBack = useRef(-Infinity);
 
   useLayoutEffect(() => {
@@ -43,10 +43,11 @@ export function useStudyPane(scope: string, ready: boolean) {
   }, [key, ready]);
 
   const go = (target: StudyTarget, replace = false) => {
-    if (switching.current || performance.now() - last.current < 220) return false;
+    const id=JSON.stringify([scope,target.point,target.activity,target.id]);
+    if (switching.current || key===id || ((last.current.target===id || (replace && last.current.neighbor)) && performance.now()-last.current.at<220)) return false;
     const el = pane.current;
     if (el) positions.current.set(key, {top:el.scrollTop, focus:el.querySelector<HTMLElement>(":focus")?.dataset.point});
-    last.current = performance.now();
+    last.current = {target:id,at:performance.now(),neighbor:replace};
     switching.current = true;
     const study: Page = { ...target, scope, fromPoint: !!target.activity && !!page && !page.activity };
     navigate({ pathname: location.pathname, search: location.search, hash: location.hash },

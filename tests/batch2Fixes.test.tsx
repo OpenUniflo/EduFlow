@@ -187,9 +187,11 @@ describe("batch 2: page details", () => {
     expect(page).toContain("currentMarkerCount");
   });
 
-  it("renders independent Assignment steps in the course route", () => {
+  it("keeps Assignments accessible within the course point inspector", () => {
     const panel = read("src/features/course/path/CourseRoutePanel.tsx");
-    expect(panel).toContain("return [knowledge, ...tasks]");
+    expect(panel).toContain("<PointTrail points={steps}");
+    expect(panel).toContain("onStart(actionFor(item))");
+    expect(panel).not.toContain("return [knowledge, ...tasks]");
     expect(panel).not.toContain('"小练习 · 实践任务"');
   });
 

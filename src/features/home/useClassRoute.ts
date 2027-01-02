@@ -3,9 +3,8 @@ import type { MockSession } from "@/features/auth/types";
 import { useClassData } from "@/features/course/classroom/client";
 
 import type { ClassCourseMap } from "@/features/course/classroom/courseMap";
-import { classPointLabel, type ClassPointSummary, type CourseAccess } from "@/features/course/classroom/courseRelease";
-import { coursePlacements } from "@/features/course/classroom/coursePlacements";
-import { courseStops } from "@/features/course/classroom/courseStops";
+import { type ClassPointSummary, type CourseAccess } from "@/features/course/classroom/courseRelease";
+import { classStudySteps } from "@/features/course/classroom/classStudyPlan";
 import type { StudentDelivery } from "@/features/course/classroom/model";
 import { studentPractice } from "@/features/course/classroom/studentPractice";
 import { directoryPointPath } from "@/shared/learning/courseLocations";
@@ -35,18 +34,10 @@ export function issuedRoute(target: IssuedPanel, roster: Roster, edition: Editio
       steps: practice.steps.map(step => ({ ...step, href: href + "?" + new URLSearchParams({task: step.deliveryId}) })) };
   }
   const { nextPractice, courseStatus } = edition;
-  const optional = new Set(edition.optional);
-  const route = courseStops(edition.map, new Set(edition.learned), "learner", undefined,
-    new Set(edition.learning), true, optional, edition.waits ?? {});
   const recommendation = nextPractice && revision === latest && nextPractice.accessId === grant.id &&
     nextPractice.revision === revision && nextPractice.classId === classId && nextPractice.courseId === courseId &&
     practice.byId.get(nextPractice.taskId)?.deliveryId === nextPractice.deliveryId ? nextPractice : undefined;
-  const locations = new Map(coursePlacements(edition.map).map(place => [place.viewId, place]));
-  const steps = route.placements.map(step => ({
-    ...step, place: locations.get(step.id)!, href: directoryPointPath(href, step.nodeId, step),
-    requirement: optional.has(step.nodeId) ? "optional" as const : "required" as const,
-    stateLabel: classPointLabel(edition, step.nodeId)
-  }));
+  const steps = classStudySteps(edition).map(step=>({...step,href:directoryPointPath(href,step.nodeId,step)}));
   return { ...base, tasksOnly: false as const, status: courseStatus, steps, grant, edition, practice, recommendation };
 }
 

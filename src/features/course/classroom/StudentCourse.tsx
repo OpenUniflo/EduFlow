@@ -48,7 +48,8 @@ import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
 import { practiceHeading, practicePosition, RoundContext, TaskAccessCheck } from "./TaskRound";
-import { pointPractices, usePracticePreview } from "./practicePreviewContext";
+import { classStudyPlan } from "./classStudyPlan";
+import { privateDraftKey, usePracticePreview, type PrivatePractice } from "./practicePreviewContext";
 import { coursePlacements } from "./coursePlacements";
 import { roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import "../pages/coursePage.css";
@@ -249,7 +250,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
-  const { taskStates, independent } = pointPractices(owner, data.map, grant, practice, preview);
+  const recommendation=grant && grant.revision===grantedRevision && data.nextPractice?.accessId===grant.id &&
+    data.nextPractice.revision===grant.revision && data.nextPractice.classId===grant.classId &&
+    data.nextPractice.courseId===grant.courseId && byId.get(data.nextPractice.taskId)?.deliveryId===data.nextPractice.deliveryId ? data.nextPractice : undefined;
+  const study=grant && classStudyPlan(owner,grant,data,practice,preview,recommendation);
+  const taskStates=study?.taskStates;
+  const independent=study?.independent ?? new Map<string,PrivatePractice>();
   const source=grant && preview?.milestones;
   const relations=relationView(data.map,grant && source?.read(grant.courseId,grant.revision,grant.classId),
     grant && source?.progress(grant.courseId,grant.revision,grant.classId),{...relationLayer,states:taskStates});
@@ -264,8 +270,6 @@ export function StudentCourse({ session }: { session: MockSession }) {
     (requested && (requested!==deliveryId || receipt!==originalReceipt))))
     return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
-  const recommendation=grant && grant.revision===grantedRevision && data.nextPractice?.accessId===grant.id &&
-    data.nextPractice.revision===grant.revision?data.nextPractice:undefined;
   // Only merge a recommendation into the task list when it opens the exact same issue and placement.
   const placement = selection.selected;
   const listedNext = recommendation && !originalReceipt && placement && point &&
@@ -275,7 +279,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       row.taskId === recommendation.taskId && row.revision === recommendation.revision &&
       row.classId === recommendation.classId && row.courseId === recommendation.courseId &&
       byId.get(row.taskId)?.deliveryId === row.id) ? recommendation : undefined;
-  if(listedNext) taskStates?.set(listedNext.taskId,"下一步 · "+listedNext.action);
+  if(listedNext && view==="tree") taskStates?.set(listedNext.taskId,"下一步 · "+listedNext.action);
   if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
   // On older authorized maps a point can have pending work alongside a
   // runnable step. Prefer the issued action decision whenever it is present.
@@ -316,7 +320,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     byId.get(active.taskId)?.deliveryId===active.id && sameClassTarget(params,grant,active);
   const current=same && matchesRecommendation(params,grant,active,data.nextPractice);
   const reselect=()=>navigate("/classwork/"+encodeURIComponent(deliveryId)+"/course",{replace:true,state:location.state});
-  function openTask(taskId: string) {
+  function openTask(taskId: string, at=selection.selected) {
     if(originalReceipt && taskId===originalTask){
       const next=courseParams(params);
       next.set("task",deliveryId);
@@ -326,11 +330,15 @@ export function StudentCourse({ session }: { session: MockSession }) {
     }
     const step = byId.get(taskId);
     const personal = independent.get(taskId);
-    if (step) openDelivery(step.deliveryId);
+    const origin=courseParams(params);
+    if(at && at.viewId!==selection.selected?.viewId)selectPlacement(origin,authorizedMap,at.node.id,at);
+    if (study && at && (step || personal) && step?.status!=="done" && !originalReceipt)
+      study.remember({point:at.viewId,activity:"task",id:taskId,binding:step?.deliveryId??taskId});
+    if (step) openDelivery(step.deliveryId,origin.toString());
     else if (personal && here && !opening.current) {
       opening.current = taskId;
       setIntent({scope, id: taskId, title: practiceHeading({...here, title: personal.task.title})});
-      const next = courseParams(params);
+      const next = origin;
       next.set("item", taskId);
       setParams(next, { state: location.state });
     }
@@ -381,6 +389,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       {assistant}
       <TaskAccessCheck checking={checking}>
         <PracticePreview key={JSON.stringify([owner, grant.id, grant.revision, item])} practice={personal}
+          draftKey={privateDraftKey(owner,grant.courseId,grant.revision,item,grant.id)}
           position={position} className={grant.className} close={closeTask}
           blocked={waits[place.node.id]==="prerequisite" || data.blocked?.includes(place.node.id) ? "请先完成本学习点的前置要求。" : undefined} />
       </TaskAccessCheck>
@@ -388,13 +397,28 @@ export function StudentCourse({ session }: { session: MockSession }) {
   }
 
   const trialId=params.get("exercise");
-  const trial=grant&&point&&!prerequisiteBlocked&&trialId&&preview?.trial?.(grant.id,trialId);
+  const trialPath=study?.paths.find(p=>p.id===trialId && p.pointId===point?.id && p.available);
+  const trial=!prerequisiteBlocked && trialPath?.trial;
+  function closeTrial(){
+    if(location.state?.sampleTrial)navigate(-1);
+    else {const next=new URLSearchParams(params);next.delete("exercise");setParams(next,{replace:true,state:location.state});}
+  }
+  function startTrial(id:string,at=selection.selected) {
+    const path=study?.paths.find(p=>p.id===id && p.pointId===at?.node.id && p.trial);
+    if(!path || !at || !study || checking || opening.current)return;
+    opening.current=id;
+    const next=new URLSearchParams(params);
+    selectPlacement(next,authorizedMap,at.node.id,at);
+    next.set("exercise",path.id);
+    study.remember({point:at.viewId,activity:"exercise",id:path.id,binding:String(path.revision)});
+    setParams(next,{state:{...location.state,sampleTrial:true}});
+  }
   return (
     <>
-      {trial&&trial.knowledgeId===point?.id&&<Suspense fallback={<p role="status">正在打开练习…</p>}><ExerciseTrial key={grant?.id+trial.id} path={trial} student back={()=>{
-        if(location.state?.sampleTrial)navigate(-1);
-        else {const next=new URLSearchParams(params);next.delete("exercise");setParams(next,{replace:true});}
-      }}/></Suspense>}
+      {trial && trialPath && study && point && trial.knowledgeId===point.id && <Suspense fallback={<p role="status">正在打开练习…</p>}>
+        <ExerciseTrial key={study.draftFor(point.id,trialPath.id,trialPath.revision)} path={trial} student back={closeTrial}
+          sessionDraft={{draft:study.draftFor(point.id,trialPath.id,trialPath.revision),finish:()=>{study.remember();closeTrial();}}}/>
+      </Suspense>}
       {(!trial||trial.knowledgeId!==point?.id)&&assistant}
       {!requested && !advice && (
         <main className="cw-page cw-course cw-class-course" aria-busy={checking}
@@ -413,12 +437,21 @@ export function StudentCourse({ session }: { session: MockSession }) {
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
+            study={study && {points:study.points,current:study.current?.id,label:study.resumeLabel,resume:()=>{
+              const step=study.current;
+              if(!step || checking)return;
+              if(study.exercise)startTrial(study.exercise.id,step.place);
+              else if(study.practiceId && study.taskAt(step,study.practiceId))openTask(study.practiceId,step.place);
+              else inspectPoint(step.nodeId,step.place);
+            }}}
             listedNext={listedNext?.taskId}
             nextPractice={recommendation && <PracticeRouteNext
               next={{...recommendation,title:byId.get(recommendation.taskId)?.title ?? recommendation.title,links:classNextLinks(recommendation,selection.selected)}}
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
-            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint} listedNext={listedNext?.taskId}
+            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading milestones={relations.cards} chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint} listedNext={view==="tree"?listedNext?.taskId:undefined}
+              restricted={view==="route" && prerequisiteBlocked}
+              taskAction={view==="route" && !originalReceipt && selection.selected?.viewId===study?.current?.id ? study?.taskAction : undefined}
               progressView={showProgress?{relations,trace:relationLayer.trace,restricted:prerequisiteBlocked}:undefined}
               taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               independent={independent} taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
@@ -433,19 +466,17 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               </>}
-              activities={grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
+              activities={grant && study?.paths.some(p=>p.pointId===point.id) && <section><h3>小练习</h3>{study.paths.filter(path=>path.pointId===point.id).map(path=>{
                 return <CourseExercise key={path.id} title={path.title ?? "小练习"} added={!!path.sourceCourseId}
+                  questions={path.count} action={view==="route" && study.exercise?.id===path.id && selection.selected?.viewId===study.current?.id?"继续练习":undefined}
                   required={path.required} done={path.completedAt!==undefined} started={!!path.started}
                   reason={!path.available?"课程固定的小练习版本暂不可用，请联系教师核对。":
                     prerequisiteBlocked?"请先完成前置要求。":undefined} onOpen={()=>{
-                    if(preview?.trial?.(grant.id,path.id)){
-                      const next=new URLSearchParams(params);next.set("exercise",path.id);
-                      setParams(next,{state:{...location.state,sampleTrial:true}});return;
-                    }
+                    if(path.trial){startTrial(path.id);return;}
                     const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:grant.courseId,classAccessId:grant.id,revision:path.revision,returnTo:location.pathname+location.search+location.hash});
                     navigate(entry.to,{state:{...entry.state,learningOrigin:learningOrigin(entry.state.returnTo),returnState:location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
                   }}/>;
-              })}
+              })}</section>}
               readingConfirmation={grant ? <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
                 accessId={grant.id} pointId={point.id} minimum={point.minimumReadingSeconds??0}
                 locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/> : undefined}/> }
@@ -460,7 +491,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             relationControl={showPoints && <RelationSwitch layer={relationLayer} relations={relations}/>}
             tools={
               <div className="cw-student-tools">
-                {resume && <Button size="32" className="cw-resume-task" title={resume.title}
+                {view==="tree" && resume && <Button size="32" className="cw-resume-task" title={resume.title}
                   onClick={()=>openDelivery(resume.id,lastVisit?.search)}>
                   {resume.latest && resume.latest.status!=="needs_revision"?"查看作业":resume.started && !resumeRestricted?"继续作答":"返回任务"}
                 </Button>}

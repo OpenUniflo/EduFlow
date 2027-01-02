@@ -24,7 +24,7 @@ function renderPanel() {
   );
 }
 
-it("shows only current courses, keeping the class link and ordinary course next step and progress", () => {
+it("shows only current courses, keeping the class link and ordinary course progress without task shortcuts", () => {
   const deliveries = [{
     id: "delivery", taskId: "task", roundNumber: 1, classId: "class", className: "Sample",
     courseId: "shared", courseTitle: "Class course", revision: 2, publishedAt: "2026-01-01",
@@ -34,21 +34,21 @@ it("shows only current courses, keeping the class link and ordinary course next 
   const course = { id: "personal", title: "Personal course", learned: 1, total: 4, updatedAt: "2026-01-01" };
   vi.mocked(useMyPanelModel).mockReturnValue({ courses: [
     { ...course, id: "shared", title: "Self-study edition" },
-    { ...course, nextStep: { kind: "assignment", title: "Next assignment" } }
+    course
   ] });
 
   const html = renderPanel();
   expect(html.match(/<section\b/g)).toHaveLength(1);
-  expect(html).toContain("当前课程");
+  expect(html).toContain("我的课程");
   expect(html).toContain("2 门");
   expect(html).toContain('href="/classwork/delivery/course"');
-  expect(html).toContain("班级课程 · Sample · v2");
-  expect(html).toContain("下一步 · 实践任务：Next assignment");
-  expect(html).toContain("已学 1 / 4 个学习点");
+  expect(html).toContain("Sample · v2");
+  expect(html).not.toMatch(/下一步|继续|ef-practice-next|ef-my-course-bar/);
+  expect(html).toContain("已学 1/4");
   // A66 keeps both grants inside a single course group in Preview.
   expect(html.match(/role="group"/g)).toHaveLength(2);
   expect(html.match(/Self-study edition/g) ?? []).toHaveLength(coursePreviewEnabled ? 1 : 0);
-  expect(html.includes("自主学习")).toBe(coursePreviewEnabled);
+  expect(html).toContain("自主学习");
   expect(html).not.toMatch(/Active task|任务状态|最近(知识)?学习/);
 });
 
@@ -72,8 +72,8 @@ it("keeps two learning scopes for one course with separate completion and review
       points:{learned:i?["point"]:[],learning:[],optional:[],pending:i?[]:["pending"],awaitingReview:i?["review"]:[]},
     }))});
   const html=renderPanel();
-  expect(html).toContain("全部学习点 0 / 2 · 有任务待发放");
-  expect(html).toContain("全部学习点 1 / 2 · 有实践待评价");
+  expect(html).toMatch(/A · v1 · 待发放.*全部 0\/2/);
+  expect(html).toMatch(/B · v2 · 待评价.*全部 1\/2/);
   for(const id of ["A","B"]) expect(html).toContain("/classwork/access-"+id+"/course");
   vi.mocked(useMyPanelModel).mockReturnValue({courses:(["empty","elective","blocked"] as const).map(state=>({
     id:state,title:state,learned:0,total:state==="blocked"?1:0,updatedAt:"2026-01-01",
@@ -90,8 +90,9 @@ it("keeps two learning scopes for one course with separate completion and review
         ...(i?{waits:{point:"issue" as const}}:{nextPointId:"point",nextTaskId:"started"}),
         courseStatus:{state:i?"waiting":"open",started:true,requiredCount:1,completedCount:0,reasons:i?["issue"]:[]}},
     }))});
+  vi.mocked(useMyPanelModel).mockReturnValue({courses:[]});
   const underway=renderPanel();
-  expect(underway).toContain("必修学习点 0 / 1 · 进行中 · 有任务待发放");
-  expect(underway).toContain("学习中");
-  expect(underway.match(/>待发放</g)).toHaveLength(1);
+  expect(underway.match(/必修 0\/1/g)).toHaveLength(2);
+  expect(underway).not.toMatch(/进行中|学习中|下一步/);
+  expect(underway.match(/待发放/g)).toHaveLength(2);
 });
