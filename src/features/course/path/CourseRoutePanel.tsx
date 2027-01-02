@@ -16,7 +16,7 @@ import type { HomeCourseProjection } from "./courseLearnerProjection";
 import "./coursePath.css";
 
 export type CourseRouteStepAction = {
-  step: WindingStep;
+  step: WindingStepInput;
   nodeId: string;
   kind: "micro" | "practice" | "none";
   pathId?: string;
@@ -26,41 +26,7 @@ export type CourseRouteStepAction = {
 
 export type CourseRouteMode = "side" | "page";
 
-/**
- * The learner route shown on the Course page and in the Home side panel. It is
- * a normal web document: every chapter of the Course on one continuous road,
- * with no folded rows and no 3D. Layout is derived only from the Course order,
- * the learner's status and the panel width; selection and scrolling live inside
- * CourseRouteView and never recompute these coordinates.
- */
-export function CourseRoutePanel({
-  projection,
-  decision,
-  courseTitle,
-  showHeader = true,
-  width = 560,
-  labelWidth,
-  mode = "side",
-  measureEpoch = 0,
-  detailHost, microButtonLabel,
-  focusNodeId, onLocate,
-  onStart
-}: {
-  projection: HomeCourseProjection;
-  decision?: NavigationDecision | null;
-  courseTitle: string;
-  showHeader?: boolean;
-  width?: number;
-  labelWidth?: number;
-  mode?: CourseRouteMode;
-  measureEpoch?: number;
-  /** Open the route at this Knowledge step (chapter/card deep link). */
-  focusNodeId?: string;
-  onLocate?(node:string,step:string):void;
-  detailHost?: HTMLElement | null;
-  microButtonLabel?(pathId: string): string;
-  onStart(action: CourseRouteStepAction): void;
-}) {
+export function useCourseRouteSteps(projection: HomeCourseProjection, decision?: NavigationDecision | null) {
   const assignmentByStepId = useMemo(() => new Map(projection.assignments.map((entry) => [`assignment:${entry.assignmentId}`, entry])), [projection.assignments]);
   const steps = useMemo<WindingStepInput[]>(() => {
     const pathByNode = new Map(decision?.path.map((item) => [item.nodeId, item]));
@@ -107,7 +73,7 @@ export function CourseRoutePanel({
     }));
   }, [decision, projection]);
 
-  function actionFor(step: WindingStep): CourseRouteStepAction {
+  function actionFor(step: WindingStepInput): CourseRouteStepAction {
     const task = assignmentByStepId.get(step.id);
     if(task){
       const next=decision?.nextAction;
@@ -119,6 +85,46 @@ export function CourseRoutePanel({
     const micro = projection.microByNode.get(step.id);
     return micro?.pathId ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
   }
+
+  return { steps, actionFor, assignmentByStepId };
+}
+
+/**
+ * The learner route shown on the Course page and in the Home side panel. It is
+ * a normal web document: every chapter of the Course on one continuous road,
+ * with no folded rows and no 3D. Layout is derived only from the Course order,
+ * the learner's status and the panel width; selection and scrolling live inside
+ * CourseRouteView and never recompute these coordinates.
+ */
+export function CourseRoutePanel({
+  projection,
+  decision,
+  courseTitle,
+  showHeader = true,
+  width = 560,
+  labelWidth,
+  mode = "side",
+  measureEpoch = 0,
+  detailHost, microButtonLabel,
+  focusNodeId, onLocate,
+  onStart
+}: {
+  projection: HomeCourseProjection;
+  decision?: NavigationDecision | null;
+  courseTitle: string;
+  showHeader?: boolean;
+  width?: number;
+  labelWidth?: number;
+  mode?: CourseRouteMode;
+  measureEpoch?: number;
+  /** Open the route at this Knowledge step (chapter/card deep link). */
+  focusNodeId?: string;
+  onLocate?(node:string,step:string):void;
+  detailHost?: HTMLElement | null;
+  microButtonLabel?(pathId: string): string;
+  onStart(action: CourseRouteStepAction): void;
+}) {
+  const { steps, actionFor, assignmentByStepId } = useCourseRouteSteps(projection, decision);
 
   function detailsFor(step: WindingStep, close: () => void, anchor: HTMLButtonElement | undefined, layout: ReturnType<typeof buildWindingRoute>) {
     const action = actionFor(step);

@@ -28,10 +28,13 @@ describe("Assistant surface isolation and layout", () => {
     expect(read("src/features/archive/components/ArchiveAssistantPanel.tsx")).toContain("onReplan();");
   });
 
-  it("keeps floating panel content inside its 360px panel and marks the goal mode", () => {
+  it("bounds the floating panel by the available viewport and highlights the active planning control", () => {
     const css = read("src/features/assistant/assistantSurface.css");
     expect(css).toContain("overflow-x: clip");
-    expect(css).toContain('.conversation-composer-actions button[aria-pressed="true"]');
-    expect(css).toContain("width: min(360px");
+    const composer = read("src/features/assistant/conversation/conversationWorkspace.css");
+    expect(read("src/features/assistant/components/AssistantConversation.tsx")).toContain('className="assistant-plan"');
+    expect(composer).toContain('.assistant-plan[aria-pressed="true"]');
+    expect(css).toContain("width: min(380px, 100vw - var(--sp-24))");
+    expect(css).toContain("max-width: 100%");
   });
 });

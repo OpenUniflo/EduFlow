@@ -8,6 +8,10 @@ export type PracticeScope = { owner: string; courseId: string } & (
   | { kind: "platform"; revision: string }
   | { kind: "class"; revision: number; classId: string; accessId: string }
 );
+export function privateDraftKey(owner:string, courseId:string, revision:string|number, taskId:string, accessId?:string) {
+  return JSON.stringify(["private-practice",owner,courseId,revision,taskId,accessId]);
+}
+
 export type PrivateAnswer = { note: string; link: string };
 export type PrivatePractice = {
   task: PracticeTask;
@@ -61,4 +65,25 @@ export function withPrivatePlacements(map: ClassCourseMap, snapshot: ClassCourse
       return { ...visiblePracticeLinks(original, visible), tasks: order([...node.tasks, ...extra]) };
     }),
   })) };
+}
+
+/** The drawer and full course use the same authorized practice per task. */
+export function pointPractices(owner:string, map:ClassCourseMap, grant:import("./courseRelease").CourseAccess|undefined,
+  practice:import("./studentPractice").StudentPractice, preview?:PracticePreviewSource) {
+  const {byId}=practice;
+  const taskStates=grant ? new Map([...practice.byId].map(([id,step]) => [id, step.stateLabel ?? "待完成"])) : undefined;
+  const independent = new Map<string, PrivatePractice>();
+  if (grant && preview) {
+    const { courseId, classId, revision, id: accessId } = grant;
+    for (const chapter of map.chapters) for (const node of chapter.nodes) for (const { id } of node.tasks) {
+      // An issued task always keeps its real round, history and operation.
+      if (byId.has(id) || independent.has(id)) continue;
+      const practice = preview.independent({ kind: "class", owner, classId, courseId, revision, accessId }, id);
+      if (practice && practice.task.id === id && practice.task.courseId === courseId) {
+        independent.set(id, practice);
+        taskStates?.set(id, privatePracticeLabel);
+      }
+    }
+  }
+  return {taskStates,independent};
 }

@@ -28,6 +28,7 @@ export type CourseChapterGroup = {
 };
 
 export type HomeCourseProjection = {
+  revision?: string;
   orderedNodeIds: string[];
   nextPoint?:{id:string;taskId?:string};
   courseStatus?:CourseStatus;
@@ -209,6 +210,7 @@ export function buildHomeCourseProjection(input: {
     chapters,
     microByNode,
     courseId: input.runtime.course.id,
+    revision: input.runtime.revision,
     assignments,
     detailsByNode: new Map(input.graph?.nodes.map((node) => [node.id, node])),
     prerequisitesByNode,

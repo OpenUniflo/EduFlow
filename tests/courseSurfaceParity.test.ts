@@ -1,3 +1,4 @@
+import {issuedRoute} from "@/features/home/useClassRoute";
 import {expect,it} from "vitest";
 import {classPointProgress} from "../api/_lib/classPointProgress";
 import {courseStops} from "@/features/course/classroom/courseStops";
@@ -54,4 +55,25 @@ it("A54 reading counts only in the assigned edition and unlocks the next point",
     expect(progress.pointStates.get("b")?.wait).toBe(current?undefined:"prerequisite");
     expect(progress.frontier.current?.id).toBe(current?"b":"a");
   }
+});
+
+it("keeps Home stops at their teaching positions and limits task access to the issued edition", () => {
+  const rows = deliveries.map(row => ({ ...row, latest:null, started:false }));
+  const target = {kind:"class-route" as const, courseId:grant.courseId, classId:grant.classId,
+    deliveryId:rows[0].id, revision:grant.revision};
+  const edition = {map, revision:grant.revision, optional:["b"]};
+  const roster = {access:[grant], deliveries:rows};
+  const route = issuedRoute(target,roster,edition);
+  if (!route || route.tasksOnly) throw Error("Full course grant expected");
+  expect(route.steps.map(step => [step.nodeId,step.chapterId,step.requirement])).toEqual([
+    ["a","ch","required"],["b","ch","optional"],["a","repeat","required"]
+  ]);
+  expect(new Set(route.steps.map(step=>step.id)).size).toBe(3);
+  expect(route.practice.byId.get("a")?.deliveryId).toBe(rows[0].id);
+  expect(issuedRoute({...target,classId:"other"},roster,edition)).toBeUndefined();
+  expect(issuedRoute(target,roster,{...edition,revision:2})).toBeUndefined();
+  const task = issuedRoute(target,{deliveries:[rows[0]]},edition);
+  expect(task?.tasksOnly).toBe(true);
+  expect(task).not.toHaveProperty("edition");
+  expect(task?.steps.map(step=>step.id)).toEqual(["assignment:a"]);
 });

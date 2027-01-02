@@ -18,17 +18,17 @@ export type PanelExpandTarget =
   | { kind: "overlay"; onOpen(): void }
   | { kind: "none" };
 
-export function PanelActions({ expand, variant = "primary", label = "放大" }: { expand: PanelExpandTarget; label?: string; variant?: "primary" | "secondary" }) {
+export function PanelActions({ expand, variant = "primary", label = "放大", iconOnly = false }: { expand: PanelExpandTarget; iconOnly?: boolean; label?: string; variant?: "primary" | "secondary" }) {
   const location = useLocation();
   if (expand.kind === "none") return null;
   const className = `ef-ui-btn ef-ui-btn--${variant} ef-ui-btn--32`;
-  const content = <><Maximize2 size={13} aria-hidden="true" />{label}</>;
+  const content = <><Maximize2 size={13} aria-hidden="true" />{iconOnly ? null : label}</>;
   const entry = expand.kind === "page" ? expand.courseEntry : undefined;
   const returnTo = entry?.returnTo ?? location.pathname + location.search + location.hash;
   return <div className="ef-object-panel-actions">
     {expand.kind === "page"
-      ? <Link className={className} to={expand.href} state={entry ? { ...courseEntryState(entry.source, returnTo), returnTo } : { returnTo }}>{content}</Link>
-      : <button type="button" className={className} onClick={expand.onOpen}>{content}</button>}
+      ? <Link className={className} aria-label={iconOnly ? label : undefined} to={expand.href} state={entry ? { ...courseEntryState(entry.source, returnTo), returnTo } : { returnTo }}>{content}</Link>
+      : <button type="button" className={className} aria-label={iconOnly ? label : undefined} onClick={expand.onOpen}>{content}</button>}
   </div>;
 }
 

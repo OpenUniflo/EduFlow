@@ -6,14 +6,14 @@ import { TaskChain } from "./courseSurface";
 import "./courseReading.css";
 import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
 
-export function CourseExercise({title,added,required,done,started,reason,onOpen}:{
-  title:string;added:boolean;required:boolean;done:boolean;started:boolean;reason?:string;onOpen():void;
+export function CourseExercise({title,questions,added,required,done,started,reason,onOpen}:{
+  title:string;questions?:number;added:boolean;required:boolean;done:boolean;started:boolean;reason?:string;onOpen():void;
 }) {
   const Icon=done?CheckCircle2:CirclePlay;
   return <div className="cr-exercise">
     <button type="button" className="cr-link" disabled={!!reason} onClick={onOpen}>
       <Icon size={16}/><span>{title}
-        <small>{added?"本课追加 · ":""}{required?"必修":"选学"} · {done?"已完成 · 复习":started?"继续学习":"开始学习"}</small>
+        <small>{questions ? questions+" 题 · " : ""}{added?"本课追加 · ":""}{required?"必修":"选学"} · {done?"已完成 · 复习":started?"继续学习":"开始学习"}</small>
       </span><ChevronRight size={14}/>
     </button>
     {reason && <small>{reason}</small>}
@@ -43,6 +43,7 @@ export function CourseNodeReading({
   openNode,
   previousTasks,
   tasksOnly,
+  restricted,
   progressView,
   milestones,
   progress,
@@ -57,6 +58,7 @@ export function CourseNodeReading({
   unavailableLabel?:string;
   independent?: Pick<ReadonlySet<string>, "has">;
   tasksOnly?: boolean;
+  restricted?: boolean;
   milestones?:ReadonlyMap<string,unknown>;
   progressView?:Omit<ComponentProps<typeof TaskChain>,"id"> & {restricted?:boolean};
   progress?: string;
@@ -90,7 +92,7 @@ export function CourseNodeReading({
       {progressView ? <small>{tasks.length?null:"这个学习点没有已标记的实践任务"}</small> :
         progress && <small>{progress}</small>}
       {notices}
-      {!tasksOnly && !progressView && (
+      {!tasksOnly && !restricted && !progressView && (
         <>
           {node.content?.trim() && <section>
             <h3>学习内容</h3>
@@ -119,7 +121,7 @@ export function CourseNodeReading({
           </section>}
         </>
       )}
-      {tasks.length > 0 && <section>
+      {!restricted && tasks.length > 0 && <section>
         {!milestone && <h3>{progressView?"里程碑":practiceLabel} · {tasks.length}</h3>}
         {tasks.map((t) => (
           <Fragment key={t.id}>
@@ -141,7 +143,7 @@ export function CourseNodeReading({
           </Fragment>
         ))}
       </section>}
-      {!progressView && linked.length>0 && <section>
+      {!restricted && !progressView && linked.length>0 && <section>
         <h3>相关实践</h3>
         {linked.map(task=><button className="cr-link" key={task.id} onClick={()=>openTask(task.id)}>
           <Workflow size={16}/><span>{taskTitles?.get(task.id) ?? task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>

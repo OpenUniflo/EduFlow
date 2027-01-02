@@ -48,7 +48,7 @@ import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
 import { practiceHeading, practicePosition, RoundContext, TaskAccessCheck } from "./TaskRound";
-import { privatePracticeLabel, usePracticePreview, type PrivatePractice } from "./practicePreviewContext";
+import { pointPractices, usePracticePreview } from "./practicePreviewContext";
 import { coursePlacements } from "./coursePlacements";
 import { roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import "../pages/coursePage.css";
@@ -249,20 +249,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
-  const taskStates=showPoints ? new Map([...practice.byId].map(([id,step]) => [id, step.stateLabel ?? "待完成"])) : undefined;
-  const independent = new Map<string, PrivatePractice>();
-  if (grant && preview) {
-    const { courseId, classId, revision, id: accessId } = grant;
-    for (const chapter of data.map.chapters) for (const node of chapter.nodes) for (const { id } of node.tasks) {
-      // An issued task always keeps its real round, history and operation.
-      if (byId.has(id) || independent.has(id)) continue;
-      const practice = preview.independent({ kind: "class", owner, classId, courseId, revision, accessId }, id);
-      if (practice && practice.task.id === id && practice.task.courseId === courseId) {
-        independent.set(id, practice);
-        taskStates?.set(id, privatePracticeLabel);
-      }
-    }
-  }
+  const { taskStates, independent } = pointPractices(owner, data.map, grant, practice, preview);
   const source=grant && preview?.milestones;
   const relations=relationView(data.map,grant && source?.read(grant.courseId,grant.revision,grant.classId),
     grant && source?.progress(grant.courseId,grant.revision,grant.classId),{...relationLayer,states:taskStates});

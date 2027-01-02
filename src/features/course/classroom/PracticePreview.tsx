@@ -13,7 +13,7 @@ import "./practiceResponse.css";
 
 /** Only for an explicit rehearsal or sample without a delivery. Formal work
  * always goes through the existing assignment editor or StudentTask. */
-export default function PracticePreview({ practice, position, className, close, blocked, panel, rehearsal }: {
+export default function PracticePreview({ practice, position, className, close, blocked, panel, rehearsal, draftKey }: {
   practice: PrivatePractice | Pick<PrivatePractice, "task">;
   position?: string | string[];
   className?: string;
@@ -21,13 +21,27 @@ export default function PracticePreview({ practice, position, className, close, 
   close: () => void;
   panel?: boolean;
   rehearsal?: boolean;
+  draftKey?: string;
 }) {
   const { task } = practice;
   const editor = "save" in practice ? practice : undefined;
   const [saved, setSaved] = useState(() => editor?.read());
-  const [draft, setDraft] = useState(() => saved ?? { note: "", link: "" });
+  const [draft, setDraft] = useState(() => {
+    if (draftKey) try {
+      const data = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+      if (typeof data?.note === "string" && typeof data.link === "string") return {note:String(data.note),link:String(data.link)};
+    } catch { /* Fall back to the last saved response. */ }
+    return saved ?? { note: "", link: "" };
+  });
   const changed = draft.note !== (saved?.note ?? "") || draft.link !== (saved?.link ?? "");
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!draftKey || !editor) return;
+    try {
+      if (changed) sessionStorage.setItem(draftKey,JSON.stringify(draft));
+      else sessionStorage.removeItem(draftKey);
+    } catch { setFailed(true); }
+  },[draftKey,changed,draft,editor]);
   useEffect(() => {
     if (panel) return;
     function key(event: KeyboardEvent) {

@@ -113,7 +113,8 @@ export function ObjectPanelSwitch({
   if (isCoursePanel(panel) && route) {
     active = <Surface surface={surfaces?.route}>
       <HomeRoutePanel
-        key={panelKey(route.panel)}
+        key={session.userId + panelKey(route.panel)}
+        owner={session.userId}
         courseId={route.panel.courseId}
         {...("runtime" in route ? {
           courseTitle: route.runtime.course.title,

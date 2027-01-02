@@ -233,6 +233,9 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       dispatchRightPanel(addressedPanel.kind === "none" ? { type: "close" } : { type: "open-panel", panel: addressedPanel });
       return;
     }
+    // The side exercise overlays its source point. Only the Micro host
+    // changes the exercise address, leaving the underlying route intact.
+    if (rightPanel.kind === "micro" && previousPanel.kind === "route" && addressedKey === panelKey(previousPanel)) return;
     const next = rightPanelParams(searchParams, rightPanel);
     if (rightPanel.kind === "practice" && previousPanel.kind === "route" && previousPanel.courseId === rightPanel.courseId) {
       setCourseOrigin(next, previousPanel, panelHistory.history[panelHistory.history.length - 2]?.kind === "my");
@@ -256,7 +259,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const current = new URLSearchParams(searchParams);
     current.sort();
     next.sort();
-    if (next.toString() !== current.toString()) navigate({ search: next.toString(), hash: location.hash }, { replace: true, state: location.state });
+    if (next.toString() !== current.toString()) {
+      const state = location.state?.study && !isCoursePanel(rightPanel) && rightPanel.kind !== "practice" && rightPanel.kind !== "micro"
+        ? { ...location.state, study: undefined } : location.state;
+      navigate({ search: next.toString(), hash: location.hash }, { replace: true, state });
+    }
   }, [location.hash, location.state, addressedKey, addressedPanel, activeKey, rightPanel, previousPanel, panelHistory.history, searchParams, sessionParam, assistant.activeSessionId, assistant.loading, navigate]);
 
   const records = useMemo(() => applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId), [revision, session.userId]);
@@ -433,7 +440,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       const pending = cardKey ? '[data-pending-micro-card="' + CSS.escape(cardKey) + '"]' : "[data-pending-micro-card]";
       if (view === "inline" && document.querySelector(pending)) return false;
       resolvedMicroParam.current = microParam;
-      dispatchRightPanel({ type: "close" });
+      if (addressedPanel.kind !== "route" || input.courseId !== addressedPanel.courseId)
+        dispatchRightPanel({ type: "close" });
       if (searchParams.has("panel") || searchParams.has("practice")) {
         const next = new URLSearchParams(searchParams);
         next.delete("panel");
@@ -449,6 +457,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     return () => observer.disconnect();
   }, [microParam, location.state, navigate, revision, searchParams, setSearchParams, microHost.open, assistant.loading, assistant.activeSessionId, assistant.error, sessionParam, assistant.chatMessages]);
 
+  const leavingStudyMicro = useRef(false);
   // One address for the one running instance: form and path are shareable, and
   // an immersive reload restores the dialog. Closed removes the address.
   useEffect(() => {
@@ -462,7 +471,17 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const currentMicro = searchParams.get("micro");
     const currentView = searchParams.get("view");
     const currentCard = searchParams.get("card");
+    if (location.state?.studyMicro) leavingStudyMicro.current = true;
+    else if (leavingStudyMicro.current && !currentMicro) {
+      leavingStudyMicro.current = false;
+      if (value) { microHost.close(); return; }
+    }
     if (value === currentMicro && view === currentView && card === currentCard) return;
+    if (!value && location.state?.studyMicro) {
+      leavingStudyMicro.current = false;
+      navigate(-1);
+      return;
+    }
     const next = new URLSearchParams(searchParams);
     if (value) {
       next.set("micro", value);
@@ -475,8 +494,12 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     // clears it once the address is actually gone.
     const nextMicro = next.get("micro");
     if (nextMicro) resolvedMicroParam.current = nextMicro;
-    const state = nextMicro && nextMicro === location.state?.microAddress ? location.state : undefined;
-    setSearchParams(next, { replace: true, state });
+    const fromRoute = nextMicro && addressedPanel.kind === "route" && presence.courseId === addressedPanel.courseId;
+    const entering = !!fromRoute && !currentMicro && view === "side";
+    const state = entering ? {...location.state, studyMicro: true} :
+      location.state?.studyMicro || nextMicro && nextMicro === location.state?.microAddress ? location.state :
+      location.state?.study ? {study: location.state.study} : undefined;
+    setSearchParams(next, { replace: !entering, state });
   }, [location.state, microHost.presence, searchParams, setSearchParams]);
 
   // The side Micro is one panel kind in the same history stack as My, the
@@ -485,7 +508,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   useEffect(() => {
     if (!microPanel) {
       previousMicroPanelKey.current = null;
-      if (rightPanel.kind === "micro") dispatchRightPanel({ type: "close" });
+      if (rightPanel.kind === "micro") dispatchRightPanel({ type: previousPanel.kind === "route" ? "back" : "close" });
       return;
     }
     if (previousMicroPanelKey.current === microPanelKey) {
@@ -494,7 +517,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     previousMicroPanelKey.current = microPanelKey;
     dispatchRightPanel({ type: "open-micro", panel: microPanel });
-  }, [microPanel, microPanelKey, rightPanel.kind]);
+  }, [microPanel, microPanelKey, rightPanel.kind, previousPanel.kind]);
 
   useEffect(() => {
     if (!practiceParam) { resolvedPracticeParam.current = null; return; }
@@ -800,7 +823,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (action.kind === "micro" && action.pathId) {
       const path = applicationServices.microLearningRepository.getPath(action.nodeId, { courseId, mode: "learn", pathId: action.pathId });
       if (path) {
-        dispatchRightPanel({ type: "close" });
         void openMicroInConversation({ courseId, courseTitle: courseRuntime?.course.title ?? "", kind: "micro", title: path.title, nodeId: action.nodeId, knowledgeId: action.nodeId, pathId: path.id, minutes: path.estimatedMinutes });
         return;
       }

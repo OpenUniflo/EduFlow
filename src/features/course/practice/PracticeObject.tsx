@@ -1,4 +1,4 @@
-import { independentPlatformPractice, usePracticePreview } from "../classroom/practicePreviewContext";
+import { independentPlatformPractice, privateDraftKey, usePracticePreview } from "../classroom/practicePreviewContext";
 import { practicePosition } from "../classroom/TaskRound";
 import { projectCourseProgress } from "../path/courseLearnerProjection";
 import {PracticeConfirmDialog} from "./PracticeConfirmDialog";
@@ -359,7 +359,8 @@ function CurrentPractice(props: CurrentPracticeProps) {
       const blocked=!places.length || params.has("actionRunId") || params.has("repeatAttemptId")
         ? "此练习位置已变化，请返回课程重新选择。" : row.eligibility.canStart ? undefined : row.eligibility.reason || "请先完成前置要求。";
       return <Suspense fallback={<p role="status">正在打开练习…</p>}>
-        <PracticePreview key={identity} practice={practice} position={position} blocked={blocked} panel={props.size==="panel"}
+        <PracticePreview key={identity} draftKey={blocked ? undefined : privateDraftKey(owner,courseId,runtime.revision,assignmentId)}
+          practice={practice} position={position} blocked={blocked} panel={props.size==="panel"}
           close={()=> (props.onReturn ?? props.onClose)?.()} />
       </Suspense>;
     }

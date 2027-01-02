@@ -37,7 +37,8 @@ export function DraftMicroPreview({paths,knowledgeId,issued}:{paths:MicroLearnin
   </section>;
 }
 
-export function ExerciseTrial({path,back,student=false}:{path:MicroLearningPath;back:()=>void;student?:boolean}){
+type ExerciseDrawer = { draft:string; finish():void };
+export function ExerciseTrial({path,back,student=false,drawer}:{path:MicroLearningPath;back:()=>void;student?:boolean;drawer?:ExerciseDrawer}){
   const [run,restart]=useState(0);
   const [menu,show]=useState(false);
   const [muted,mute]=useState(false);
@@ -46,19 +47,19 @@ export function ExerciseTrial({path,back,student=false}:{path:MicroLearningPath;
   useLayoutEffect(()=>{
     if(!chat){setOverlay(false);return;}
     const narrow=window.matchMedia("(max-width:1050px)");
-    const sync=()=>setOverlay(narrow.matches);
+    const sync=()=>setOverlay(!!drawer || narrow.matches);
     sync();
     narrow.addEventListener("change",sync);
     return ()=>narrow.removeEventListener("change",sync);
-  },[chat]);
+  },[chat,drawer]);
   const [host,mount]=useState<HTMLDivElement|null>(null);
   function dismiss(){
     if(host?.querySelector(".eduflow-assistant.open"))window.dispatchEvent(new Event("eduflow:assistant-close"));
     else back();
   }
-  return createPortal(<ModalDialog className="ef me-page me-focus" aria-label={student?"练习":"学生试做"} onDismiss={dismiss}>
+  const player = <>
     <PreviewPath key={run} path={path} close={back}
-      tools={{student,menu:()=>show(true),muted:muted||menu,host,chat,setChat,overlay,run}}/>
+      tools={{student,drawer,menu:()=>show(true),muted:muted||menu,host,chat,setChat,overlay,run}}/>
     {overlay&&<div className="me-chat-veil" aria-hidden="true" onClick={dismiss}/>}
     <div className="me-help-host" ref={mount}/>
     {menu&&<ModalDialog className="me-settings me-trial-settings" aria-label="练习选项" onDismiss={()=>show(false)}>
@@ -66,19 +67,59 @@ export function ExerciseTrial({path,back,student=false}:{path:MicroLearningPath;
       <p>{student?"自主练习":"学生试做"} · 不计学习进度</p>
       <Button onClick={()=>{mute(!muted);show(false);}}>{muted?"开启自动提示":"关闭自动提示"}</Button>
       <Button icon={<RotateCcw size={16}/>} onClick={()=>{
-        if(window.confirm("本次回答将清空，重新试做？")){restart(run+1);show(false);}
+        if(window.confirm("本次回答将清空，重新试做？")){if(drawer)clearTrial(drawer.draft);restart(run+1);show(false);}
       }}>重新试做</Button>
       <Button variant="primary" onClick={()=>show(false)}>继续练习</Button>
     </ModalDialog>}
-  </ModalDialog>,document.body);
+  </>;
+  return drawer ? <div className="me-page me-focus me-drawer">{player}</div> :
+    createPortal(<ModalDialog className="ef me-page me-focus" aria-label={student?"练习":"学生试做"} onDismiss={dismiss}>{player}</ModalDialog>,document.body);
 }
 
-type TrialTools={run:number;chat:boolean;setChat:(open:boolean)=>void;overlay:boolean;student:boolean;menu:()=>void;muted:boolean;host:HTMLDivElement|null};
+function clearTrial(key:string) {
+  try { sessionStorage.removeItem(key); } catch { /* tab storage unavailable */ }
+}
+
+function readTrial(key?:string): {step?:string; answers:Map<string,TrialResponse>} {
+  if(key) try {
+    const draft = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (draft && Array.isArray(draft.answers)) {
+      const answers = new Map<string,TrialResponse>();
+      for (const [id,response] of draft.answers) {
+        if (typeof id !== "string" || typeof response?.reason !== "string") continue;
+        const answer = response.answer;
+        if (typeof answer === "string" || (Array.isArray(answer) && answer.every(item=>typeof item==="string" || typeof item==="number"))) {
+          answers.set(id,{...response, result:["right","review","retry"].includes(response.result)?response.result:undefined});
+        }
+      }
+      return {step:draft.step, answers};
+    }
+  } catch { /* unreadable draft */ }
+  return {answers:new Map()};
+}
+
+type TrialTools={drawer?:ExerciseDrawer;run:number;chat:boolean;setChat:(open:boolean)=>void;overlay:boolean;student:boolean;menu:()=>void;muted:boolean;host:HTMLDivElement|null};
 function PreviewPath({path,close,tools}:{path:MicroLearningPath;close?:()=>void;tools?:TrialTools}){
   const steps=useMemo(()=>path.units.slice().sort((a,b)=>a.position-b.position).flatMap(unit=>unit.steps),[path]);
-  const [index,go]=useState(0);
+  const draft = tools?.drawer?.draft;
+  const [saved] = useState(()=>readTrial(draft));
+  const [index,go]=useState(()=>Math.max(0,steps.findIndex(item=>item.id===saved.step)));
   const [checked,setChecked]=useState(false);
-  const responses=useRef(new Map<string,TrialResponse>());
+  const responses=useRef(saved.answers);
+  function store(step:string) {
+    if (draft) try { sessionStorage.setItem(draft, JSON.stringify({step,answers:[...responses.current]})); }
+    catch { /* Keep the active session usable in private mode. */ }
+  }
+  function move(to:number) {
+    store(steps[to].id);
+    go(to);
+  }
+  function finish() {
+    if (tools?.drawer) {
+      clearTrial(tools.drawer.draft);
+      tools.drawer.finish();
+    } else close?.();
+  }
   const actionTime=useRef(-Infinity);
   function accept(){
     const now=performance.now();
@@ -89,13 +130,13 @@ function PreviewPath({path,close,tools}:{path:MicroLearningPath;close?:()=>void;
   if(!step)return <div>还没有可预览的学习步骤。{close&&<Button onClick={close}>返回</Button>}</div>;
   return <div className="me-run" inert={tools?.overlay}>
     {tools?<header className="me-practice-head">
-      <Button variant="icon" aria-label={tools.student?"返回课程":"返回"} icon={<X size={22}/>} onClick={close}/>
+      {tools.drawer ? <span>{index+1}/{steps.length}</span> : <Button variant="icon" aria-label={tools.student?"返回课程":"返回"} icon={<X size={22}/>} onClick={close}/>}
       <progress aria-label="当前题目" aria-valuetext={"第 "+(index+1)+" 题，共 "+steps.length+" 题"} max={steps.length} value={index+(checked?1:0.15)}/>
       <Button variant="icon" aria-label="练习选项" icon={<Ellipsis size={24}/>} onClick={tools.menu}/>
     </header>:<div className="me-between"><small>第 {index+1} 题　/　共 {steps.length} 题</small><small>{labelFor(step)}</small></div>}
     <Attempt key={step.id} step={step} tools={tools} path={path} accept={accept} setChecked={setChecked} initial={responses.current.get(step.id)}
-      remember={value=>responses.current.set(step.id,value)} previous={index?()=>go(index-1):undefined}
-      last={index===steps.length-1} next={index<steps.length-1?()=>go(index+1):close}/>
+      remember={value=>{responses.current.set(step.id,value);store(step.id);}} previous={index?()=>move(index-1):undefined}
+      last={index===steps.length-1} next={index<steps.length-1?()=>move(index+1):close && finish}/>
   </div>;
 }
 
@@ -149,6 +190,11 @@ function Attempt({step,previous,next,last,initial,remember,tools,path,accept,set
   const [result,mark]=useState<TrialResponse["result"]>(initial?.result);
   const [started,start]=useState(initial?.started??false);
   useLayoutEffect(()=>setChecked(!!result),[result,setChecked]);
+  const persist=useRef(remember);
+  useLayoutEffect(()=>{persist.current=remember;});
+  useLayoutEffect(()=>{
+    if (tools?.drawer && started) persist.current({answer,reason,result,started});
+  },[answer,reason,result,started,tools?.drawer?.draft]);
   const feedbackRef=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{if(result)feedbackRef.current?.scrollIntoView({block:"nearest"});},[result]);
   function leave(action?:()=>void){
