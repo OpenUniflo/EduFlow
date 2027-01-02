@@ -1,7 +1,8 @@
 import {EduFlowAssistant} from "@/features/assistant/components/EduFlowAssistant";
 import {deterministicMappingId} from "../mapping/deterministicId";
 import {ExerciseChart} from "./ExerciseChart";
-import {scoreTrial,trialScoring} from "./exerciseScoring";
+import {practiceResponse} from "./practiceResponse";
+import {trialScoring} from "./exerciseScoring";
 import "./exerciseTrial.css";
 import {Button} from "@/shared/ui/Button";
 import {ArrowLeft,RotateCcw,X,Ellipsis} from "lucide-react";
@@ -13,7 +14,7 @@ import {previewMicroChoices,type IssuedMicroVersion} from "./previewMicroChoices
 import { RichTextContent } from "@/shared/content/RichTextContent";
 import type { LearningContent } from "@/shared/content/richText";
 import { NativeInteraction, initialAnswer } from "@/features/learning/micro/NativeInteraction";
-import { lazy,Suspense,useLayoutEffect,useEffect,useMemo,useRef,useState } from "react";
+import { lazy,Suspense,useLayoutEffect,useEffect,useCallback,useMemo,useRef,useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 import { isMicroInteractionCorrect,type H5PContentDescriptor,type H5PResult,type MicroInteraction,type MicroLearningAnswer,type MicroLearningPath } from "@/features/learning/micro/microLearning";
 
@@ -98,15 +99,15 @@ function PreviewPath({path,close,tools}:{path:MicroLearningPath;close?:()=>void;
   </div>;
 }
 
-function ExerciseHelp({step,path,tools,active,feedback}:{feedback?:string;step:Exercise;path:MicroLearningPath;tools:TrialTools;active:boolean}){
+function ExerciseHelp({step,path,tools,active,feedback,reply}:{reply:(question:string)=>string;feedback?:string;step:Exercise;path:MicroLearningPath;tools:TrialTools;active:boolean}){
   const [bubble,show]=useState(false);
   const [dismissed,hide]=useState(false);
-  const fallback="先找出题目里已知的条件。要回答这个问题，还需要判断什么？";
+  const fallback=reply("");
   const help=useMemo(()=>({
     scope:"page:exercise:"+deterministicMappingId("trial",path.courseId??"",path.id,String(path.revision??"draft"),step.id,String(tools.run)),
-    hint:feedback||step.hint||fallback, example:feedback?undefined:step.example,
+    reply,hint:feedback||step.hint||fallback, example:feedback?undefined:step.example,
     onOpenChange:tools.setChat
-  }),[path.courseId,path.id,path.revision,step.id,step.hint,step.example,feedback,tools.setChat,tools.run]);
+  }),[path.courseId,path.id,path.revision,step.id,step.hint,step.example,feedback,tools.setChat,reply,fallback,tools.run]);
   useEffect(()=>{if(tools.chat)hide(true);},[tools.chat]);
   useEffect(()=>{
     if(!active||tools.muted||dismissed)return;
@@ -123,7 +124,7 @@ function ExerciseHelp({step,path,tools,active,feedback}:{feedback?:string;step:E
 }
 
 
-function Pairing({data,answer,set}:{data:Extract<MicroInteraction,{type:"categorize"}>;answer:MicroLearningAnswer;set:(value:string[])=>void}){
+export function Pairing({data,answer,set}:{data:Extract<MicroInteraction,{type:"categorize"}>;answer:MicroLearningAnswer;set:(value:string[])=>void}){
   const [active,pick]=useState<number>();
   const values=data.items.map((_,n)=>Array.isArray(answer)&&typeof answer[n]==="string"?String(answer[n]):"");
   const options=useMemo(()=>{
@@ -164,10 +165,11 @@ function Attempt({step,previous,next,last,initial,remember,tools,path,accept,set
     mark(guide?"review":"right");
   }
   const rules=useMemo(()=>trialScoring(step)?.rules,[step]);
-  const selectedFeedback=d?.type==="choice" && typeof answer==="string"?rules?.[d.options.indexOf(answer)]?.feedback:undefined;
-  const feedback:LearningContent=selectedFeedback||(result==="retry"?step.retryFeedback||"再想一想，调整后重新检查。":step.successFeedback||"回答正确。");
+  const reply=useCallback((question:string)=>practiceResponse(step,answer,reason,!!result,question).response,[step,answer,reason,result]);
+  const evaluation=result?practiceResponse(step,answer,reason,true):undefined;
+  const score=evaluation?.score;
+  const feedback:LearningContent=(score&&evaluation?.response)||(result==="retry"?step.retryFeedback||"再想一想，调整后重新检查。":step.successFeedback||"回答正确。");
   const update=(value:MicroLearningAnswer)=>{answering(value);mark(undefined);start(true);};
-  const score=result?scoreTrial(step,answer,reason):undefined;
   const done=!!score||result==="review"||result==="right"||!d&&!guide;
   const charts=step.series&&d?.type==="choice"&&rules?.some(r=>r.chart);
   const selfCheck=result==="review"&&guide;
@@ -192,8 +194,8 @@ function Attempt({step,previous,next,last,initial,remember,tools,path,accept,set
         <div ref={feedbackRef} role="status" className="me-evaluation">
           {result&&<>
             {score&&<strong>{score.points===null?"待复核":score.points+" / "+score.max+" 分"}</strong>}
-            {selfCheck?<details><summary>对照参考回答</summary><p>{guide.reference}</p>
-              <ul>{guide.criteria.map((t,n)=><li key={n}>{t}</li>)}</ul><small>仅供自查，不自动判分。</small></details>:<RichTextContent body={feedback}/>}
+            {selfCheck?<><p>{evaluation?.response}</p><details><summary>对照参考回答</summary><p>{guide.reference}</p>
+              <ul>{guide.criteria.map((t,n)=><li key={n}>{t}</li>)}</ul><small>仅供自查，不自动判分。</small></details></>:<RichTextContent body={feedback}/>}
             {score&&<Button size="32" variant="ghost" onClick={()=>{update(initialAnswer(d));explain("");}}>再试一次</Button>}
           </>}
         </div>
@@ -204,7 +206,7 @@ function Attempt({step,previous,next,last,initial,remember,tools,path,accept,set
       {done?next?<Button variant="primary" onClick={()=>leave(next)}>{last?tools?.student?"完成练习":"结束试做":"下一题"}</Button>:<small>已到最后一题</small>:
         d?.type!=="h5p"&&<Button variant="primary" disabled={!answered||result==="retry"||((!!guide||x?.type==="judgment")&&!reason.trim())} onClick={check}>{guide?"查看参考回答":result==="retry"?"重新检查":"检查答案"}</Button>}
     </footer>
-    {tools?.host&&<ExerciseHelp tools={tools} path={path} step={step} active={!started&&!result} feedback={result&&!selfCheck&&typeof feedback==="string"?feedback:undefined}/>}
+    {tools?.host&&<ExerciseHelp reply={reply} tools={tools} path={path} step={step} active={!started&&!result} feedback={result&&!selfCheck&&typeof feedback==="string"?feedback:undefined}/>}
   </>;
 }
 

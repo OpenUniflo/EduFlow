@@ -1,4 +1,7 @@
-import {ScoringEditor} from "./ScoringEditor";
+import {SegmentedControl} from "@/shared/ui/SegmentedControl";
+import {ExerciseEvaluation} from "./ExerciseEvaluation";
+import {scoreLines} from "./exerciseScoring";
+import {MaxPoints,ScoringEditor} from "./ScoringEditor";
 import {useCallback,useLayoutEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useBeforeUnload,useBlocker,useLocation,useSearchParams} from "react-router-dom";
@@ -41,11 +44,13 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
   const [goal,target]=useState("");
   const [slot,at]=useState(0);
   const [trial,tryIt]=useState(trialOnly);
+  const [rail,setRail]=useState("trial");
   const [one,testOne]=useState(false);
   const [drag,lift]=useState("");
   const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}));
   const all=path.units.flatMap(g=>g.steps);
   const item=all.find(s=>s.id===active)??all[0];
+  const guided=extended&&!!item&&scoreLines(item).length>0;
   const unit=path.units.find(u=>u.steps.includes(item))??path.units.find(u=>u.id===group)??path.units[0];
   const inGroup=unit?.steps.indexOf(item)??-1;
   const position=all.indexOf(item);
@@ -54,13 +59,15 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
   const chosen=bulk?checked:item?[item.id]:[];
   const movingTo=path.units.find(u=>u.id===goal);
   const scroll=useRef<HTMLDivElement>(null);
-  useLayoutEffect(()=>{if(scroll.current)scroll.current.scrollTop=0;},[active,bulk]);
+  const right=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{if(scroll.current)scroll.current.scrollTop=0;},[item?.id,bulk]);
+  useLayoutEffect(()=>{if(right.current)right.current.scrollTop=0;},[item?.id,rail]);
   useLayoutEffect(()=>{
     if(!invalid.current||!status||!scroll.current)return;
     invalid.current=false;
     const sheet=scroll.current;
     const fields=[...sheet.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>(".me-sheet input,.me-sheet textarea")]
-      .filter(f=>!f.closest(".me-feedback"));
+      .filter(f=>!f.closest(".me-feedback,.me-guidance,.me-specific"));
     const empty=fields.find(f=>!f.value.trim());
     const answers=fields.filter((f):f is HTMLInputElement=>f instanceof HTMLInputElement&&(f.type==="radio"||f.type==="checkbox"));
     const unanswered=answers.find(f=>!answers.some(other=>other.name===f.name&&other.checked));
@@ -185,7 +192,7 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
         if(id.startsWith("add:"))insert(id.slice(4) as ExerciseKind,dest.group,dest.index);
         else move(checked.includes(id)?checked:[id],dest.group,dest.index);
       }}>
-      <div className={"me-work"+(bulk?" me-bulk":"")} data-panel={panel}>
+      <div data-guided={guided} className={"me-work"+(bulk?" me-bulk":"")} data-panel={panel}>
         <aside className="me-outline">
           {bulk&&<div className="me-between"><strong>已选 {checked.length} 项</strong>{actions}</div>}
           <ExerciseList path={path} active={item?.id} choose={choose} bulk={bulk} toggle={()=>{organize(!bulk);check([]);show("");}}
@@ -205,20 +212,26 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
               <Button variant="ghost" size="32" disabled={!next} onClick={()=>choose(next.id)}>下一题</Button></div>
             </div>
             {item?<article className="me-sheet">
-              <div className="me-between"><h2>第 {position+1} 题　<small>{labelFor(item)}</small></h2>{actions}</div>
+              <div className="me-between"><h2>第 {position+1} 题　<small>{labelFor(item)}</small></h2>{guided&&<MaxPoints step={item} edit={updateStep}/>}{actions}</div>
               <label className="me-caption">目录名称<input value={item.title} onChange={e=>updateStep({...item,title:e.target.value})}/></label>
-              {extended&&<ScoringEditor key={"score-"+item.id} step={item} edit={updateStep} trial={()=>{const issue=checkExercise(item);if(issue){notify(issue);return;}testOne(true);tryIt(true);}}/>}
-              <ExerciseFields key={item.id} step={item} onChange={updateStep}/>
+              {guided?<ScoringEditor key={item.id} step={item} edit={updateStep}>
+                <ExerciseFields step={item} onChange={updateStep}/>
+              </ScoringEditor>:<ExerciseFields key={item.id} step={item} onChange={updateStep}/>}
             </article>:<div className="me-sheet me-empty"><h2>从第一道题开始</h2><p>选一种题型，写下题目并设置答案。</p>
               <Button icon={<Plus size={16}/>} onClick={()=>insert("choice")}>添加单选题</Button></div>}
             {next&&<Button variant="ghost" icon={<ArrowRight size={16}/>} onClick={()=>choose(next.id)}>下一题　{next.title}</Button>}
           </div>
-        </div><aside className="me-right"><ExercisePalette extended={extended} add={t=>insert(t)}/></aside></>}
+        </div><aside className="me-right" ref={right}>
+          {guided&&<SegmentedControl label="编辑工具" value={rail} sliding options={[{value:"trial",label:"试评本题"},{value:"bank",label:"添加题目"}]} onChange={setRail}/>}
+          {guided&&<div hidden={rail!=="trial"}><ExerciseEvaluation key={item.id} step={item} trial={()=>{testOne(true);tryIt(true);}}/></div>}
+          {(!guided||rail==="bank")&&<ExercisePalette extended={extended} add={t=>insert(t)}/>}
+        </aside></>}
       </div>
       <DragOverlay dropAnimation={null}>{drag&&<div className="me-float">{dragStep?.title??exerciseLabels[drag.slice(4) as ExerciseKind]}</div>}</DragOverlay>
     </DndContext>
     </fieldset>
-    <div className="me-dock me-mobile">{panel==="list"||panel==="bank"?<Button onClick={()=>show("")}>返回编辑</Button>:bulk?<Button onClick={()=>{organize(false);check([]);}}>完成整理</Button>:<Button icon={<Plus size={16}/>} onClick={()=>show("bank")}>添加内容</Button>}
+    <div className="me-dock me-mobile">{panel==="list"||panel==="bank"?<Button onClick={()=>show("")}>{panel==="bank"&&guided?"回到本题":"返回编辑"}</Button>:bulk?<Button onClick={()=>{organize(false);check([]);}}>完成整理</Button>:<>{guided&&<Button onClick={()=>{setRail("trial");show("bank");}}>试评</Button>}
+      <Button icon={<Plus size={16}/>} onClick={()=>{setRail("bank");show("bank");}}>添加题目</Button></>}
       <Button variant="primary" disabled={saving||disabled||!dirty} onClick={()=>void save()}>保存草稿</Button></div>
     {(panel==="move"||current||panel===path.id)&&<ModalDialog className="me-settings" onDismiss={()=>show("")} aria-label="调整练习">
       {panel==="move"?<><h2>移至分组</h2><label>目标分组<select aria-label="目标分组" value={goal} onChange={e=>{target(e.target.value);at(0);}}>{path.units.map(u=><option key={u.id} value={u.id}>{u.title}</option>)}</select></label>

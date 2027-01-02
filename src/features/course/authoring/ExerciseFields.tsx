@@ -1,3 +1,4 @@
+import {GuidedRow,useGuidance} from "./ScoringEditor";
 import { type ReactNode } from "react";
 import { ArrowDown,ArrowUp,ArrowRight,GripVertical,Plus,X } from "lucide-react";
 import { arrayMove,SortableContext,useSortable,verticalListSortingStrategy,sortableKeyboardCoordinates } from "@dnd-kit/sortable";
@@ -9,27 +10,31 @@ import { RichTextContent } from "@/shared/content/RichTextContent";
 import type { MicroInteraction, MicroStep } from "@/features/learning/micro/microLearning";
 import { choice,newId,rubric,type Exercise } from "./exerciseDraft";
 
-function Row({index,children,move,count,remove}:{index:number;children:ReactNode;move:(to:number)=>void;count:number;remove?:()=>void}){
-  const {attributes,listeners,setNodeRef,transform,isDragging}=useSortable({id:"item-"+index});
-  return <div ref={setNodeRef} className="me-option" data-lift={isDragging} style={{transform:CSS.Translate.toString(transform)}}>
-    <button type="button" className="me-grip" {...attributes} {...listeners} aria-label={"拖动第 "+(index+1)+" 项"}><GripVertical size={16}/></button>
-    {children}
-    <div className="me-tools">
+function Row({index,ruleIndex,id,children,move,count,remove}:{ruleIndex:number;id:string;index:number;children:ReactNode;move:(to:number)=>void;count:number;remove?:()=>void}){
+  const {attributes,listeners,setNodeRef,transform,isDragging}=useSortable({id});
+  const tools=<div className="me-tools">
       <button type="button" disabled={!index} aria-label="向上移" onClick={()=>move(index-1)}><ArrowUp size={15}/></button>
       <button type="button" disabled={index===count-1} aria-label="向下移" onClick={()=>move(index+1)}><ArrowDown size={15}/></button>
       <button type="button" disabled={!remove} aria-label={"移除第 "+(index+1)+" 项"} onClick={remove}><X size={16}/></button>
-    </div>
+    </div>;
+  return <div ref={setNodeRef} className="me-option" data-lift={isDragging} style={{transform:CSS.Translate.toString(transform)}}>
+    <GuidedRow index={ruleIndex} tools={tools}>
+    <button type="button" className="me-grip" {...attributes} {...listeners} aria-label={"拖动第 "+(index+1)+" 项"}><GripVertical size={16}/></button>
+    {children}
+    </GuidedRow>
   </div>;
 }
 function Rows({values,add,min=2,render,apply}:{values:string[];add:string;min?:number;render:(n:number)=>ReactNode;apply:(ids:number[])=>void}){
   const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:5}}),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const ids=values.map((_,i)=>i);
-  const keys=ids.map(n=>"item-"+n);
+  const ctx=useGuidance();
+  const offset=ctx?.step.exercise?.type==="judgment"?2:0;
+  const keys=ids.map(n=>ctx?.config.rules[n+offset]?.id??"item-"+n);
   const move=(from:number,to:number)=>apply(arrayMove(ids,from,to));
   return <div className="me-options"><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({active,over})=>{
     if(over&&over.id!==active.id)move(keys.indexOf(String(active.id)),keys.indexOf(String(over.id)));
   }}><SortableContext items={keys} strategy={verticalListSortingStrategy}>
-    {ids.map(n=><Row key={n} index={n} count={ids.length} move={to=>move(n,to)} remove={ids.length>min?()=>apply(ids.filter(i=>i!==n)):undefined}>{render(n)}</Row>)}
+    {ids.map(n=><Row key={keys[n]} id={keys[n]} ruleIndex={n+offset} index={n} count={ids.length} move={to=>move(n,to)} remove={ids.length>min?()=>apply(ids.filter(i=>i!==n)):undefined}>{render(n)}</Row>)}
   </SortableContext></DndContext>
   <Button variant="ghost" size="32" icon={<Plus size={16}/>} onClick={()=>apply([...ids,-1])}>添加{add}</Button></div>;
 }
@@ -56,7 +61,7 @@ function Rubric({value,update}:{value:ReturnType<typeof rubric>;update:(r:Return
     <strong>评价要点</strong>
     <Rows values={value.criteria} min={1} add="要点" apply={ids=>update({...value,criteria:ids.map(n=>value.criteria[n]??"")},ids)}
       render={n=><input aria-label={"评价要点"+(n+1)} placeholder="一项可核对的要点…" value={value.criteria[n]} onChange={e=>update({...value,criteria:patch(value.criteria,n,e.target.value)})}/>}/>
-    <p className="me-note">学生作答后可对照要点。开放回答不自动判分。</p></>;
+    <p className="me-note">学生作答后可对照参考回答和要点。</p></>;
 }
 function Body({label,value,set}:{label:string;value:MicroStep["body"]|undefined;set:(s:string)=>void}){
   return value && typeof value!=="string"?<div>{label}<RichTextContent body={value}/></div>:<label>{label}
@@ -64,11 +69,12 @@ function Body({label,value,set}:{label:string;value:MicroStep["body"]|undefined;
 }
 export function ExerciseFields({step,onChange}:{step:Exercise;onChange:(value:Exercise)=>void}){
   const d=step.interaction,x=step.exercise;
+  const cfg=useGuidance()?.config??step.scoring;
   function change(next:Exercise,ids?:number[],offset=0){
-    if(!step.scoring||!ids){onChange(next);return;}
-    const rules=step.scoring.rules;
+    if(!cfg||!ids){onChange(next);return;}
+    const rules=cfg.rules;
     const moved=ids.map(i=>i<0?{id:newId("rule"),note:""}:rules[offset+i]);
-    onChange({...next,scoring:{...step.scoring,rules:[...rules.slice(0,offset),...moved]}});
+    onChange({...next,scoring:{...cfg,rules:[...rules.slice(0,offset),...moved]}});
   }
   const set=(interaction:MicroInteraction,ids?:number[])=>change({...step,interaction},ids);
   const reason=(value:ReturnType<typeof choice>|ReturnType<typeof rubric>,ids?:number[])=>{
@@ -81,7 +87,7 @@ export function ExerciseFields({step,onChange}:{step:Exercise;onChange:(value:Ex
     if(!d)return null;
     if(x?.type==="judgment"&&d.type==="choice"){
       const open="reference" in x.reason;
-      return <><strong>正确判断</strong><div className="me-grid">{d.options.map((t,n)=><label className="me-option" key={t}><input type="radio" name="truth" checked={d.correctIndex===n} onChange={()=>set({...d,correctIndex:n})}/>{t}</label>)}</div>
+      return <><strong>正确判断</strong><div className="me-grid">{d.options.map((t,n)=><div className="me-option" key={t}><GuidedRow index={n}><label><input type="radio" name="truth" checked={d.correctIndex===n} onChange={()=>set({...d,correctIndex:n})}/> {t}</label></GuidedRow></div>)}</div>
         <div className="me-between"><strong>理由</strong><SegmentedControl label="理由方式" value={open?"text":"pick"} options={[{value:"pick",label:"选择理由"},{value:"text",label:"填写理由"}]} onChange={t=>{if((t==="text")!==open)reason(t==="text"?rubric():choice());}}/></div>
         {"reference" in x.reason?<Rubric value={x.reason} update={reason}/>:<Choices data={x.reason} reason set={(value,ids)=>{if(value.type==="choice")reason(value,ids);}}/>}</>;
     }
@@ -112,7 +118,7 @@ export function ExerciseFields({step,onChange}:{step:Exercise;onChange:(value:Ex
   return <div className="me-fields">
     <Body label={d||x?"题目":"内容"} value={step.body} set={body=>onChange({...step,body})}/>
     {settings()}
-    {d&&<details className="me-feedback"><summary>学生可见的答题反馈</summary><div className="me-grid"><Body label="答对后显示" value={step.successFeedback} set={successFeedback=>onChange({...step,successFeedback})}/>
+    {d&&!cfg&&<details className="me-feedback"><summary>学生可见的答题反馈</summary><div className="me-grid"><Body label="答对后显示" value={step.successFeedback} set={successFeedback=>onChange({...step,successFeedback})}/>
       <Body label="答错后提示" value={step.retryFeedback} set={retryFeedback=>onChange({...step,retryFeedback})}/></div></details>}
   </div>;
 }

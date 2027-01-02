@@ -27,31 +27,64 @@ export function scoreLines(step: Exercise): ScoreLine[] {
   return rows;
 }
 
+// Virtual defaults keep opening a guide or trying an answer out of edit history.
+// On the first mutation these identities travel with the rows, even on undo.
+export function scoringFor(step: Exercise): Scoring {
+  if (step.scoring) return step.scoring;
+  const lines = scoreLines(step);
+  return {
+    max: step.interaction?.type === "choice" ? 2 : Math.max(1, lines.filter(l=>l.correct).length),
+    standard: "", rules: lines.map((_,i)=>({id:step.id+"-item-"+i,note:""}))
+  };
+}
+
+export function hasGuidance(step: Exercise) {
+  return !!(step.scoring?.standard.trim() || step.scoring?.rules.some(r=>r.note.trim()||r.omitted?.trim()));
+}
+
 // Compile the small set of explicit, deterministic conditions supported by
 // the preview. Keep private instructions out of the student-facing projection.
 type Points = number | null;
-type TrialRule = { chart?: ChartKind; feedback?: string; selected: Points; missed: Points };
-export type TrialScoring = { max: number; rules: TrialRule[] };
+type Cue = "trace"|"scope"|"evidence"|"contrast"|"ask"|"example"|"encourage";
+function cue(text?: string): Cue | undefined {
+  if(!text) return;
+  if(/追溯|操作人|责任人/.test(text)) return "trace";
+  if(/授权|权限|许可/.test(text)) return "scope";
+  if(/依据|举证|证据|原话/.test(text)) return "evidence";
+  if(/比较|对比|区别|区分/.test(text)) return "contrast";
+  if(/举例|例子|类比/.test(text)) return "example";
+  if(/问|引导|启发|别直接|不要直接/.test(text)) return "ask";
+  if(/肯定|鼓励|表扬/.test(text)) return "encourage";
+}
+type TrialRule = { cue?: Cue; omittedCue?: Cue; chart?: ChartKind; feedback?: string; selected: Points; missed: Points };
+export type TrialScoring = { cue?: Cue; max: number; rules: TrialRule[] };
 
 function award(text: string | undefined, fallback: Points): Points {
-  if (!text?.trim()) return fallback;
-  const matches = [...text.matchAll(/(?:^|[，。；,：\s]|时)(给|加|扣)\s*(\d+(?:\.\d+)?)\s*分(?=$|[。；，,\s])/g)];
-  if (matches.length !== 1 || /不给|不能给|如果|否则|若|或者|除非|只有|必须|前提|同时|仅当|满足/.test(text))
-    return null;
-  return Number(matches[0][2]) * (matches[0][1] === "扣" ? -1 : 1);
+  const parts = text?.split(/[。；;\n]/).filter(part=>/(?:\d|[一二三四五半满零给得扣加减计])\s*分/.test(part));
+  if (!parts?.length) return fallback;
+  if (parts.length !== 1 || /不能给|如果|否则|若|或者|除非|只有|必须|前提|同时|仅当|满足/.test(parts[0])) return null;
+  const statement = parts[0].trim();
+  if (/^(?:选这项|选中|答错|此项)?(?:不给分|不得分|不计分)$/.test(statement)) return 0;
+  const match = statement.match(/(?:^|[，,：\s]|时|项|理由|选中)(给|加|扣|得)\s*(\d+(?:\.\d+)?)\s*分$/);
+  if (!match || /分/.test(statement.slice(0,match.index))) return null;
+  return Number(match[2]) * (match[1] === "扣" ? -1 : 1);
 }
 
 export function trialScoring(step: Exercise): TrialScoring | undefined {
-  const s = step.scoring;
-  if (!s) return step.trialScoring;
   const lines = scoreLines(step);
+  if (!step.scoring && (step.trialScoring || !lines.length)) return step.trialScoring;
+  const s = scoringFor(step);
   const multi = step.interaction?.type === "multiple-choice";
-  const unit = s.max / Math.max(1, lines.filter(l => l.correct).length);
+  const judgment = step.exercise?.type==="judgment";
+  const unit = judgment ? s.max/2 : s.max / Math.max(1, lines.filter(l => l.correct).length);
+  const criteria = lines.filter(l=>l.group==="criterion").length;
   const defaults: Record<string, Points> = {right: unit, wrong: multi ? -unit : 0, missed: 0};
   const configured = new Set<string>();
   for (const part of s.standard.split(/[，。；,;\n]/)) {
     if (!/\d\s*分|给分|扣分|加分/.test(part)) continue;
-    const match = part.trim().match(/^(?:每)?(答对|选对|答错|错选|选错|漏选)(?:一项|时)?\s*((?:给|加|扣)\s*\d+(?:\.\d+)?\s*分)$/);
+    const halves=part.trim().match(/^判断和理由各\s*(\d+(?:\.\d+)?)\s*分$/);
+    if(judgment && halves && Number(halves[1])===unit) continue;
+    const match = part.trim().match(/^(?:每)?(答对|选对|答错|错选|选错|漏选)(?:一项|时)?\s*((?:给|加|扣|得)\s*\d+(?:\.\d+)?\s*分)$/);
     if (!match) {
       defaults.right = defaults.wrong = defaults.missed = null;
       break;
@@ -60,12 +93,13 @@ export function trialScoring(step: Exercise): TrialScoring | undefined {
     defaults[kind] = configured.has(kind) ? null : award(match[2], null);
     configured.add(kind);
   }
-  return {max: s.max, rules: lines.map((line, i) => {
+  return {max: s.max, cue:cue(s.standard), rules: lines.map((line, i) => {
     const rule = s.rules[i];
+    const correct = judgment && line.group==="criterion" && defaults.right!==null ? defaults.right / criteria : defaults.right;
     return {
-      selected: award(rule?.note, line.correct ? defaults.right : defaults.wrong),
+      selected: award(rule?.note, line.correct ? correct : defaults.wrong),
       missed: multi && line.correct ? award(rule?.omitted, defaults.missed) : 0,
-      chart: rule?.chart, feedback: rule?.feedback
+      cue: cue(rule?.note), omittedCue: cue(rule?.omitted), chart: rule?.chart, feedback: rule?.feedback
     };
   })};
 }
@@ -92,6 +126,9 @@ export function scoringIssue(step: Exercise) {
   for (const [i, rule] of compiled.rules.entries()) {
     if ([rule.selected, rule.missed].some(value => value !== null && Math.abs(value) > s.max))
       return "第 " + (i+1) + " 项给分超出满分";
+    if (step.exercise?.type==="judgment" && lines[i].group!=="criterion" && rule.selected!==null &&
+        (rule.selected<0 || (!lines[i].correct && rule.selected>=s.max/2) || (lines[i].correct && rule.selected!==s.max/2)))
+      return "第 " + (i+1) + " 项与判断或理由的正确答案冲突";
     if (single && rule.selected !== null &&
       (rule.selected < 0 || lines[i].correct !== (rule.selected === s.max)))
       return "第 " + (i+1) + " 项与正确答案冲突，只有正确选项可得满分";
@@ -101,21 +138,33 @@ export function scoringIssue(step: Exercise) {
     return "请填写 2 到 24 个非负数，不能全为零";
 }
 
+export function matchedItems(step: Exercise, answer: MicroLearningAnswer, reason: string) {
+  const d = step.interaction, selected = Array.isArray(answer) ? answer : [];
+  return scoreLines(step).map((line,i) => {
+    if (line.group === "criterion") return reason.trim().includes(line.label.trim());
+    if (line.group === "reason") return reason === line.label;
+    if (d?.type === "multiple-choice") return selected.some(v => v === i);
+    if (d?.type === "categorize") return selected[i] === d.correctCategories[i];
+    if (d?.type === "ordering") return selected[i] === d.correctOrder[i];
+    return answer === line.label;
+  });
+}
+
 export function scoreTrial(step: Exercise, answer: MicroLearningAnswer, reason: string): TrialScore | undefined {
-  const s = trialScoring(step), d = step.interaction;
+  const s = trialScoring(step);
   if (!s) return;
   const pending = {max: s.max, points: null};
   const lines = scoreLines(step);
-  if (scoringIssue(step) || lines.some(r => r.group === "criterion")) return pending;
-  const selected = Array.isArray(answer) ? answer : [];
+  const matches = matchedItems(step,answer,reason);
+  if (scoringIssue(step)) return pending;
+  const extra = step.exercise;
+  const rubric = extra?.type === "scenario" ? extra : extra?.type === "judgment" ? extra.reason : undefined;
+  const exact = rubric && "reference" in rubric && reason.trim() === rubric.reference.trim();
   let total = 0;
   for (const [i,line] of lines.entries()) {
     const r = s.rules[i];
-    const match = line.group === "reason" ? reason === line.label :
-      d?.type === "multiple-choice" ? selected.some(v => v === i) :
-      d?.type === "categorize" ? selected[i] === d.correctCategories[i] :
-      d?.type === "ordering" ? selected[i] === d.correctOrder[i] : answer === line.label;
-    const value = match ? r.selected : r.missed;
+    if (line.group === "criterion" && !exact) return pending;
+    const value = (matches[i] || line.group === "criterion") ? r.selected : r.missed;
     if (value === null) return pending;
     total += value;
   }

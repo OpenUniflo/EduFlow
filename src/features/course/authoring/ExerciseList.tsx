@@ -1,6 +1,7 @@
 import {useDraggable,useDroppable} from "@dnd-kit/core";
 import {type ReactNode,useLayoutEffect,useRef} from "react";
-import { ChevronDown, CircleDot, ListChecks, ArrowDownWideNarrow, SquareCheck, Columns2, MessageSquareText, GripVertical, Plus, Search, Settings2 } from "lucide-react";
+import {hasGuidance} from "./exerciseScoring";
+import { Bot, ChevronDown, CircleDot, ListChecks, ArrowDownWideNarrow, SquareCheck, Columns2, MessageSquareText, GripVertical, Plus, Search, Settings2 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import type {MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {exerciseKinds,exerciseLabels,labelFor,type Exercise,type ExerciseKind} from "./exerciseDraft";
@@ -32,7 +33,7 @@ function Item({step,index,selected,bulk,checked,check,select}:{step:Exercise;ind
     <button type="button" className="me-grip" ref={setNodeRef} {...attributes} {...listeners} aria-label={"拖动第 "+index+" 题"}><GripVertical size={16}/></button>
     {bulk&&<input type="checkbox" aria-label={"选择第 "+index+" 题"} checked={checked} onChange={check}/>}
     <button className="me-name" type="button" onClick={select} aria-current={selected?"step":undefined}>
-      <b>{index}</b><span>{bulk&&typeof step.body==="string"&&step.body||step.title||"未命名题目"}</span><small>{labelFor(step)}</small>
+      <b>{index}</b><span>{bulk&&typeof step.body==="string"&&step.body||step.title||"未命名题目"}</span>{hasGuidance(step)&&<Bot size={14} aria-label="已写指导"/>}<small>{labelFor(step)}</small>
     </button>
   </div>;
 }

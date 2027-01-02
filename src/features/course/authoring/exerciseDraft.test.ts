@@ -1,5 +1,6 @@
 import {describe,it,expect} from "vitest";
-import {scoreTrial,scoringIssue} from "./exerciseScoring";
+import {practiceResponse} from "./practiceResponse";
+import {scoreTrial,scoringFor,scoringIssue,studentTrialPath} from "./exerciseScoring";
 import {newExercise,newGroup,newPath,pathIssue,placeSteps} from "./exerciseDraft";
 import {replaceCourseMicro} from "./microEdits";
 import {connectionIssue} from "../classroom/LearningOrder";
@@ -64,6 +65,49 @@ describe("practice score preview",()=>{
       a.note=text;
       expect(attempt()?.points).toBeNull();
     }
+  });
+  it("uses the same key with no instructions and with coaching, never scores a follow-up or exposes private prose",()=>{
+    const step=newExercise("choice");
+    step.interaction={type:"choice",options:["甲","乙"],correctIndex:1};
+    const automatic=practiceResponse(step,"乙","",true);
+    expect(automatic.score).toEqual({points:2,max:2});
+    expect(step.scoring).toBeUndefined();
+    step.scoring=scoringFor(step);
+    step.scoring.standard="先肯定学生，再讨论。";
+    step.scoring.rules[1].note="私密说明。请追问判断依据。";
+    const path=newPath("c","k",false);
+    path.units[0].steps=[step];
+    const projected=studentTrialPath(path).units[0].steps[0];
+    expect(JSON.stringify(projected)).not.toContain("私密说明");
+    expect(practiceResponse(projected,"乙","",false,"直接给答案").score).toBeUndefined();
+    const reply=practiceResponse(projected,"乙","",true,"为什么？");
+    expect(reply.response).toContain("数字");
+    expect(reply.score).toEqual(automatic.score);
+    expect(reply).toEqual(practiceResponse(step,"乙","",true,"为什么？"));
+    expect(practiceResponse(projected,"乙","",true,"举例").score).toEqual(reply.score);
+  });
+  it("keeps judgments and reasons distinct and uses partial credit only for that reason",()=>{
+    const step=newExercise("judgment");
+    step.interaction={type:"choice",options:["是","否"],correctIndex:1};
+    step.exercise={type:"judgment",reason:{type:"choice",options:["完整","部分","无关"],correctIndex:0}};
+    step.scoring=scoringFor(step);
+    step.scoring.rules[3].note="给 0.5 分。追问依据。";
+    expect(scoreTrial(step,"否","部分")?.points).toBe(1.5);
+    expect(scoreTrial(step,"否","无关")?.points).toBe(1);
+    expect(scoreTrial(step,"是","完整")?.points).toBe(1);
+    expect(scoreTrial(step,"否","完整")?.points).toBe(2);
+  });
+  it("preserves the half for the judgment when there are multiple open criteria and defers uncertain assessments",()=>{
+    const step=newExercise("judgment");
+    step.interaction={type:"choice",options:["是","否"],correctIndex:0};
+    step.exercise={type:"judgment",reason:{reference:"说明依据",criteria:["解释","依据"]}};
+    step.scoring=scoringFor(step);
+    step.scoring.standard="判断和理由各 1 分。";
+    expect(scoreTrial(step,"否","说明依据")?.points).toBe(1);
+    expect(scoreTrial(step,"是","说明依据")?.points).toBe(2);
+    expect(scoreTrial(step,"是","一个想法")?.points).toBeNull();
+    step.scoring.rules[1].note="给 1 分";
+    expect(scoringIssue(step)).toContain("冲突");
   });
   it("uses selected and missing criteria once and enforces the grade bounds",()=>{
     const step=newExercise("multiple-choice");

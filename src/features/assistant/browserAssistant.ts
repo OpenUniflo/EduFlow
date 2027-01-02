@@ -166,7 +166,7 @@ async function getContext(context: AssistantContextSnapshot, account: string, re
     course: selected?.title ?? selectedCourse?.course.title, knowledge: selectedKnowledge ? { title: selectedKnowledge.title, description: selectedKnowledge.description } : undefined, material: material?.title, workflow, catalog, ...(studies.length ? {studies} : {}) };
 }
 
-export type PreviewPracticeHint = {hint: string; example?: string};
+export type PreviewPracticeHint = {reply?:(question:string)=>string;hint: string; example?: string};
 
 export function useBrowserAssistantRuntime(session: MockSession, scope: string, previewHint?: PreviewPracticeHint): RuntimeValue {
   const drafts = useAssistantDrafts();
@@ -249,7 +249,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string, 
       if (!configuration) {
         signal.throwIfAborted();
         const suggestion = previewHint?.example && /举例|例子|打个比方|类比/.test(content)
-          ? previewHint.example : previewHint?.hint;
+          ? previewHint.example : previewHint?.reply?.(content)??previewHint?.hint;
         const hint = suggestion ?? (session.role === "student"
           ? "打开「地图」，选择班级课程，再点「进入课程」。切换到「里程碑进度」，就能看到各项任务。"
           : "打开「教学」，进入课程查看里程碑或发布到班级。学生提交后，可在「班级提交」里批阅。");
