@@ -277,7 +277,7 @@
 }
 
 .ef-atlas-people-courses:hover,
-.ef-atlas-people-courses[aria-pressed="true"] {
+.ef-atlas-people-courses[aria-expanded="true"] {
   border-color: var(--brand);
   color: var(--surface);
   background: var(--brand);
@@ -290,6 +290,7 @@
   opacity: .8;
 }
 
+.ef-atlas-people-social[aria-expanded="true"],
 .ef-atlas-people-social:hover,
 .ef-atlas-people-add:hover,
 .ef-atlas-people-search:hover,
@@ -312,8 +313,8 @@
 }
 
 .ef-atlas-person-pill:hover { background: var(--brand-soft); }
-.ef-atlas-person-pill.is-on { border-color: var(--line-strong); color: var(--ink); background: color-mix(in srgb, var(--surface) 86%, transparent); outline: 2px solid var(--p-me); outline-offset: 0; }
-.ef-atlas-person-pill[data-preview="sample"].is-on { outline: 2px solid var(--p-cyan); outline-offset: 0; }
+.ef-atlas-person-pill[aria-expanded="true"] { border-color: var(--line-strong); color: var(--ink); background: color-mix(in srgb, var(--surface) 86%, transparent); outline: 2px solid var(--p-me); outline-offset: 0; }
+.ef-atlas-person-pill[data-preview="sample"][aria-expanded="true"] { outline: 2px solid var(--p-cyan); outline-offset: 0; }
 .ef-atlas-people-preview { flex: 0 0 auto; margin-left: 2px; }
 
 .ef-atlas-guest {
@@ -336,7 +337,7 @@
 .ef-atlas-guest-login { height: 32px; padding: 0 16px; border: 0; border-radius: var(--r-full); color: var(--surface); background: var(--brand); font-size: var(--fs-13); font-weight: var(--fw-700); }
 .ef-atlas-guest-courses { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full); color: var(--brand-ink); background: var(--surface); font-size: var(--fs-12); font-weight: var(--fw-600); }
 .ef-atlas-guest-courses:hover,
-.ef-atlas-guest-courses[aria-pressed="true"] { border-color: var(--brand); color: var(--surface); background: var(--brand); }
+.ef-atlas-guest-courses[aria-expanded="true"] { border-color: var(--brand); color: var(--surface); background: var(--brand); }
 
 .ef-atlas-panel {
   position: absolute;
@@ -367,22 +368,15 @@
 .ef-atlas-panel-title p { overflow: hidden; margin: 0; color: var(--muted); font-size: var(--fs-12); text-overflow: ellipsis; white-space: nowrap; }
 .ef-atlas-panel-preview { display: flex; align-items: center; margin-top: -4px; }
 
-.ef-atlas-strip {
-  position: absolute;
-  z-index: 45;
-  top: 72px;
-  left: var(--sp-16);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 6px 6px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-full);
-  box-shadow: var(--sh-2);
+.ef-atlas-panel[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ef-archive :is(.ef-atlas-panel:not([hidden]), .ef-archive-search-panel) {
+    animation: atlas-panel-in var(--dur-fast) var(--ease-out);
+  }
 }
-
-.ef-atlas-strip b { font-size: var(--fs-13); }
-.ef-atlas-strip span { color: var(--muted); font-size: var(--fs-12); }
+@keyframes atlas-panel-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
 
 .ef-atlas-stat-row { display: flex; gap: 18px; padding: 10px 0 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .ef-atlas-stat-row span { display: grid; gap: 1px; }
@@ -627,7 +621,6 @@
 .ef-archive .ef-archive-assistant { left: var(--sp-16); bottom: 66px; width: 400px; }
 .ef-archive .ef-archive-assistant-fab { left: var(--sp-16); bottom: 66px; }
 .ef-archive .ef-archive-search-panel { top: 72px; left: var(--sp-16); z-index: 49; width: 370px; }
-.ef-archive .ef-archive-search-panel.is-below-strip { top: 120px; }
 
 /* Assistant panel (N07): keep every row inside the panel width. */
 .ef-archive .ef-archive-assistant { grid-template-columns: minmax(0, 1fr); }
@@ -715,10 +708,6 @@
     max-height: calc(100dvh - 72px - var(--ef-atlas-panel-clearance));
   }
 
-  .ef-archive .ef-archive-search-panel.is-below-strip {
-    max-height: calc(100dvh - 120px - var(--ef-atlas-panel-clearance));
-  }
-
   body:has(.ef-archive) .course-design-assistant {
     bottom: calc(var(--ef-mobile-nav-clearance) + 54px);
   }
@@ -745,7 +734,6 @@
   .ef-atlas-guest > span { display: none; }
   .ef-atlas-people-preview { display: none; }
   .ef-atlas-panel { right: var(--sp-16); width: auto; max-height: 52vh; top: auto; bottom: var(--ef-atlas-panel-clearance); }
-  .ef-atlas-strip { top: auto; bottom: var(--ef-atlas-panel-clearance); }
   .ef-archive .ef-atlas-detail { right: var(--sp-16); left: var(--sp-16); width: auto; top: auto; bottom: var(--ef-atlas-panel-clearance); max-height: 52vh; }
   .ef-atlas-coursebar { top: 64px; flex-wrap: wrap; }
   .ef-atlas-coursebar-progress { width: 120px; }

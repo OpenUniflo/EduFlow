@@ -8,6 +8,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { CSS3DObject, CSS3DRenderer } from "three/examples/jsm/renderers/CSS3DRenderer.js";
+import { atlasEdgeGroups } from "../model/atlasEdges";
 import type { ArchiveEdge, ArchiveNode } from "../model/atlasModel";
 import type { AtlasCommunity } from "../model/atlasCommunities";
 import type { Vec3 } from "../model/atlas3dLayout";
@@ -309,7 +310,7 @@ export default function ArchiveAtlasScene({
     bridgeGeometry: LineSegmentsGeometry;
     domainSprites: THREE.Sprite[];
     topicSprites: THREE.Sprite[];
-    domainLinks: Array<{ a: number; b: number; line: Line2; material: LineMaterial; count: number }>;
+    domainLinks: Array<{ source: number; target: number; line: Line2; material: LineMaterial }>;
     regionMeshes: THREE.Mesh[];
     current: Float32Array;
     target: Float32Array;
@@ -323,7 +324,6 @@ export default function ArchiveAtlasScene({
     neighbors: number[][];
     domainGroups: DomainGroup[];
     communityGroups: Array<{ indices: number[]; color: string; name: string }>;
-    indexById: Map<string, number>;
     dispose(): void;
   } | null>(null);
 
@@ -920,7 +920,7 @@ export default function ArchiveAtlasScene({
   // same response. Live presentation data continues to flow via propsRef.
   const structure = useMemo(() => JSON.stringify([
     nodes.map(node => [node.id, node.domainId, node.domainTitle, node.color, basePositions[node.id]]),
-    edges.map(edge => [edge.source, edge.target, edge.relation]),
+    edges.map(edge => [edge.id, edge.source, edge.target, edge.relation]),
     communityGroups
   ]), [nodes, edges, basePositions, communityGroups]);
 
@@ -948,7 +948,7 @@ export default function ArchiveAtlasScene({
     const xrayHost = document.createElement("div");
     xrayHost.className = "ef-atlas-plane-xray";
     xrayHost.innerHTML = '<svg aria-hidden="true"></svg><div class="ef-atlas-plane-xray-name"></div>';
-    // Stage child, not document.body: page panels / strips own the higher
+    // Stage child, not document.body: page panels own the higher
     // layers and must occlude the guide lines and the selected ring.
     container.appendChild(xrayHost);
     const xraySvg = xrayHost.querySelector("svg")!;
@@ -1146,32 +1146,22 @@ export default function ArchiveAtlasScene({
       return sprite;
     });
 
-    const domainPairCounts = new Map<string, number>();
-    const indexById = new Map(nodes.map((node, index) => [node.id, index] as const));
-    edges.forEach((edge) => {
-      const source = nodes[indexById.get(edge.source) ?? -1];
-      const targetNode = nodes[indexById.get(edge.target) ?? -1];
-      if (!source || !targetNode) return;
-      const sourceDomain = source.domainId ?? "__unclassified";
-      const targetDomain = targetNode.domainId ?? "__unclassified";
-      if (sourceDomain === targetDomain) return;
-      const key = sourceDomain < targetDomain ? `${sourceDomain}|${targetDomain}` : `${targetDomain}|${sourceDomain}`;
-      domainPairCounts.set(key, (domainPairCounts.get(key) ?? 0) + 1);
-    });
-    const domainLinks: Array<{ a: number; b: number; line: Line2; material: LineMaterial; count: number }> = [];
-    const domainIndex = new Map(domainGroups.map((group, index) => [group.id, index] as const));
-    domainPairCounts.forEach((countValue, key) => {
-      const [a, b] = key.split("|");
-      const aIndex = domainIndex.get(a);
-      const bIndex = domainIndex.get(b);
-      if (aIndex === undefined || bIndex === undefined) return;
-      const material = new LineMaterial({ color: new THREE.Color("#8b93b5"), linewidth: Math.min(4.5, 0.8 + countValue * 0.32), transparent: true, opacity: 0, depthWrite: false });
-      const line = new Line2(new LineGeometry(), material);
+    const { sparse, groups, bundled } = atlasEdgeGroups(nodes, edges, nodeIndex);
+    const domainLinks = groups.map(({ source, target, members }) => {
+      const material = new LineMaterial({ color: new THREE.Color("#8b93b5"), linewidth: Math.min(3, 0.8 + members.length * 0.25), transparent: true, opacity: 0, depthWrite: false });
+      const geometry = new LineGeometry();
+      geometry.setPositions([0, 0, 0, 0, 0, 0]);
+      const line = new Line2(geometry, material);
       line.renderOrder = 1;
       line.frustumCulled = false;
       scene.add(line);
-      domainLinks.push({ a: aIndex, b: bIndex, line, material, count: countValue });
+      return { source, target, line, material };
     });
+
+    // Bound the label collision pass on large maps to bundle endpoints.
+    const endpointIndices = new Set(nodes.length <= 64
+      ? nodeIndex.values()
+      : domainLinks.flatMap(link => [link.source, link.target]));
 
     const regionMeshes = planeChapters.map(() => {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: regionTexture(), transparent: true, depthWrite: false, opacity: 0 }));
@@ -1194,7 +1184,7 @@ export default function ArchiveAtlasScene({
       alpha: new Float32Array(count).fill(0.92), targetAlpha: new Float32Array(count).fill(0.92),
       size: new Float32Array(count).fill(1), targetSize: new Float32Array(count).fill(1),
       edgeAlphaCurrent: new Float32Array(edges.length).fill(0.16), edgeAlphaTarget: new Float32Array(edges.length).fill(0.16),
-      nodeIndex, neighbors, domainGroups, communityGroups, indexById,
+      nodeIndex, neighbors, domainGroups, communityGroups,
       dispose() {
         controls.dispose();
         renderer.dispose();
@@ -1804,7 +1794,6 @@ export default function ArchiveAtlasScene({
       pointMaterial.uniforms.uAlpha.value = 1;
       glowMaterial.uniforms.uSize.value = courseMode ? 1.5 : 1 - 0.12 * far;
       glowMaterial.uniforms.uAlpha.value = courseMode ? 0.45 : 1;
-      edgeMaterial.uniforms.uMul.value = 1 - 0.68 * far;
 
       const personFocusActive = currentMode === "person" && propsRef.current.people.length > 0;
       const pointUnit = pointMaterial.uniforms.uSize.value * cssScale;
@@ -1968,6 +1957,11 @@ export default function ArchiveAtlasScene({
       ringAlpha.needsUpdate = true;
       ringSize.needsUpdate = true;
 
+      // Cross-fade each group against its own edges, never an unrelated
+      // thread. Focus, search and course planes retain their dedicated cues.
+      const overview = currentMode === "default" && selected === undefined && !searchSet.size && !assistantSet.size;
+      const mix = overview ? far : 0;
+      edgeMaterial.uniforms.uMul.value = overview ? (sparse ? 1.2 : 1 - 0.42 * far) : 1 - 0.68 * far;
       for (let index = 0; index < propsRef.current.edges.length; index += 1) {
         const edge = propsRef.current.edges[index];
         const source = engine.nodeIndex.get(edge.source);
@@ -1979,7 +1973,7 @@ export default function ArchiveAtlasScene({
         edgePosition.array[index * 6 + 3] = engine.current[targetIndex * 3];
         edgePosition.array[index * 6 + 4] = engine.current[targetIndex * 3 + 1];
         edgePosition.array[index * 6 + 5] = engine.current[targetIndex * 3 + 2];
-        const value = engine.edgeAlphaCurrent[index] ?? 0;
+        const value = engine.edgeAlphaCurrent[index] * (bundled[index] ? 1 - mix : 1);
         edgeAlphaAttribute.array[index * 2] = value;
         edgeAlphaAttribute.array[index * 2 + 1] = value;
       }
@@ -2111,12 +2105,15 @@ export default function ArchiveAtlasScene({
         sprite.visible = opacity > 0.01;
       });
       engine.domainLinks.forEach((link) => {
-        const a = domainCentroids[link.a];
-        const b = domainCentroids[link.b];
-        const opacity = courseMode ? 0 : far * 0.34;
-        link.material.opacity = opacity;
-        link.line.visible = opacity > 0.01;
-        if (link.line.visible) link.line.geometry.setPositions([a.x, a.y, a.z, b.x, b.y, b.z]);
+        link.material.opacity = mix * 0.32;
+        link.line.visible = link.material.opacity > 0.01;
+        if (!link.line.visible) return;
+        const { instanceStart, instanceEnd } = link.line.geometry.attributes;
+        const a = link.source * 3, b = link.target * 3;
+        instanceStart.setXYZ(0, engine.current[a], engine.current[a + 1], engine.current[a + 2]);
+        instanceEnd.setXYZ(0, engine.current[b], engine.current[b + 1], engine.current[b + 2]);
+        instanceStart.needsUpdate = true;
+        instanceEnd.needsUpdate = true;
       });
 
       // course chapter regions
@@ -3100,9 +3097,19 @@ export default function ArchiveAtlasScene({
           });
         }
         const blocked = [...hudRects, ...cardObstacles, ...coreObstacles];
+        // Reserve dots only for the overview labels. A knowledge name still
+        // uses the existing placement rules beside its own marker.
+        if (otherCandidates.length && !context.courseMode) {
+          for (const index of endpointIndices) {
+            const point = project(getPosition(index));
+            if (point.z > 1) continue;
+            const radius = Math.max(5, pointScreenCss[index] / 2);
+            knowledgeObstacles.push({ x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2 });
+          }
+        }
         const placedOther = placeAtlasLabels(otherCandidates, { width: context.rect.width, height: context.rect.height }, {
           maxLabels: 120,
-          exclusions: blocked
+          exclusions: [...blocked, ...knowledgeObstacles]
         });
         const reservedTexts = new Set([
           ...placedOther.map((label) => (label.text ?? "").trim().toLocaleLowerCase()).filter(Boolean),
@@ -3249,8 +3256,9 @@ export default function ArchiveAtlasScene({
         } else if (label.world) {
           const point = project(label.world);
           if (point.z > 1) continue;
-          x = point.x - label.width / 2 + (label.offsetX ?? 0);
-          y = point.y - label.height / 2 + (label.offsetY ?? 0);
+          // The placement pass already returned the top-left corner.
+          x = point.x + (label.offsetX ?? 0);
+          y = point.y + (label.offsetY ?? 0);
         }
         used.add(label.key);
         let element = labelPoolRef.current.get(label.key);
@@ -3302,7 +3310,7 @@ export default function ArchiveAtlasScene({
           }
         }
         const target = Math.max(0, Math.min(1, label.alpha));
-        if (isNew) {
+        if (isNew && !currentProps.reducedMotion) {
           element.style.opacity = "0";
           element.animate([{ opacity: 0 }, { opacity: target }], { duration: 200, easing: "ease-out" });
         }

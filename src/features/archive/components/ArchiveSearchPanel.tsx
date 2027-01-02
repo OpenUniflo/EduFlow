@@ -11,10 +11,9 @@ function shortName(person: FollowedPerson) {
   return person.displayName.replace(/^示例\s*·\s*/, "");
 }
 
-export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson }: {
+export function ArchiveSearchPanel({ pointContext, pointFilter, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson }: {
   pointContext: (node:ArchiveNode)=>{scope:string;courseCount:number};
   pointFilter?:{value:string;change:(value:string)=>void;more:()=>void};
-  belowStrip?: boolean;
   catalog?: readonly ArchiveCourse[];
   guest?: boolean;
   query: string;
@@ -42,7 +41,7 @@ export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, cata
     inputRef.current?.focus();
   }
   return (
-    <section id={catalog ? "atlas-discover" : undefined} className={`ef-archive-search-panel ${belowStrip ? "is-below-strip" : ""}`} aria-label="地图搜索">
+    <section id={catalog ? "atlas-discover" : undefined} className="ef-archive-search-panel" aria-label="地图搜索">
       <header className="ef-archive-search-head">
         <span className="ef-archive-panel-kicker"><Search size={14} aria-hidden />{catalog ? "课程与搜索" : "搜索"}</span>
         <span className="ef-archive-panel-meta" role="status">{searching ? "正在搜索…" : results ? counts : catalog ? `${catalog.length} 门课程` : "课程与知识"}</span>

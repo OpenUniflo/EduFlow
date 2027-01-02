@@ -31,6 +31,14 @@ describe("screen-space label collision culling", () => {
     expect(first.length).toBeLessThan(candidates.length);
   });
 
+  it("keeps the domain title on axis when a cluster occupies the nearby slots", () => {
+    const domain = { key: "d", kind: "domain" as const, x: 420, y: 320, width: 150, height: 34, priority: 1 };
+    const dots = { x: 395, y: 245, width: 200, height: 180 };
+    const [label] = placeAtlasLabels([domain], viewport, { exclusions: [dots] });
+    expect(label.x).toBe(domain.x);
+    expect(overlaps(label, dots)).toBe(false);
+  });
+
   it("keeps forced labels visible by nudging, and always within the viewport", () => {
     const candidates = [
       { key: "domain-1", kind: "domain" as const, x: 0, y: 40, width: 180, height: 34, priority: 100, force: true },

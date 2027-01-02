@@ -59,14 +59,13 @@ function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: s
   );
 }
 
-export function ArchivePersonPanel({ model, people, view, sessionName, collapsed, onCollapse, onExpandStrip, onFocusCourse, onCompare, onOpenPeople, onOpenCourse, focusedCourseId }: {
+export function ArchivePersonPanel({ model, people, view, sessionName, collapsed, onCollapse, onFocusCourse, onCompare, onOpenPeople, onOpenCourse, focusedCourseId }: {
   model: ArchiveModel;
   people: readonly PanelPerson[];
   view: "me" | "person" | "compare";
   sessionName: string;
   collapsed: boolean;
   onCollapse: () => void;
-  onExpandStrip: () => void;
   onFocusCourse: (courseId: string) => void;
   onCompare: (personId: string) => void;
   onOpenPeople: () => void;
@@ -90,18 +89,9 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   const sharedOnly = people.some((person) => person.person?.visibility === "private");
   const coreCount = new Set(people.flatMap((person) => Array.from(person.nodeIds))).size;
 
-  if (collapsed) {
-    return (
-      <button type="button" className="ef-atlas-strip ef-ui-glass ef-ui-glass--regular" onClick={onExpandStrip} aria-label="展开个人面板">
-        {single ? <Avatar name={view === "me" ? sessionName : single.name} size={28} personColor={single.accent as "me" | "orange" | "cyan" | "rose"} decorative /> : <Users size={16} aria-hidden />}
-        <b>{view === "compare" ? `对比 · ${people.length} 人` : view === "me" ? "我的面板" : `${single?.name ?? ""} 的地图`}</b>
-        <span>展开</span>
-      </button>
-    );
-  }
 
   return (
-    <aside className="ef-atlas-panel ef-atlas-person-panel ef-ui-glass ef-ui-glass--regular" aria-label={view === "compare" ? "对比面板" : view === "me" ? "我的面板" : "个人地图面板"}>
+    <aside hidden={collapsed} className="ef-atlas-panel ef-atlas-person-panel ef-ui-glass ef-ui-glass--regular" aria-label={view === "compare" ? "对比面板" : view === "me" ? "我的面板" : "个人地图面板"}>
       <header className="ef-atlas-panel-head">
         {view === "compare" ? <span className="ef-atlas-panel-avatar"><Users size={20} aria-hidden /></span> : <Avatar name={view === "me" ? sessionName : single?.name ?? ""} size={40} personColor={(single?.accent ?? "me") as "me" | "orange" | "cyan" | "rose"} decorative />}
         <div className="ef-atlas-panel-title">
@@ -197,11 +187,10 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   );
 }
 
-export function ArchivePeopleSharePanel({ people, sessionName, collapsed, onExpandStrip, onClose, onView, onCompare }: {
+export function ArchivePeopleSharePanel({ people, sessionName, collapsed, onClose, onView, onCompare }: {
   people: readonly FollowedPerson[];
   sessionName: string;
   collapsed: boolean;
-  onExpandStrip: () => void;
   onClose: () => void;
   onView: (person: FollowedPerson) => void;
   onCompare: (person: FollowedPerson) => void;
@@ -215,17 +204,8 @@ export function ArchivePeopleSharePanel({ people, sessionName, collapsed, onExpa
     { id: "org", label: "组织内" },
     { id: "link", label: "有链接的人" }
   ] as const;
-  if (collapsed) {
-    return (
-      <button type="button" className="ef-atlas-strip ef-ui-glass ef-ui-glass--regular" onClick={onExpandStrip} aria-label="展开人与分享">
-        <Users size={16} aria-hidden />
-        <b>人与分享</b>
-        <span>展开</span>
-      </button>
-    );
-  }
   return (
-    <aside className="ef-atlas-panel ef-atlas-share-panel ef-ui-glass ef-ui-glass--regular" aria-label="人与分享">
+    <aside hidden={collapsed} className="ef-atlas-panel ef-atlas-share-panel ef-ui-glass ef-ui-glass--regular" aria-label="人与分享">
       <header className="ef-atlas-panel-head">
         <span className="ef-atlas-panel-avatar"><Users size={20} aria-hidden /></span>
         <div className="ef-atlas-panel-title"><h2>人与分享</h2><p>关注的人、可见范围与分享链接</p></div>

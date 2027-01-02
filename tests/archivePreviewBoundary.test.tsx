@@ -43,8 +43,13 @@ describe("Archive social preview boundary", () => {
   afterEach(()=>vi.unstubAllEnvs());
   it("leaves the personal atlas and discovery available without sample identities",()=>{
     vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW","false");
-    const bar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={[]} selectedIds={[]} onToggleMe={()=>{}} onTogglePerson={()=>{}} onOpenPeople={()=>{}} onOpenSearch={()=>{}}/>);
-    expect(bar).toContain("我的地图");
+    const bar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={[]} selectedIds={["me"]} searchExpanded onToggleMe={()=>{}} onTogglePerson={()=>{}} onOpenPeople={()=>{}} onOpenSearch={()=>{}}/>);
+    const toolbar = document.createElement("div");
+    toolbar.innerHTML = bar;
+    const person = toolbar.querySelector('[aria-label="我的地图"]');
+    expect(person?.getAttribute("aria-pressed")).toBe("true");
+    expect(person?.getAttribute("aria-expanded")).toBe("false");
+    expect(toolbar.querySelector(".atlas-discover-trigger")?.getAttribute("aria-expanded")).toBe("true");
     expect(bar).toContain("课程与搜索");
     expect(bar).not.toMatch(/人与分享|示例数据|添加关注|多选对比/);
   });
@@ -53,12 +58,12 @@ describe("Archive social preview boundary", () => {
     const repository = new PreviewPeopleRepository();
     repository.bindKnowledgeNodeIds(Array.from({ length: 40 }, (_, index) => `K${index}`));
     const people = await repository.listFollowed("owner");
-    const bar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={people} selectedIds={[people[0].id]} courseCount={3} coursesOpen={false} onToggleMe={() => {}} onTogglePerson={() => {}} onOpenPeople={() => {}} onOpenSearch={() => {}} onOpenCourses={() => {}} />);
+    const bar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={people} selectedIds={[people[0].id]} personExpanded onToggleMe={() => {}} onTogglePerson={() => {}} onOpenPeople={() => {}} onOpenSearch={() => {}} />);
     expect(bar).toContain("预览 · 示例数据");
     expect(bar).toContain("示例");
     expect(bar).toContain('data-preview="sample"');
     expect(firstSharedStatus(people)).toBeDefined();
-    const fullBar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={people} selectedIds={people.slice(0, 3).map((person) => person.id)} courseCount={3} coursesOpen={false} onToggleMe={() => {}} onTogglePerson={() => {}} onOpenPeople={() => {}} onOpenSearch={() => {}} onOpenCourses={() => {}} />);
+    const fullBar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={people} selectedIds={people.slice(0, 3).map((person) => person.id)} personExpanded onToggleMe={() => {}} onTogglePerson={() => {}} onOpenPeople={() => {}} onOpenSearch={() => {}} />);
     expect(fullBar).toContain("预览 · 示例数据");
     expect(fullBar).toContain('aria-pressed="true"');
     const guest = renderToStaticMarkup(<GuestAssistantCard onLogin={() => {}} onRegister={() => {}} />);

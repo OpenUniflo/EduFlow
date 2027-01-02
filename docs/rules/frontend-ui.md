@@ -44,8 +44,8 @@
 
 ## Archive Chrome (2026-10-31)
 
-- Top-left people bar: `[people icon] | [me] [followed people…] [+]`. The people icon toggles the 人与分享 panel (followed people, profile visibility, revocable share link). Clicking a person's avatar opens that person's panel and applies person focus; clicking it again, blank space or Esc clears both; Shift-click adds a person for comparison.
-- Panels change only by explicit user action: they never open, close, shrink or swap content because of zoom, camera, focus or course selection. Every panel has a collapse control that leaves a small strip to reopen it. While a panel is open, scene framing (e.g. the Archive course plane) fits the remaining free area.
+- The Archive toolbar owns discovery and the current person selection. Search, the map assistant, the person/comparison panel and 人与分享 share one panel slot. Gate social controls and people data by the existing visibility rules. Retain the selected people while searching. Only the open trigger shows expanded styling. Explicit collapse leaves no strip, spacer or invisible hit area. An already selected avatar reopens the hidden panel. Toggling a visible single selection clears that focus. Shift-click changes the comparison set.
+- Close or Escape dismisses the top layer first and restores the previous expanded or collapsed state. Return keyboard focus to the trigger. On narrow screens let detail and the panel take turns. Keep transitions interruptible and respect reduced motion. Guard against repeated presses reaching the map through a disappearing control. Panel changes and typing must preserve the camera and layout. Initial framing and explicit fit account for the visible controls. Keep the existing course return camera contract.
 - Bottom-right holds only zoom out, a monotonic zoom percentage, zoom in and reset view; bottom-left shows the current map level (领域 / 主题 / 知识). There is no locate-me button and no own-subset highlight toggle.
 
 ## Conversation Mainline (2026-11-08)

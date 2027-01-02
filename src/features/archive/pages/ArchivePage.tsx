@@ -239,11 +239,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [percent, setPercent] = useState(100);
   const [level, setLevel] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState((urlState.panel === "search" || urlState.panel === "courses"));
-
+  const searchOpen = urlState.panel === "search" || urlState.panel === "courses";
   const [query, setQuery] = useState(urlState.search);
-
-  const [selectedPeopleIds, setSelectedPeopleIds] = useState<string[]>(urlState.comparePersonIds);
+  // A search term changes the URL, not the person layout or camera.
+  const peopleKey = urlState.comparePersonIds.join(",") || (urlState.focus.type === "me" ? "me" : "");
+  const selectedPeopleIds = useMemo(() => peopleKey ? peopleKey.split(",") : [], [peopleKey]);
   const [people, setPeople] = useState<readonly FollowedPerson[]>([]);
   const [peopleError, setPeopleError] = useState("");
   const [socialOpen, setSocialOpen] = useState(urlState.panel === "people" || urlState.panel === "share");
@@ -348,14 +348,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     () => new Set((focusedRuntime?.targetKnowledge ?? []).map((target) => target.nodeId)),
     [focusedRuntime]
   );
-  const personPanelOpen = Boolean(session) && selectedPeopleIds.length > 0 && !socialOpen;
-  // The top-left slot holds one panel at a time: search and the assistant both
-  // make the person / people-share panel yield to a small strip, and the
-  // previous expanded state returns as soon as both overlays are closed.
-  const searchYieldsPanel = searchOpen && (personPanelOpen || (Boolean(session) && socialOpen));
-  const personPanelCollapsedForOverlay = personPanelOpen && (personPanelCollapsed || searchOpen || assistantOpen);
-  // When search takes the slot, frame the scene to the wider search panel.
   const [compactMap, setCompactMap] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches === true);
+  const personPanelOpen = Boolean(session) && selectedPeopleIds.length > 0;
+  // Search and the assistant temporarily cover the previous panel. Keep
+  // selection, comparison and explicit collapse independent of visibility.
+  const overlay = searchOpen || assistantOpen;
+  const personVisible = personPanelOpen && !personPanelCollapsed && !socialOpen && !overlay && !(compactMap && selectedNode);
+  const shareVisible = socialOpen && !overlay;
   useEffect(() => {
     if (!window.matchMedia) return;
     const media = window.matchMedia("(max-width: 760px)");
@@ -363,11 +362,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  // Closing search exposes the canvas under the pressed row. Suppress only
+  // Closing a panel exposes the canvas under the pressed control. Suppress only
   // the follow-up at that spot, before the canvas starts a second gesture.
-  const searchPress = useRef<{ x: number; y: number; at: number } | null>(null);
+  const panelPress = useRef<{ x: number; y: number; at: number } | null>(null);
   const mapRoot = useRef<HTMLElement>(null);
-  const leftInset = !compactMap && personPanelOpen ? (searchOpen ? 386 : personPanelCollapsed || assistantOpen ? 156 : 360) : 0;
+  const leftInset = compactMap ? 0 : searchOpen ? 386 : personVisible || shareVisible ? 360 : 0;
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -395,25 +394,18 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   useEffect(() => {
     if (!model || initialisedRef.current) return;
     initialisedRef.current = true;
-    if (urlState.focus.type === "course") {
-
-      setPersonPanelCollapsed(false);
-    } else if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
+    if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
       setSelectedId(urlState.focus.id);
       sceneRef.current?.shiftForDetail(true);
-    } else if (urlState.focus.type === "me") {
-      setSelectedPeopleIds(["me"]);
     }
-    if ((urlState.panel === "search" || urlState.panel === "courses")) setSearchOpen(true);
-    if (urlState.panel === "people" || urlState.panel === "share") setSocialOpen(true);
-    if (urlState.comparePersonIds.length) setSelectedPeopleIds(urlState.comparePersonIds);
   }, [model, urlState]);
 
-  // React to navigation, not background updates to the atlas.
   useEffect(() => {
-    const search = urlState.panel === "search" || urlState.panel === "courses";
-    setSearchOpen(search);
-    if (search && urlState.search) setQuery(urlState.search);
+    if (searchOpen) setAssistantOpen(false);
+    else { setSourceFilter(""); setLimit(20); }
+    setQuery(searchOpen ? urlState.search : "");
+  }, [searchOpen, urlState.search]);
+  useEffect(() => {
     setSelectedId(urlState.focus.type === "knowledge" ? urlState.focus.id : null);
   }, [urlState]);
 
@@ -443,7 +435,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       if (live) console.error("Person layout failed", layoutError);
     });
     return () => { live = false; };
-  }, [layout, model, selectedPeopleIds.join(","), personMembers]);
+  }, [layout, model, selectedPeopleIds, personMembers]);
 
   // Course plane uses the existing ELK course projection.
   useEffect(() => {
@@ -481,7 +473,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     if (!root) return;
     const bounds = root.getBoundingClientRect();
     const rect = (selector: string) => root.querySelector(selector)?.getBoundingClientRect();
-    const side = rect(".ef-atlas-panel, .ef-atlas-strip");
+    const side = rect(".ef-atlas-panel:not([hidden])");
     const detail = rect(".ef-atlas-detail");
     const bar = rect(".ef-atlas-coursebar");
     const login = rect(".ef-archive-assistant.is-locked");
@@ -501,19 +493,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     });
   }, [compactMap, currentChapterId, draftActive, focusedCourse, leftInset, sceneReady]);
 
-  const fitRef = useRef(fitCourseInView);
-  fitRef.current = fitCourseInView;
-  const planeVisible = Boolean(scenePlanePositions);
-  useEffect(() => {
-    const panel = mapRoot.current?.querySelector(".ef-atlas-panel, .ef-atlas-strip");
-    if (!panel || !planeVisible || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (courseFramedRef.current && !selectedNodeRef.current) fitRef.current();
-    });
-    observer.observe(panel);
-    return () => observer.disconnect();
-  }, [planeVisible, personPanelCollapsedForOverlay, personPanelOpen, compactMap]);
-
   const fitPersonFocus = useCallback(() => {
     if (!sceneReady || !personFocusIdsRef.current.length) return;
     sceneRef.current?.fitIds(personFocusIdsRef.current, {
@@ -531,13 +510,14 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     sceneRef.current?.fitAll({ padding: 1.08, insets: selectedNodeRef.current ? { right: 392 } : undefined });
   }, [draftActive, fitCourseInView, fitPersonFocus, focusedCourse, sceneReady, selectedPeopleIds.length]);
 
-  // Person focus frames the core inside the free area and re-frames whenever
-  // the person panel opens, collapses or switches to its strip.
+  // Panel changes must not repeat the initial fit after a manual orbit or zoom.
+  const personFitRef = useRef(fitPersonFocus);
+  personFitRef.current = fitPersonFocus;
   useEffect(() => {
     if (!sceneReady || focusedCourse || draftActive || !selectedPeopleIds.length || !personLayout || !personFocusIdsRef.current.length) return;
-    const timer = window.setTimeout(() => fitPersonFocus(), 50);
+    const timer = window.setTimeout(() => personFitRef.current(), 50);
     return () => window.clearTimeout(timer);
-  }, [draftActive, fitPersonFocus, focusedCourse, personLayout, sceneReady, selectedPeopleIds.length]);
+  }, [draftActive, focusedCourse, personLayout, sceneReady, selectedPeopleIds.length]);
 
   useEffect(() => {
     if (!sceneReady || !focusedCourse || !scenePlanePositions || courseFramedRef.current) return;
@@ -564,18 +544,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [sceneReady, selectedId]);
 
   useEffect(() => {
-    if (selectedPeopleIds.length) return;
-    if (previousPeopleKey.current) {
-      previousPeopleKey.current = "";
+    if (!peopleKey && previousPeopleKey.current) {
       setPersonPanelCollapsed(false);
-      sceneRef.current?.fitAll();
+      if (!focusedCourse) sceneRef.current?.fitAll();
     }
-    previousPeopleKey.current = selectedPeopleIds.join(",");
-  }, [selectedPeopleIds]);
-
-  useEffect(() => {
-    previousPeopleKey.current = selectedPeopleIds.join(",");
-  }, [selectedPeopleIds]);
+    previousPeopleKey.current = peopleKey;
+  }, [peopleKey, focusedCourse]);
 
   const context = useMemo<AssistantContextSnapshot>(() => ({
     workspace: "explore",
@@ -608,25 +582,19 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const openSearch = useCallback(() => {
     setAssistantOpen(false);
-    setSearchOpen(true);
     setPanelParam("search");
   }, [setPanelParam]);
 
   const closeSearch = useCallback(() => {
-    setSourceFilter("");setLimit(20);
-    setSearchOpen(false);
-    setQuery("");
-    setPanelParam(null);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".atlas-discover-trigger")?.focus({preventScroll: true}));
-  }, [setPanelParam]);
+    setPanelParam(socialOpen ? "people" : null);
+    mapRoot.current?.querySelector<HTMLButtonElement>(".atlas-discover-trigger")?.focus({preventScroll: true});
+  }, [setPanelParam, socialOpen]);
 
   const handleAssistantOpenChange = useCallback((next: boolean) => {
     setAssistantOpen(next);
-    if (!next) return;
-    setSearchOpen(false);
-    setQuery("");
-    setPanelParam(null);
-  }, [setPanelParam]);
+    if (!next) requestAnimationFrame(() => mapRoot.current?.querySelector<HTMLButtonElement>(".ef-archive-assistant-fab")?.focus({preventScroll: true}));
+    if (next && searchOpen) setPanelParam(socialOpen ? "people" : null);
+  }, [searchOpen, setPanelParam, socialOpen]);
 
   const returnTo = location.pathname + location.search + location.hash;
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
@@ -668,7 +636,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setSelectedId(null);
     sceneRef.current?.shiftForDetail(false);
 
-    setSearchOpen(false);
     setSocialOpen(false);
     const next = new URLSearchParams(searchParams);
     next.delete("course");
@@ -704,11 +671,10 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     if (id) {
       const next = new URLSearchParams(searchParams);
       if (searchOpen) {
-        setSearchOpen(false);
-        setQuery("");
         next.delete("panel");
         next.delete("search");
       }
+      if (next.get("focus") === "me" && !next.has("compare")) next.set("compare","me");
       if (focusedCourse) next.set("course", focusedCourse.id);
       next.set("focus", `knowledge:${id}`);
       setSearchParams(next, { replace: true });
@@ -732,61 +698,56 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     window.setTimeout(() => sceneRef.current?.fitIds(ids, { padding: 1.7 }), 50);
   }, [communityByNode, model]);
 
-  const clearPeople = useCallback(() => {
-    setSelectedPeopleIds([]);
+  const showShare = useCallback((show: boolean) => {
+    setAssistantOpen(false);
+    setSocialOpen(show);
+    setPanelParam(show ? "people" : null);
+    if (!show) mapRoot.current?.querySelector<HTMLButtonElement>(".ef-atlas-people-social")?.focus({preventScroll:true});
+  }, [setPanelParam]);
+
+  const selectPeople = useCallback((ids: string[]) => {
     setPersonPanelCollapsed(false);
+    setAssistantOpen(false);
     setSocialOpen(false);
     const next = new URLSearchParams(searchParams);
-    next.delete("compare");
-    next.delete("panel");
+    for (const key of ["panel", "search", "compare", "course"]) next.delete(key);
+    if (focusedCourse) next.set("focus", "course:" + focusedCourse.id);
+    else next.delete("focus");
+    if (ids.length) next.set("compare", ids.join(","));
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [focusedCourse, searchParams, setSearchParams]);
 
-  const toggleMe = useCallback((shift: boolean) => {
-    setSelectedId(null);
-    sceneRef.current?.shiftForDetail(false);
-    setPersonPanelCollapsed(false);
-    setSocialOpen(false);
-    setSelectedPeopleIds((current) => {
-      if (shift) return current.includes("me") ? current.filter((id) => id !== "me") : current.length >= 3 ? current : [...current, "me"];
-      return current.length === 1 && current[0] === "me" ? [] : ["me"];
-    });
-  }, []);
+  function togglePerson(id: string, shift: boolean) {
+    const current = selectedPeopleIds;
+    if (shift) {
+      if (current.includes(id)) selectPeople(current.filter(item => item !== id));
+      else if (current.length < 3) selectPeople([...current, id]);
+    } else if (!personVisible && current.includes(id)) {
+      // Reopen the previous panel without toggling off its person or comparison.
+      selectPeople(current);
+    } else {
+      selectPeople(current.length === 1 && current[0] === id ? [] : [id]);
+    }
+  }
 
-  const togglePerson = useCallback((person: FollowedPerson, shift: boolean) => {
-    setSelectedId(null);
-    sceneRef.current?.shiftForDetail(false);
-    setPersonPanelCollapsed(false);
-    setSocialOpen(false);
-    setSelectedPeopleIds((current) => {
-      if (shift) return current.includes(person.id) ? current.filter((id) => id !== person.id) : current.length >= 3 ? current : [...current, person.id];
-      return current.length === 1 && current[0] === person.id ? [] : [person.id];
-    });
-  }, []);
-
-  const compareWithMe = useCallback((personId: string) => {
-    setSocialOpen(false);
-    setSelectedId(null);
-    sceneRef.current?.shiftForDetail(false);
-    setPersonPanelCollapsed(false);
-    setSelectedPeopleIds(Array.from(new Set(["me", personId])).slice(0, 3));
-  }, []);
-
-  const handlePersonSelect = useCallback((person: FollowedPerson) => {
-    setSocialOpen(false);
-    setSelectedId(null);
-    sceneRef.current?.shiftForDetail(false);
-    setPersonPanelCollapsed(false);
-    setSelectedPeopleIds([person.id]);
-  }, []);
+  function collapsePerson() {
+    setPersonPanelCollapsed(true);
+    const trigger = mapRoot.current?.querySelector<HTMLButtonElement>('.ef-atlas-person-pill[aria-pressed="true"]')
+      ?? mapRoot.current?.querySelector<HTMLButtonElement>(".ef-atlas-people-social");
+    trigger?.focus({preventScroll: true});
+  }
+  const compareWithMe = (id: string) => selectPeople(["me", id]);
+  const handlePersonSelect = (person: FollowedPerson) => selectPeople([person.id]);
 
   const closeDetailOrFocus = useCallback(() => {
     if (searchOpen) { closeSearch(); return; }
+    if (assistantOpen) { handleAssistantOpenChange(false); return; }
+    if (socialOpen) { showShare(false); return; }
     if (selectedId) { selectNode(null); return; }
     if (focusedCourse) { clearCourseFocus(); return; }
     if (draftActive) return;
-    if (selectedPeopleIds.length) { clearPeople(); return; }
-  }, [searchOpen, clearCourseFocus, clearPeople, closeSearch, draftActive, focusedCourse, selectedId, selectNode, selectedPeopleIds.length]);
+    if (selectedPeopleIds.length) { selectPeople([]); return; }
+  }, [searchOpen, assistantOpen, handleAssistantOpenChange, socialOpen, showShare, clearCourseFocus, selectPeople, closeSearch, draftActive, focusedCourse, selectedId, selectNode, selectedPeopleIds.length]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -795,7 +756,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       if (event.key === "Escape") {
         event.preventDefault();
         if (notificationsOpen) { closeNotifications(); return; }
-        if (socialOpen && !searchOpen) { setSocialOpen(false); return; }
         closeDetailOrFocus();
         return;
       }
@@ -868,13 +828,18 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const canRenderMap = hasWebGL2();
 
   return (
-    <main ref={mapRoot} onPointerDownCapture={event => {
-      if (!searchPress.current) return;
-      if (event.button === 0 && event.target instanceof HTMLCanvasElement && isRepeatPress(searchPress.current, event)) {
+    <main ref={mapRoot} onClickCapture={event => {
+      // A second press after a panel disappears must not pick the canvas underneath.
+      if (event.target instanceof Element && event.target.closest(".ef-atlas-panel button, .ef-archive-search-panel button, .ef-archive-assistant-collapse")) {
+        panelPress.current = event.detail ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
+      }
+    }} onPointerDownCapture={event => {
+      if (!panelPress.current) return;
+      if (event.button === 0 && event.target instanceof HTMLCanvasElement && isRepeatPress(panelPress.current, event)) {
         event.stopPropagation();
         return;
       }
-      searchPress.current = null;
+      panelPress.current = null;
     }} className="ef-archive" data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
       {canRenderMap ? <Suspense fallback={<div className="ef-atlas-loading">正在生成地图…</div>}>
         <ArchiveAtlasScene
@@ -921,9 +886,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           people={people}
           selectedIds={selectedPeopleIds}
           searchExpanded={searchOpen}
-          onToggleMe={toggleMe}
-          onTogglePerson={togglePerson}
-          onOpenPeople={() => setSocialOpen((value) => !value)}
+          personExpanded={personVisible}
+          shareExpanded={shareVisible}
+          onToggleMe={shift => togglePerson("me", shift)}
+          onTogglePerson={(person, shift) => togglePerson(person.id, shift)}
+          onOpenPeople={() => showShare(!shareVisible)}
           onOpenSearch={searchOpen ? closeSearch : openSearch}
         />
       )}
@@ -934,26 +901,24 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <ArchivePeopleSharePanel
           people={people}
           sessionName={session.name}
-          collapsed={searchOpen || assistantOpen}
-          onExpandStrip={() => { if (searchOpen) closeSearch(); if (assistantOpen) handleAssistantOpenChange(false); }}
-          onClose={() => setSocialOpen(false)}
+          collapsed={!shareVisible}
+          onClose={() => showShare(false)}
           onView={handlePersonSelect}
           onCompare={(person) => compareWithMe(person.id)}
         />
       ) : null}
 
-      {personPanelOpen && !socialOpen ? (
+      {personPanelOpen ? (
         <ArchivePersonPanel
           model={model}
           people={selectedPeople}
           view={personView}
           sessionName={session?.name ?? "我"}
-          collapsed={personPanelCollapsedForOverlay}
-          onCollapse={() => setPersonPanelCollapsed(true)}
-          onExpandStrip={() => { if (searchOpen) closeSearch(); if (assistantOpen) handleAssistantOpenChange(false); setPersonPanelCollapsed(false); }}
+          collapsed={!personVisible}
+          onCollapse={collapsePerson}
           onFocusCourse={focusCourse}
           onCompare={compareWithMe}
-          onOpenPeople={() => setSocialOpen(true)}
+          onOpenPeople={() => showShare(true)}
           focusedCourseId={focusedCourse?.id}
           onOpenCourse={(id) => openCourse(id)}
         />
@@ -966,7 +931,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           pointFilter={mapLearning && session ? {value:filter,change:value=>{setSourceFilter(value);setLimit(20);},
             more:()=>setLimit(n=>n+20)} : undefined}
           guest={!session}
-          belowStrip={searchYieldsPanel}
           query={query}
           results={searchResults}
           searching={false}
@@ -980,12 +944,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           }}
           onClose={closeSearch}
           onSelectNode={(id) => { selectNode(id); focusNodeCamera(id); }}
-          onFocusCourse={(id, event) => {
-            searchPress.current = event.detail ? {x: event.clientX, y: event.clientY, at: event.timeStamp} : null;
-            focusCourse(id);
-          }}
+          onFocusCourse={focusCourse}
           onOpenCourse={openCourse}
-          onSelectPerson={(person) => { closeSearch(); handlePersonSelect(person); }}
+          onSelectPerson={handlePersonSelect}
         />
       ) : null}
 
@@ -1020,7 +981,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <WorkflowCreateDialog personalPracticeName={`个人练习 · ${selectedNode.title}`}
           onClose={()=>setPractice(null)} onCreated={id=>navigate(`/works/${encodeURIComponent(id)}`,
             {state:{practiceReturnPoint:practice.point}})}/>}
-      {selectedNode && !assistantDraft ? (
+      {selectedNode && !assistantDraft && !(compactMap && (overlay || socialOpen)) ? (
         <ArchiveNodePanel
           node={selectedNode}
           learningEntries={mapLearning && session && selectedNode.scope==="global"

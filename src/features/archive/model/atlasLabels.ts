@@ -178,6 +178,12 @@ export function placeAtlasLabels(
           }
         }
       }
+      if (candidate.kind === "domain") {
+        // A compact ring of dots may occupy every nearby slot. Try just
+        // above and below the cluster, keeping the title on its centreline.
+        const step = rect.height + gap;
+        offsets.push([0, -3 * step], [0, 3 * step], [0, -4 * step], [0, 4 * step]);
+      }
       let accepted = false;
       for (let attempt = 0; attempt < offsets.length; attempt += 1) {
         rect.x = Math.max(margin, Math.min(viewport.width - rect.width - margin, originalX + offsets[attempt][0]));
