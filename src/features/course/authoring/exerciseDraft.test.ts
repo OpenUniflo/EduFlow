@@ -1,4 +1,5 @@
 import {describe,it,expect} from "vitest";
+import {scoreTrial,scoringIssue} from "./exerciseScoring";
 import {newExercise,newGroup,newPath,pathIssue,placeSteps} from "./exerciseDraft";
 import {replaceCourseMicro} from "./microEdits";
 import {connectionIssue} from "../classroom/LearningOrder";
@@ -42,6 +43,36 @@ describe("exercise authoring",()=>{
     const copy=replaceCourseMicro(p,k=>k+"-copy");
     expect(copy.units[0].steps[0].id).not.toBe(p.units[0].steps[0].id);
     expect(copy.units[0].pathId).toBe(copy.id);
+  });
+});
+describe("practice score preview",()=>{
+  const rule=(id:string,note="")=>({id,note});
+  it("applies the whole question first, overrides by option, and defers conditional decisions",()=>{
+    const step=newExercise("choice");
+    step.interaction={type:"choice",options:["A","B","C"],correctIndex:1};
+    const a=rule("a");
+    step.scoring={max:2,standard:"答对给 2 分，答错给 0.5 分",rules:[a,rule("b"),rule("c","给 0 分")]};
+    const attempt=()=>scoreTrial(step,"A","");
+    expect(attempt()?.points).toBe(0.5);
+    a.note="能比较数量，给 1 分。";
+    expect(attempt()?.points).toBe(1);
+    a.note="给 2 分";
+    expect(scoringIssue(step)).toContain("冲突");
+    a.note="给 3 分";
+    expect(scoringIssue(step)).toContain("超出");
+    for (const text of ["给 1 分，扣 1 分","若能说明，给 1 分","看理由酌情给分"]) {
+      a.note=text;
+      expect(attempt()?.points).toBeNull();
+    }
+  });
+  it("uses selected and missing criteria once and enforces the grade bounds",()=>{
+    const step=newExercise("multiple-choice");
+    step.interaction={type:"multiple-choice",options:["A","B","C"],correctIndexes:[0,2]};
+    step.scoring={max:3,standard:"选对一项给 2 分，错选扣 1 分",rules:[
+      rule("a"),rule("b"),{...rule("c"),omitted:"漏选时扣 0.5 分"}]};
+    expect(scoreTrial(step,[2,0],"")?.points).toBe(3);
+    expect(scoreTrial(step,[0,0,1],"")?.points).toBe(0.5);
+    expect(scoreTrial(step,[1],"")?.points).toBe(0);
   });
 });
 describe("course learning order",()=>{

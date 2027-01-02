@@ -2,7 +2,7 @@ import { AssistantDraftBoundary, useAssistantDrafts } from "./conversation/compo
 import { apiFetch } from "@/shared/api/releaseClient";
 import { hasReplyContent } from "./assistantCards";
 import { browserAI } from "@/shared/browser/release";
-import { useBrowserAssistantRuntime } from "./browserAssistant";
+import { type PreviewPracticeHint, useBrowserAssistantRuntime } from "./browserAssistant";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -723,10 +723,10 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
   return <AssistantRuntimeContext.Provider value={value}>{children}</AssistantRuntimeContext.Provider>;
 }
 
-type AssistantProviderProps = { session: MockSession; scope?: string; children: ReactNode };
+type AssistantProviderProps = { previewHint?:PreviewPracticeHint; session: MockSession; scope?: string; children: ReactNode };
 
-function BrowserAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE, children }: AssistantProviderProps) {
-  const value = useBrowserAssistantRuntime(session, normalizeAssistantSessionSource(scope));
+function BrowserAssistantRuntimeProvider({ previewHint, session, scope = ASSISTANT_HOME_SOURCE, children }: AssistantProviderProps) {
+  const value = useBrowserAssistantRuntime(session, normalizeAssistantSessionSource(scope),previewHint);
   return <AssistantRuntimeContext.Provider value={value}>{children}</AssistantRuntimeContext.Provider>;
 }
 

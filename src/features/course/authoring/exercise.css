@@ -95,7 +95,7 @@
 .me-bulk .me-outline { border:0; padding-inline:var(--sp-32); }
 .me-bulk .me-item { border-bottom:1px solid var(--line); min-height:52px; }
 .me-bulk .me-outline > .me-between { position:sticky; top:calc(-1 * var(--sp-24)); padding-block:var(--sp-8); background:var(--surface); z-index:2; }
-.me-trial { max-width:920px; margin:var(--sp-24) auto; }
+
 .me-run { margin-top:var(--sp-16); }
 .me-run progress { width:100%; accent-color:var(--brand); height:8px; }
 .me-run .me-grid > div { display:grid; gap:var(--sp-12); }

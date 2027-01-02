@@ -10,7 +10,7 @@ import type { AssistantSurfaceCapability } from './assistantContract';
 import { assistantSessionScopeForPath } from './assistantSessionScope';
 import { AssistantSurface } from './components/EduFlowAssistant';
 
-export type AssistantSurfaceProps={context?:AssistantContext;contextLabel:string;children?:ReactNode;drawerOpen?:boolean;className?:string;locked?:boolean;composerDisabled?:boolean;ownedCapabilities?:readonly AssistantSurfaceCapability[]};
+export type AssistantSurfaceProps={exerciseHelp?:{scope:string;hint:string;example?:string;onOpenChange:(open:boolean)=>void};context?:AssistantContext;contextLabel:string;children?:ReactNode;drawerOpen?:boolean;className?:string;locked?:boolean;composerDisabled?:boolean;ownedCapabilities?:readonly AssistantSurfaceCapability[]};
 type Registration={id:string;route:string;props:AssistantSurfaceProps;dialogHost?:HTMLElement|null};
 const RegistrationContext=createContext<((registration:Registration|null,id:string)=>void)|null>(null);
 export const useAssistantRegistration=()=>useContext(RegistrationContext);
@@ -40,10 +40,10 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   } : undefined;
   const props=foreground ?? practice ?? (registration?.route===location.pathname?registration.props:fallback);
   // Non-Home surfaces keep their own conversation source; Home keeps the mainline.
-  const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname+(coursePreviewEnabled?location.search:""));
+  const scope=props.exerciseHelp?.scope??(foreground?'page:evidence':assistantSessionScopeForPath(location.pathname+(coursePreviewEnabled?location.search:"")));
   // Home is the full-chat surface; every other page keeps the contextual
   // trigger. Micro reserves room for it in the bottom action bar.
   const hideFloating=!foreground&&(location.pathname==="/"||location.pathname==="/settings");
-  const surface=<AssistantSurface {...props} session={session} assistantScope={scope} locked={false} onUpdateCapabilities={()=>onUpdateCapabilities(props.context?.courseId)}/>;
+  const surface=<AssistantSurface key={props.exerciseHelp?"exercise":"course"} {...props} context={props.context??(props.exerciseHelp?fallback.context:undefined)} session={session} assistantScope={scope} locked={false} onUpdateCapabilities={()=>onUpdateCapabilities(props.context?.courseId)}/>;
   return <RegistrationContext.Provider value={register}>{children}{!hideFloating?(portalContainer?createPortal(surface,portalContainer):surface):null}</RegistrationContext.Provider>;
 }

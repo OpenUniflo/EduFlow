@@ -1,11 +1,11 @@
 import {useDraggable,useDroppable} from "@dnd-kit/core";
 import {type ReactNode,useLayoutEffect,useRef} from "react";
-import { ChevronDown, CircleDot, ListChecks, ArrowDownWideNarrow, SquareCheck, Columns2, MessageSquareText, GripVertical, Plus, Search, Settings2, BookOpen, MessagesSquare, NotebookText } from "lucide-react";
+import { ChevronDown, CircleDot, ListChecks, ArrowDownWideNarrow, SquareCheck, Columns2, MessageSquareText, GripVertical, Plus, Search, Settings2 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import type {MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {exerciseKinds,exerciseLabels,labelFor,type Exercise,type ExerciseKind} from "./exerciseDraft";
 
-const icons=[CircleDot,SquareCheck,ListChecks,Columns2,ArrowDownWideNarrow,MessageSquareText,BookOpen,MessagesSquare,NotebookText];
+const icons=[CircleDot,SquareCheck,ListChecks,Columns2,ArrowDownWideNarrow,MessageSquareText];
 function Tile({type,add}:{type:ExerciseKind;add:(type:ExerciseKind)=>void}){
   const {listeners,attributes,setNodeRef,isDragging}=useDraggable({id:"add:"+type});
   const Icon=icons[exerciseKinds.indexOf(type)]??Plus;
@@ -13,11 +13,9 @@ function Tile({type,add}:{type:ExerciseKind;add:(type:ExerciseKind)=>void}){
     <Icon size={20}/>{exerciseLabels[type]}</button>;
 }
 export function ExercisePalette({add,extended}:{add:(t:ExerciseKind)=>void;extended:boolean}){
-  const tiles=exerciseKinds.map(t=>!extended&&["judgment","scenario","pair"].includes(t)?null:<Tile key={t} type={t} add={add}/>);
+  const tiles=exerciseKinds.slice(0,6).map(t=>!extended&&["judgment","scenario","pair"].includes(t)?null:<Tile key={t} type={t} add={add}/>);
   return <div className="me-bank"><h3>添加内容</h3><small>点击插入当前题后，或拖到目录。</small>
-    <div className="me-grid">{tiles.slice(0,6)}</div>
-    <h3>讲解与反馈</h3>{tiles.slice(6,9)}
-    <details><summary>更多题型</summary>{tiles.slice(9)}</details>
+    <div className="me-grid">{tiles}</div>
   </div>;
 }
 export function DropSlot({group,index,children}:{group:string;index:number;children?:ReactNode}){

@@ -13,16 +13,16 @@ import { AssistantConversation } from "./AssistantConversation";
 /** Page adapters register context; only the app-owned surface renders for authenticated users. */
 export function EduFlowAssistant({dialogHost,...props}: AssistantSurfaceProps & {dialogHost?: HTMLElement | null}) {
   const register=useAssistantRegistration();const id=useId();const location=useLocation();
-  const {context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities}=props;
+  const {exerciseHelp,context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities}=props;
   useLayoutEffect(()=>{
     if(!register)return;
-    register({id,route:location.pathname,dialogHost,props:{context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities}},id);
+    register({id,route:location.pathname,dialogHost,props:{exerciseHelp,context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities}},id);
     return ()=>register(null,id);
-  },[register,id,location.pathname,dialogHost,context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities]);
+  },[register,id,location.pathname,dialogHost,exerciseHelp,context,contextLabel,children,drawerOpen,className,locked,composerDisabled,ownedCapabilities]);
   return register?null:<AssistantSurface {...props}/>;
 }
 
-export function AssistantSurface({ context, contextLabel, children, drawerOpen = false, className = "", locked: lockedProp = false, composerDisabled, ownedCapabilities, session, assistantScope = "home", onUpdateCapabilities }: AssistantSurfaceProps & {session?: MockSession; assistantScope?: string; onUpdateCapabilities?:()=>void}) {
+export function AssistantSurface({ exerciseHelp, context, contextLabel, children, drawerOpen = false, className = "", locked: lockedProp = false, composerDisabled, ownedCapabilities, session, assistantScope = "home", onUpdateCapabilities }: AssistantSurfaceProps & {session?: MockSession; assistantScope?: string; onUpdateCapabilities?:()=>void}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [hasOpened, setHasOpened] = useState(false);
@@ -31,7 +31,12 @@ export function AssistantSurface({ context, contextLabel, children, drawerOpen =
   const reducedMotion = useReducedMotion();
   const panelRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  function close() { setOpen(false); triggerRef.current?.focus(); }
+  useLayoutEffect(()=>exerciseHelp?.onOpenChange(open),[exerciseHelp,open]);
+  function close() {
+    setOpen(false);
+    if(exerciseHelp) requestAnimationFrame(()=>triggerRef.current?.focus({preventScroll:true}));
+    else triggerRef.current?.focus();
+  }
   function toggle() {
     if (open) return close();
     setHasOpened(true);
@@ -102,21 +107,21 @@ export function AssistantSurface({ context, contextLabel, children, drawerOpen =
 
   const locked = lockedProp || !context;
   return <aside className={`eduflow-assistant course-design-assistant ${drawerOpen ? "drawer-open" : ""} ${open ? "open pinned" : ""} ${className}`} onKeyDown={event => { if(event.key === "Escape" && open && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }} aria-label="EduFlow Assistant" data-presentation={context?.presentation} data-workspace={context?.workspace ?? "locked"} data-experience-mode={context?.experienceMode ?? "learn"}>
-    {hasOpened ? <motion.section ref={panelRef} tabIndex={-1} data-expanded={expanded} initial={reducedMotion ? false : {opacity:0,scale:.98,y:6}} animate={open?{opacity:1,scale:1,y:0}:{opacity:0,scale:reducedMotion?1:.97,y:reducedMotion?0:10}} transition={{duration:reducedMotion?0:.16,ease:'easeOut'}} style={{pointerEvents:open?'auto':'none'}} inert={!open} aria-hidden={!open} className="course-design-assistant-panel eduflow-assistant-panel glass-v2">
+    {hasOpened ? <motion.section ref={panelRef} tabIndex={-1} data-expanded={expanded} initial={reducedMotion ? false : exerciseHelp ? {opacity:0,scale:.985} : {opacity:0,scale:.98,y:6}} animate={open?{opacity:1,scale:1,y:0}:exerciseHelp?{opacity:0,scale:reducedMotion?1:.985}:{opacity:0,scale:reducedMotion?1:.97,y:reducedMotion?0:10}} transition={{duration:reducedMotion?0:exerciseHelp && open ? .23 : .16,ease:'easeOut'}} style={{pointerEvents:open?'auto':'none'}} inert={!open} aria-hidden={!open} className="course-design-assistant-panel eduflow-assistant-panel glass-v2">
       <header>
         <div><Bot size={18} aria-hidden/><span><strong>EduFlow Assistant</strong>
           <small title={contextLabel}>{locked ? '登录后使用 EduFlow Assistant' : contextLabel}</small>
         </span></div>
         <div className="assistant-window-controls">
-          {!locked && <button type="button" aria-label={expanded ? "恢复助手大小" : "展开阅读"}
+          {!exerciseHelp && !locked && <button type="button" aria-label={expanded ? "恢复助手大小" : "展开阅读"}
             title={expanded ? "恢复助手大小" : "展开阅读"} onClick={() => setExpanded(value => !value)}>
             {expanded ? <Minimize2 size={16} aria-hidden/> : <Maximize2 size={16} aria-hidden/>}
           </button>}
           <button type="button" onClick={close} aria-label="关闭 EduFlow Assistant"><X size={16} aria-hidden/></button>
         </div>
       </header>
-      {deployment.embeddingEnabled && !locked && onUpdateCapabilities ? <div className="assistant-primary-operation"><button className="atlas-primary" onClick={()=>{close();onUpdateCapabilities();}}>更新我的能力</button><small>从你的资料中确认新的能力</small></div> : null}
-      {locked ? <div className="course-design-assistant-actions"><p>Assistant 会读取个人对话与学习上下文，因此不为匿名访客创建会话。</p><button className="atlas-primary" onClick={() => navigate("/login", { state: authGateState(location) })}>登录后使用 Assistant</button></div> : (children ?? (session ? <AssistantRuntimeProvider key={assistantScope} session={session} scope={assistantScope}><AssistantConversation context={context!} open={open} composerDisabled={composerDisabled} ownedCapabilities={ownedCapabilities}/></AssistantRuntimeProvider> : null))}
+      {!exerciseHelp && deployment.embeddingEnabled && !locked && onUpdateCapabilities ? <div className="assistant-primary-operation"><button className="atlas-primary" onClick={()=>{close();onUpdateCapabilities();}}>更新我的能力</button><small>从你的资料中确认新的能力</small></div> : null}
+      {locked ? <div className="course-design-assistant-actions"><p>Assistant 会读取个人对话与学习上下文，因此不为匿名访客创建会话。</p><button className="atlas-primary" onClick={() => navigate("/login", { state: authGateState(location) })}>登录后使用 Assistant</button></div> : (children ?? (session ? <AssistantRuntimeProvider key={assistantScope} session={session} scope={assistantScope} previewHint={exerciseHelp}><AssistantConversation practice={exerciseHelp} context={context!} open={open} composerDisabled={composerDisabled} ownedCapabilities={ownedCapabilities}/></AssistantRuntimeProvider> : null))}
     </motion.section> : null}
     <button ref={triggerRef} className="course-design-assistant-trigger" onClick={toggle} aria-label={open ? "收起 EduFlow Assistant" : "打开 EduFlow Assistant"} aria-expanded={open}><Bot size={22} aria-hidden/></button>
   </aside>;

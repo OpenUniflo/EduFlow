@@ -1,3 +1,4 @@
+import {ScoringEditor} from "./ScoringEditor";
 import {useCallback,useLayoutEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useBeforeUnload,useBlocker,useLocation,useSearchParams} from "react-router-dom";
@@ -12,7 +13,7 @@ import type {MicroEditorProps} from "./MicroAuthoringEditor";
 import {ExerciseFields} from "./ExerciseFields";
 import {ExerciseList,ExercisePalette} from "./ExerciseList";
 import {ExerciseTrial} from "./DraftMicroPreview";
-import {exerciseLabels,labelFor,newExercise,newGroup,newId,placeSteps,changeGroupOrder,pathIssue,type Exercise,type ExerciseKind} from "./exerciseDraft";
+import {checkExercise,exerciseLabels,labelFor,newExercise,newGroup,newId,placeSteps,changeGroupOrder,pathIssue,type Exercise,type ExerciseKind} from "./exerciseDraft";
 import "./exercise.css";
 
 const toggle=(ids:string[],id:string)=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id];
@@ -40,6 +41,7 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
   const [goal,target]=useState("");
   const [slot,at]=useState(0);
   const [trial,tryIt]=useState(trialOnly);
+  const [one,testOne]=useState(false);
   const [drag,lift]=useState("");
   const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}));
   const all=path.units.flatMap(g=>g.steps);
@@ -168,7 +170,7 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
       <div className="me-end me-actions"><small className="me-desktop">{dirty?"未保存":"课程草稿"}</small>
         <Button variant="icon" className="me-desktop" disabled={!undo.current.length||saving} aria-label="撤销编辑" icon={<Undo2 size={17}/>} onClick={()=>travel(true)}/>
         <Button variant="icon" className="me-desktop" disabled={!redo.current.length||saving} aria-label="重做编辑" icon={<Redo2 size={17}/>} onClick={()=>travel(false)}/>
-        <Button icon={<Eye size={16}/>} disabled={saving} onClick={()=>{if(validate(true))tryIt(true);}}>试做</Button>
+        <Button icon={<Eye size={16}/>} disabled={saving} onClick={()=>{if(validate(true)){testOne(false);tryIt(true);}}}>试做</Button>
         <Button className="me-desktop" variant="primary" icon={<Check size={16}/>} disabled={saving||disabled||!dirty} onClick={()=>void save()}>保存草稿</Button>
       </div>
     </header>
@@ -205,6 +207,7 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
             {item?<article className="me-sheet">
               <div className="me-between"><h2>第 {position+1} 题　<small>{labelFor(item)}</small></h2>{actions}</div>
               <label className="me-caption">目录名称<input value={item.title} onChange={e=>updateStep({...item,title:e.target.value})}/></label>
+              {extended&&<ScoringEditor key={"score-"+item.id} step={item} edit={updateStep} trial={()=>{const issue=checkExercise(item);if(issue){notify(issue);return;}testOne(true);tryIt(true);}}/>}
               <ExerciseFields key={item.id} step={item} onChange={updateStep}/>
             </article>:<div className="me-sheet me-empty"><h2>从第一道题开始</h2><p>选一种题型，写下题目并设置答案。</p>
               <Button icon={<Plus size={16}/>} onClick={()=>insert("choice")}>添加单选题</Button></div>}
@@ -232,7 +235,7 @@ export default function ExercisePage({initial,exit,trialOnly,paths,onPathsChange
       {status&&<small>{status}</small>}
       <Button onClick={()=>show("")}>{panel==="move"?"取消":"完成"}</Button>
     </ModalDialog>}
-    {trial&&<ExerciseTrial path={path} back={()=>tryIt(false)}/>}
+    {trial&&<ExerciseTrial path={one&&item?{...path,units:[{...unit,steps:[item]}]}:path} back={()=>tryIt(false)}/>}
   </ModalDialog>,document.body);
 }
 function Settings({value,change,issuedOnly,children}:{value:MicroUnit|MicroLearningPath;change:(v:MicroUnit|MicroLearningPath)=>void;issuedOnly?:boolean;children:React.ReactNode}){

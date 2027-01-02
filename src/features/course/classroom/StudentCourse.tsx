@@ -408,7 +408,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
         if(location.state?.sampleTrial)navigate(-1);
         else {const next=new URLSearchParams(params);next.delete("exercise");setParams(next,{replace:true});}
       }}/></Suspense>}
-      {assistant}
+      {(!trial||trial.knowledgeId!==point?.id)&&assistant}
       {!requested && !advice && (
         <main className="cw-page cw-course cw-class-course" aria-busy={checking}
           onClickCapture={checking ? pauseCourseAction : undefined}

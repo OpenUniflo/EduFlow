@@ -31,3 +31,32 @@ export function sampleExercises(courseId:string):MicroLearningPath {
         exercise:{type:"scenario",reference:"我会暂停外发，核实用途和批准范围，优先使用去标识化的汇总数据或在获批的内部环境处理。",criteria:["指出姓名与成绩外发的风险","核实授权和用途，未经批准不外发","提出最小化、去标识化或内部处理方案"]}}
     ])]};
 }
+
+export function chartExercises(courseId:string):MicroLearningPath {
+  const id="sample-chart-reading";
+  const series=[12,18,15,21,24];
+  const steps:Exercise[]=[
+    {id:"chart-type",kind:"interaction",title:"选择图表",
+      body:"哪张图最能看出人数的变化趋势？",series,
+      hint:"想想周二到周三发生了什么。",example:"想象这是一周的气温。哪一天降了温？再看看后面几天，气温又怎么变了？",
+      interaction:{type:"choice",options:["柱状图","折线图","环形图"],correctIndex:1},
+      scoring:{max:2,standard:"看所选图表能否直观地显示每天人数的升降。只按选中的一项计分，不推测学生的理由。",
+        rules:[
+          {id:"bars",chart:"bar",feedback:"柱高能比较人数。再看看，哪张图更容易看出相邻两天的升降？",note:"能按天比较人数，给 1 分。引导学生留意相邻两天的升降。"},
+          {id:"line",chart:"line",feedback:"连线让周三的回落和之后的上升都很清楚。",note:"连线能清楚呈现逐日变化，给 2 分。请学生找出一次下降。"},
+          {id:"ring",chart:"ring",feedback:"环形图适合比较占比。题目问的是人数随时间怎样变化。",note:"只能体现各天人次的占比，给 0 分。提醒学生注意时间顺序。"}
+        ]},
+      seriesLabel:"周一到周五，步行到校的人数依次为",seriesUnit:"人",
+      successFeedback:"连线让周三的回落和之后的上升都很清楚。",
+      retryFeedback:"看看哪张图把相邻两天连起来了。"},
+    {id:"chart-reason",kind:"application",title:"读懂变化",body:"步行到校的人数每天都在增加吗？",
+      series,seriesLabel:"周一到周五",seriesUnit:"人",hint:"对比相邻两天的数据，再看看整周的变化。",example:"想象你在爬山。即使终点比起点高，沿途会不会有一小段下坡？",
+      exercise:{type:"scenario",reference:"没有。周二有 18 人，周三降至 15 人。整周总体上升，但并非每天都增加。",
+        criteria:["指出周三人数回落","用周二、周三的人数说明"]},
+      scoring:{max:2,standard:"接受意思相同的回答，分别核对判断和举证。",rules:[
+        {id:"drop",note:"能找出回落，给 1 分。"},
+        {id:"proof",note:"准确引用两天的数据，给 1 分。"}]}}
+  ];
+  return {id,courseId,knowledgeId:"notes",scope:"course",status:"draft",mode:"learn",required:false,
+    title:"图表里的变化",estimatedMinutes:3,units:[{id:id+"-unit",pathId:id,position:0,title:"看图判断",estimatedMinutes:3,required:false,steps}]};
+}

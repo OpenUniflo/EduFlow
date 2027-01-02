@@ -1,3 +1,4 @@
+import { studentTrialPath } from "@/features/course/authoring/exerciseScoring";
 import { publicTask } from "@/features/course/classroom/assessment";
 import { canManageCourses } from "@/features/auth/capabilities";
 import type { AuthSession } from "@/features/auth/types";
@@ -66,7 +67,8 @@ export class Classroom {
       if(!this.student)return;
       const edition=this.data.editions.find(e=>e.grant.id===access);
       const allowed=edition?.grant.micro?.find(p=>p.id===path&&p.available);
-      return allowed?edition?.paths?.find(p=>p.id===path&&p.revision===allowed.revision&&p.knowledgeId===allowed.pointId):undefined;
+      const current=allowed?edition?.paths?.find(p=>p.id===path&&p.revision===allowed.revision&&p.knowledgeId===allowed.pointId):undefined;
+      return current && studentTrialPath(current);
     },
     milestones:{
       read:(id,revision,group)=> {

@@ -1,3 +1,5 @@
+import { scoreTrial } from "@/features/course/authoring/exerciseScoring";
+import type { Exercise } from "@/features/course/authoring/exerciseDraft";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { Classroom, type Actor } from "@/app/preview/classroom";
 import { respond } from "@/app/preview/respond";
@@ -20,6 +22,23 @@ function request(room: Classroom, action: string, body?: object, id = "") {
 }
 
 describe("signed-in classroom preview", () => {
+  it("projects a fixed grade preview without private instructions, draft edits or learning evidence",()=>{
+    const room=new Classroom();
+    const {grant}=room.data.editions[0];
+    const draft=room.data.books[0].draft!.state.microPaths![1];
+    const first:Exercise=draft.units[0].steps[0];
+    const grade=(step:Exercise)=>["柱状图","折线图","环形图"].map(label=>scoreTrial(step,label,"")?.points);
+    expect(grade(first)).toEqual([1,2,0]);
+    first.scoring!.rules[0].note="给 0 分";
+    expect(grade(first)).toEqual([0,2,0]);
+    room.changeAccount(account("student"));
+    const path=room.practice.trial!(grant.id,grant.micro![1].id)!;
+    const [choice,open]=path.units[0].steps;
+    expect(choice).not.toHaveProperty("scoring");
+    expect(grade(choice)).toEqual([1,2,0]);
+    expect(scoreTrial(open,"","我举例说明")?.points).toBeNull();
+    expect(room.data.steps).toHaveLength(0);
+  });
   it("keeps the six exercises tied to the issued class and hides draft changes from students",()=>{
     const room=new Classroom();
     const {grant}=room.data.editions[0];

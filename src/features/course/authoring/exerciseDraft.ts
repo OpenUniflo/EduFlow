@@ -1,3 +1,4 @@
+import {scoringIssue,type Scoring,type TrialScoring} from "./exerciseScoring";
 import {validateMicroInteraction, type MicroInteraction, type MicroLearningPath, type MicroStep, type MicroUnit} from "@/features/learning/micro/microLearning";
 
 export const exerciseLabels={
@@ -9,7 +10,7 @@ export const exerciseKinds=Object.keys(exerciseLabels) as ExerciseKind[];
 // Additional authoring/feedback metadata belongs only to the isolated preview.
 // Native interactions remain the authority for answers that have a fixed key.
 type Rubric={reference:string;criteria:string[]};
-export type Exercise=MicroStep & {exercise?:{type:"pair"}|{type:"judgment";reason:Extract<MicroInteraction,{type:"choice"}>|Rubric}|({type:"scenario"}&Rubric)};
+export type Exercise=MicroStep & {scoring?:Scoring;trialScoring?:TrialScoring;series?:number[];seriesLabel?:string;seriesUnit?:string;hint?:string;example?:string;exercise?:{type:"pair"}|{type:"judgment";reason:Extract<MicroInteraction,{type:"choice"}>|Rubric}|({type:"scenario"}&Rubric)};
 export const newId=(prefix:string)=>prefix+"-"+crypto.randomUUID();
 export const rubric=():Rubric=>({reference:"",criteria:[""]});
 export const choice=():Extract<MicroInteraction,{type:"choice"}>=>({type:"choice",options:["",""],correctIndex:-1});
@@ -44,6 +45,8 @@ export function newPath(courseId:string,knowledgeId:string,required:boolean):Mic
 }
 export function checkExercise(step:Exercise) {
   if(!step.title.trim()||(typeof step.body==="string"?!step.body.trim():!step.body.content?.length))return "请填写题目名称和内容";
+  const scoring=scoringIssue(step);
+  if(scoring)return scoring;
   const i=step.interaction;
   const extra=step.exercise;
   if(i){

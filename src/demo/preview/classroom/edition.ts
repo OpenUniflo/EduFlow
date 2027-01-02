@@ -1,4 +1,4 @@
-import {sampleExercises} from "./exercises";
+import {sampleExercises,chartExercises} from "./exercises";
 import {pathIssue} from "@/features/course/authoring/exerciseDraft";
 import { emptyCourseAuthoringDraft, createEditableKnowledgeGraph } from "@/features/course/authoring/courseAuthoringDraft";
 import type { PersistedCourseAuthoringDraft } from "@/features/course/authoring/CourseAuthoringDraftRepository";
@@ -184,7 +184,7 @@ export function newWorkspace():Workspace {
   const choices=Object.fromEntries(sampleClassCourse.assignments.map(t=>[t.id,book.plan.required[t.id]??true]));
   const history=sampleHistory(book);
   state.microPathsEdited=true;
-  state.microPaths=[sampleExercises(sampleClassCourse.course.id)];
+  state.microPaths=[sampleExercises(sampleClassCourse.course.id),chartExercises(sampleClassCourse.course.id)];
   const edition=issue(book,classroom,choices,history.editions,crypto.randomUUID(),"new-round");
   const peer=edition.peerRows.find(r=>r.taskId==="compare")!;
   peer.started=true;

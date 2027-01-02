@@ -15,7 +15,7 @@ import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
  * Floating Assistant surface. It shares the Home timeline renderer and the
  * same Global Assistant runtime; it never owns a second message format.
  */
-export function AssistantConversation({ context, open = true, composerDisabled, ownedCapabilities = [] }: { context: AssistantContext; open?: boolean; composerDisabled?: boolean; ownedCapabilities?: readonly AssistantSurfaceCapability[] }) {
+export function AssistantConversation({ practice, context, open = true, composerDisabled, ownedCapabilities = [] }: { practice?: {hint:string;example?:string}; context: AssistantContext; open?: boolean; composerDisabled?: boolean; ownedCapabilities?: readonly AssistantSurfaceCapability[] }) {
   const runtime = useAssistantRuntime();
   const { draft, setText } = useComposerDraft(runtime.scope, runtime.activeSessionId);
   const location = useLocation();
@@ -65,20 +65,24 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
           unanswered={unanswered.has(message.id)}
           isLast={message === last} onRetry={retry} onSuggestion={(text) => setSuggestionInsertion({ id: crypto.randomUUID(), text })} />
       }))}
-      composerNotice={goalMode && <div className="assistant-goal">
+      composerNotice={practice?.example && !visible.length && !draft.text && !runtime.loading ?
+        <Button variant="ghost" size="32" disabled={runtime.sending||composerDisabled}
+          onClick={()=>void runtime.send("换个例子", contextSnapshot)}>换个例子</Button> : goalMode && <div className="assistant-goal">
         <span role="status">正在规划学习目标</span>
         <Button size="32" variant="ghost" onClick={() => setGoalMode(false)}>退出规划</Button>
       </div>}
-      placeholder={goalMode ? "用自己的话描述你想做到什么…" : "询问 EduFlow…"}
+      placeholder={practice ? "问问这道题…" : goalMode ? "用自己的话描述你想做到什么…" : "询问 EduFlow…"}
       onSend={async (value) => {
         if (goalMode) return (await runtime.planGoal(value, contextSnapshot)).ok;
         return runtime.send(value, contextSnapshot);
       }}
-      composerActions={ownsGoalPlanning ? undefined : (
+      composerActions={practice || ownsGoalPlanning ? undefined : (
         <Button variant="icon" size="32" className="assistant-plan" icon={<Target size={17} aria-hidden/>}
           aria-label="规划学习目标" title={goalMode ? "退出规划" : "规划学习目标"}
           aria-pressed={goalMode} onClick={() => setGoalMode(value => !value)}/>
       )}
-    />
+    >
+      {practice && !visible.length && !runtime.loading && <p>{practice.hint}</p>}
+    </ConversationWorkspace>
   </div>;
 }
